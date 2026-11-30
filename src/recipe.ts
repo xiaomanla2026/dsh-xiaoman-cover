@@ -85,8 +85,8 @@ export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf
     dereverbCkpt: pick(paths.dereverbCkpt, MSST + '/pretrain/dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt'),
   };
   // 换了机器却没填路径时，先停下来说清楚缺什么，别等 python 报“文件不存在”
-  if (!existsSync(GPU.py)) throw new Error('找不到 MSST 的 python：' + GPU.py + '。在「学歌设置 → 路径」里填你自己的 MSST-GUI 目录');
-  if (!existsSync(GPU.home)) throw new Error('找不到 MSST 目录：' + GPU.home + '。在「学歌设置 → 路径」里填你自己的 MSST-GUI 目录');
+  if (!existsSync(GPU.py)) throw new Error('还没装分离模型：找不到 ' + GPU.py + '。去学歌页点一次「一键准备」');
+  if (!existsSync(GPU.home)) throw new Error('还没装分离模型：' + GPU.home + ' 不存在。去学歌页点一次「一键准备」，它会自动装（约 3.3GB）');
   const config: Record<string, unknown> = {
     msstPython: GPU.py,
     msstDir: GPU.home,
