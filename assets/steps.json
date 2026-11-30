@@ -1,0 +1,148 @@
+{
+  "format": 1,
+  "note": "学歌链路步骤库。prepare.py 按链路的顺序执行；带 optional 的步骤可以在「自定义链路」里增删，必选步骤不能去掉（后面的步骤要它们的结果）。加新步骤要在 prepare.py 里写一个处理函数，再在这里登记。",
+  "steps": [
+    {
+      "id": "load",
+      "name": "取音频",
+      "needs": [],
+      "out": [
+        "work/mix.wav"
+      ],
+      "required": true,
+      "desc": "把源音频转成 44.1k 立体声、截断到 maxSec，后面所有步骤都基于它"
+    },
+    {
+      "id": "separate",
+      "name": "分离人声",
+      "needs": [
+        "load"
+      ],
+      "out": [
+        "work/vocals.wav"
+      ],
+      "required": true,
+      "params": {
+        "separator": "分离模型（cfg.separator）"
+      },
+      "desc": "MSST 把人声和伴奏分开；走设置里的 MSST 路径，不走货架"
+    },
+    {
+      "id": "karaoke",
+      "name": "拆主唱",
+      "needs": [
+        "separate"
+      ],
+      "out": [
+        "work/lead.wav",
+        "work/back.wav"
+      ],
+      "required": false,
+      "params": {
+        "karaoke": "拆主唱模型（cfg.karaoke）"
+      },
+      "desc": "把和声从人声里拆出去；没有和声的歌可以跳过"
+    },
+    {
+      "id": "dereverb",
+      "name": "去混响",
+      "needs": [
+        "karaoke"
+      ],
+      "out": [
+        "work/dry.wav"
+      ],
+      "required": false,
+      "params": {
+        "dereverb": "去混响模型（cfg.dereverb）"
+      },
+      "desc": "录音带混响时用；干声干净可以跳过"
+    },
+    {
+      "id": "lyrics",
+      "name": "对歌词",
+      "needs": [
+        "dereverb"
+      ],
+      "out": [
+        "song.json 的 lyrics"
+      ],
+      "required": false,
+      "params": {
+        "whisperModel": "识词模型（cfg.whisperModel）"
+      },
+      "desc": "配歌词；默认放最后——混音出来成品就完整了，歌词只影响插件页面里的字 PV，不挡交付。"
+    },
+    {
+      "id": "pitch",
+      "name": "修音高",
+      "needs": [
+        "dereverb"
+      ],
+      "out": [
+        "work/pitch.npy"
+      ],
+      "required": false,
+      "params": {
+        "pitchFix": "开关（cfg.pitchFix）"
+      },
+      "desc": "测她唱每个音的音高、修走音；要和声判断第二声部，没拆主唱就不修"
+    },
+    {
+      "id": "key",
+      "name": "定调",
+      "needs": [
+        "pitch"
+      ],
+      "out": [
+        "song.json 的 keyShift"
+      ],
+      "required": true,
+      "params": {
+        "--key": "手动指定调，不给就自动选"
+      },
+      "desc": "用修好的音高算她唱哪个调最舒服；手动给了就用给的"
+    },
+    {
+      "id": "convert",
+      "name": "换声",
+      "needs": [
+        "dereverb"
+      ],
+      "out": [
+        "work/cover.wav"
+      ],
+      "required": true,
+      "params": {
+        "svcUrl": "换声桥地址（settings.paths.svcUrl，默认 http://127.0.0.1:9881）"
+      },
+      "desc": "把干声发到换声桥换成她的音色；桥不可达就报错不出声（不静默出原唱）"
+    },
+    {
+      "id": "analyze",
+      "name": "节拍/段落/口型",
+      "needs": [
+        "convert"
+      ],
+      "out": [
+        "song.json 的 bpm/sections/mouth"
+      ],
+      "required": false,
+      "desc": "算 BPM、段落、张嘴曲线，给舞台用；不影响出歌"
+    },
+    {
+      "id": "mix",
+      "name": "混音",
+      "needs": [
+        "convert",
+        "separate"
+      ],
+      "out": [
+        "mix.mp3",
+        "edit/"
+      ],
+      "required": true,
+      "desc": "换好的声 + 伴奏 + 和声混成一首；修音页要的文件也在这里留"
+    }
+  ]
+}

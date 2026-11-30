@@ -1,0 +1,136 @@
+<div align="center">
+
+<img src="./docs/hero.jpg" alt="小满的歌" width="100%">
+
+# 🐟 小满的歌 · dsh-xiaoman-sing
+
+**DeepSeek Harness 的唱歌插件：跟她说想听什么，她去学，在你自己的显卡上唱给你听。**
+
+[![license](https://img.shields.io/badge/license-MIT-ff8fb6)](LICENSE)
+[![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-262b45)](https://github.com/deepseek-ai)
+
+</div>
+
+---
+
+这是 [luckui/dsh-singinglab](https://github.com/luckui/dsh-singinglab)（大肥鱼唱歌实验室，MIT）的 fork。
+
+播放器、修音页、歌库、自动定调、自动修音高这些原来的东西都保留；**换掉的只有学歌和换声这条链路**——从「插件自带 RVC 环境 + 货架模型」改成「本机 MSST 分离 + becruily 拆主唱 + anvuew 去混响 + whisper 认歌取官方词 + Diffusion-SVC 换声」。
+
+改的动机很实际：原版把模型路径写死在作者机器上，换一台机器就跑不动；而本机已经有一整套更快、更干净的分离与换声模型。
+
+## 🎤 能干什么
+
+- **一句话点歌**：「我想听晴天」。她去 B 站找（或直接用你给的无损文件），学会就放。
+- **学歌全在本地**：分离、拆主唱、去混响、认歌取词、换声、定调，都在你自己的显卡上跑，不上传音频。
+- **歌词准**：先用 whisper 听出这首歌在唱什么，认出来之后取**官方歌词**，再把每一行对齐到时间轴上。
+- **自动定调**：按这首歌的最低音和最高音，算出她唱得了的调。
+- **自动修音高**：查出被和声拽低一个八度的地方，自动修好。
+- **修音页**：频谱上拖音符改音高，逐音生效；也可以直接跟她说「第二段副歌不对」。
+- **会动的播放器**：歌词映在窗玻璃上，海面跟着音乐闪光，夜里会下雨。
+
+## 🔀 和原版的区别
+
+| | 原版 dsh-singinglab | 这个 fork（dsh-xiaoman-sing） |
+| --- | --- | --- |
+| 包名 / 工具 | `dsh-singinglab` / `singinglab_*` | `dsh-xiaoman-sing` / `music_*` |
+| 人声分离 | 插件自带 Applio / RVC 环境 | 本机 MSST-GUI（ROCm 或 CUDA），logic_roformer 六轨 |
+| 拆主唱 | RVC 货架模型 | becruily `mel_band_roformer` |
+| 去混响 | 无 / 货架 | anvuew `mel_band_roformer`（fp32 权重） |
+| 认歌取词 | whisper 对齐 | whisper-large-v3 听词 → 认歌 → 官方 LRC → 逐行对齐 |
+| 换声 | RVC `.pth` | 任意兼容 HTTP 桥（作者用 Diffusion-SVC） |
+| 修音页 | RVC 逐音音高 | 同样逐音音高，但走 SVC 桥，不需要 RVC 权重 |
+| 模型路径 | 写死作者机器 | 设置里 `paths` 十项可填，缺了报人话 |
+| 本地文件学歌 | 仅 B 站 | 本地 `wav/mp3/flac/m4a` 也能学 |
+
+## 🚀 安装
+
+请先读 **[INSTALL.md](./INSTALL.md)**：这份链路要你在本机准备约 10GB 的模型，绕不过去。
+
+```bash
+git clone https://github.com/xiaomanla2026/dsh-xiaoman-sing.git dsh-xiaoman-sing
+cd dsh-sing-xiaoman
+npm install
+npm run build        # 产出 lib/index.js、lib/agent.js、lib/client.js
+```
+
+然后在 DSH 的 profile（`~/.dsh/profiles/desktop`）里登记：
+
+```jsonc
+// package.json
+"dependencies": { "dsh-xiaoman-sing": "link:F:/path/to/dsh-sing-xiaoman" },
+"dsh": { "profile": { "bundles": [ "…", "dsh-xiaoman-sing" ] } }
+```
+
+重启 DSH，侧栏出现「小满的歌」。
+
+## ⚙️ 配置
+
+学歌要用的每一项路径都能在「学歌设置 → 高级设置 → 路径」里填（也可以手改设置文件），不用动代码：
+
+```json
+{
+  "paths": {
+    "msstPython": "…/MSST-GUI/env/python.exe",
+    "msstHome": "…/MSST-GUI",
+    "msstEntry": "",
+    "whisperCli": "…/whisper-cli.exe",
+    "whisperGgml": "…/ggml-large-v3.bin",
+    "logicCfg": "…/configs/logic_pro_config_v1.yaml",
+    "logicCkpt": "…/pretrain/logic_roformer.pt",
+    "karaCfg": "…/configs/config_karaoke_becruily.yaml",
+    "karaCkpt": "…/pretrain/mel_band_roformer_karaoke_becruily.ckpt",
+    "dereverbCfg": "…/configs/dereverb_mel_band_roformer_anvuew.yaml",
+    "dereverbCkpt": "…/pretrain/dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt",
+    "svcUrl": "http://127.0.0.1:9881"
+  }
+}
+```
+
+- `msstEntry` 留空 = 用包里自带的 `assets/sing/run_msst.py`
+- 环境变量优先：`DSH_SING_HOME`（数据目录）、`DSH_SING_SVC`（换声桥地址）
+
+## 📁 数据放哪
+
+默认沿用 `~/.dsh/dsh-singinglab/`（**故意的**：这样从原版升级过来，歌库、声音、设置都不丢）。
+
+```
+~/.dsh/dsh-singinglab/
+  settings.json     设置（含 paths、配方、用哪个声音）
+  songs/            学会的歌，每首一个目录：song.json + mix.mp3 + 分轨
+  voices/           导入的音色
+  jobs.json         学歌任务队列与进度
+```
+
+想放到别的盘，设 `DSH_SING_HOME`。
+
+## 🧰 工具
+
+装好后 DSH 会多出 10 个工具：
+
+| 工具 | 干什么 |
+| --- | --- |
+| `music_status` | 环境齐不齐、歌库几首、正在学哪首 |
+| `music_prepare` | 装学歌环境、下模型（后台） |
+| `music_import_voice` | 导入音色 |
+| `music_search` | 歌库 + B 站搜歌 |
+| `music_learn` | 学一首（BV 号或本地文件） |
+| `music_play` | 放一首 |
+| `music_control` | 暂停 / 继续 / 停 / 上一首 / 下一首 / 跳秒 / 音量 |
+| `music_pitch` | 看某首歌的音高报告 |
+| `music_pitch_edit` | 改音高（移调、对准、拉直） |
+| `music_pitch_undo` | 撤销修音 |
+
+## ⚠️ 已知限制
+
+- 只在 Windows 上实测过；Linux 要自己改路径写法。
+- 换声模型、MSST 权重、whisper 权重**都不在仓库里**，见 INSTALL.md。
+- 修音页要把改动渲染出来，需要 SVC 桥在跑；不修音、只学歌的话没桥也能用（会自动降级成不换声）。
+- 分离、换声都吃显存，12GB 以下会比较吃力。
+- 认歌词默认走 `faster-whisper`，它底下的 CTranslate2 **只支持 NVIDIA 显卡**；AMD / Intel 显卡请按 [INSTALL.md](INSTALL.md) 第 2.1 节换 whisper.cpp 的 Vulkan 后端，否则认一首歌词要十几分钟。
+
+## 📄 许可
+
+MIT，见 [LICENSE](./LICENSE)。原项目版权归 [luckui](https://github.com/luckui) 所有，本 fork 保留其版权声明。
+
+原版 README 存档在 [README-upstream.md](./README-upstream.md)。我们自己的改动记录在 [README-xiaoman.md](./README-xiaoman.md)。

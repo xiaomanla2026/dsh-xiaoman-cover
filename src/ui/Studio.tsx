@@ -1,0 +1,397 @@
+/**
+ * 学歌设置（歌库页右上角「学歌设置」打开的抽屉）。
+ * 默认只看到一件事：准备好了没有。没准备好就一个大按钮「一键准备」，缺的东西自己补，不用选。
+ * 唯一要用户给的是她的声音模型（自己训的 .pt，或 RVC 格式的 .pth）：拖进来就行。
+ * 配方、模型货架收在「高级」里，给愿意折腾的人。
+ */
+
+import React, { useEffect, useRef, useState } from 'react';
+import { getEngine } from './engine';
+import { Icon } from './icons';
+
+const BASE = '/api/dsh-xiaoman-sing';
+const post = (p: string, body: unknown) => fetch(`${BASE}/${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+
+interface StudioState {
+  mode: 'recipe' | 'manual';
+  ready: boolean;
+  needs: Array<{ kind: string; id?: string; name: string; bytes?: number }>;
+  preparing: boolean;
+  prepareError: string | null;
+  env: { ready: boolean; steps: Array<{ id: string; name: string; state: string; detail?: string; sec?: number }>; gpu: { name: string; memoryMB: number } | null };
+  recipe: { id: string; name: string; use: Record<string, unknown> };
+  recipes: Array<{ id: string; name: string; note: string }>;
+  steps: Array<{ id: string; name: string; optional?: boolean; patch?: boolean; why?: string }>;
+  models: Array<{ id: string; step: string; name: string; note: string; license: string; installed: boolean; bytes: number; downloading?: { done: number; total: number }; error?: string }>;
+  voices: Array<{ id: string; name: string; index?: string }>;
+  voice: string | null;
+  mirror: boolean;
+  /** 本机工具链路径（key 同 ToolPaths） */
+  paths: Record<string, string>;
+}
+
+const gb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`);
+
+interface TrainJob { id: string; name: string; dataset: string; state: string; label: string; tail: string[]; dir: string; startedAt: number; reason?: string }
+
+function TrainCard() {
+  const [jobs, setJobs] = useState<TrainJob[]>([]);
+  const [dir, setDir] = useState('');
+  const [name, setName] = useState('');
+  const [msg, setMsg] = useState('');
+  const timer = useRef(0);
+  const load = () => fetch(`${BASE}/train`).then((r) => r.json()).then((r) => { if (r.ok) setJobs(r.jobs ?? []); }).catch(() => {});
+  useEffect(() => {
+    void load();
+    const tick = () => { void load(); timer.current = window.setTimeout(tick, 2000); };
+    timer.current = window.setTimeout(tick, 2000);
+    return () => clearTimeout(timer.current);
+  }, []);
+  const start = async () => {
+    if (!dir.trim()) { setMsg('先填干声 wav 的目录'); return; }
+    setMsg('开始中……');
+    const r = await post('train-start', { datasetDir: dir.trim(), name: name.trim() || undefined });
+    setMsg(r.ok ? `开始了：${r.job.name}（后台跑，进度下面看）` : `没开始：${r.error}`);
+    void load();
+  };
+  const j = jobs[jobs.length - 1];
+  return (
+    <section className="sl-studio-card">
+      <div className="sl-studio-h">训练音色模型</div>
+      <div className="sl-studio-sub">给她一段干净的干声（清唱、朗读，至少 3 个 wav），用官方 DDSP-SVC 6.3 在这台电脑上训。要显卡：N 卡、A 卡都能跑；没显卡只能 CPU，很慢。</div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+        <input value={dir} onChange={(e) => setDir(e.target.value)} placeholder="干声 wav 目录（绝对路径）" style={{ flex: 1, padding: '7px 10px', borderRadius: 8, border: '1px solid var(--sl-line, rgba(128,128,128,.3))', background: 'transparent', color: 'inherit' }} />
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="模型名（可选）" style={{ flex: 1, padding: '7px 10px', borderRadius: 8, border: '1px solid var(--sl-line, rgba(128,128,128,.3))', background: 'transparent', color: 'inherit' }} />
+        <button className="sl-btn" onClick={() => void start()}>开始训练</button>
+      </div>
+      {msg ? <div className="sl-studio-sub" style={{ marginTop: 8 }}>{msg}</div> : null}
+      {j ? (
+        <div style={{ marginTop: 10 }}>
+          <div className="sl-studio-sub">{j.name}：{j.state} · {j.label}{j.reason ? `（${j.reason}）` : ''}</div>
+          {j.tail.length ? <pre style={{ fontSize: 11, opacity: 0.72, whiteSpace: 'pre-wrap', maxHeight: 140, overflow: 'auto', margin: '6px 0 0' }}>{j.tail.slice(-5).join('\n')}</pre> : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [s, setS] = useState<StudioState | null>(null);
+  const [advanced, setAdvanced] = useState(false);
+  const [msg, setMsg] = useState('');
+  const timer = useRef(0);
+
+  const load = async () => {
+    try {
+      const r = await fetch(`${BASE}/studio`).then((x) => x.json());
+      if (r.ok) setS(r);
+    } catch { /* 下次再问 */ }
+  };
+  useEffect(() => {
+    if (!open) return;
+    void load();
+    const tick = () => { void load(); timer.current = window.setTimeout(tick, s?.preparing ? 1000 : 2500); };
+    timer.current = window.setTimeout(tick, 1000);
+    return () => clearTimeout(timer.current);
+  }, [open, s?.preparing]);
+
+  if (!open) return null;
+  const downloading = s?.models.filter((m) => m.downloading) ?? [];
+  const needBytes = (s?.needs ?? []).reduce((sum, n) => sum + (n.bytes ?? 0), 0);
+
+  const upload = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const pth = [...files].find((f) => /\.(pth|pt)$/i.test(f.name));
+    const idx = [...files].find((f) => /\.index$/i.test(f.name));
+    if (!pth) { setMsg('要一个声音模型文件：.pt（自己训的），或 .pth（RVC 格式）'); return; }
+    setMsg(`正在导入 ${pth.name}……`);
+    const up = (f: File, kind: string, id?: string) => fetch(`${BASE}/voice?kind=${kind}&name=${encodeURIComponent(f.name)}${id ? `&id=${id}` : ''}`, { method: 'POST', body: f }).then((r) => r.json());
+    const a = await up(pth, 'model');
+    if (!a.ok) { setMsg(`导入失败：${a.error}`); return; }
+    if (idx) await up(idx, 'index', a.id);
+    setMsg(`导入好了：${pth.name.replace(/\.(pth|pt)$/i, '')}`);
+    void load();
+  };
+
+  return (
+    <div className="sl-modal sl-studio-wrap" onClick={onClose}>
+      <div className="sl-studio" onClick={(e) => e.stopPropagation()}>
+        <div className="sl-studio-head">
+          <div>
+            <div className="sl-studio-title">学歌设置</div>
+            <div className="sl-studio-sub">{s ? (s.mode === 'manual' ? '用的是你自己的学歌环境（手动模式）' : s.ready ? '一切就绪，可以学歌了' : '还差几样，一键补上') : '……'}</div>
+          </div>
+          <button className="sl-ctl sl-small" onClick={onClose} title="关上"><Icon name="close" size={18} /></button>
+        </div>
+
+        {s && s.mode === 'recipe' ? (
+          <>
+            {!s.ready ? (
+              <section className="sl-studio-card sl-studio-main">
+                <div className="sl-studio-need">
+                  {s.needs.map((n) => <div key={n.kind + (n.id ?? '')} className="sl-need"><span className={`sl-dot is-${n.kind}`} />{n.name}{n.bytes ? <em>{gb(n.bytes)}</em> : null}</div>)}
+                </div>
+                {s.needs.some((n) => n.kind !== 'voice') ? (
+                  <button className="sl-btn sl-btn-primary sl-big" disabled={s.preparing} onClick={() => { void post('prepare', {}); setTimeout(load, 500); }}>
+                    {s.preparing ? '正在准备……（可以关掉这里，后台继续）' : `一键准备（约 ${gb(needBytes)}，装在插件自己的目录里）`}
+                  </button>
+                ) : null}
+                {s.prepareError ? <div className="sl-studio-err">没装成：{s.prepareError}。网络不好时再点一次会接着装。</div> : null}
+                {s.preparing || s.env.steps.some((x) => x.state !== 'pending') ? (
+                  <div className="sl-steps">
+                    {s.env.steps.map((x) => (
+                      <div key={x.id} className={`sl-step is-${x.state}`}>
+                        <span className="sl-step-dot" />{x.name}
+                        {x.detail ? <span className="sl-step-detail">{x.detail}</span> : null}
+                      </div>
+                    ))}
+                    {downloading.map((m) => (
+                      <div key={m.id} className="sl-step is-running">
+                        <span className="sl-step-dot" />下载 {m.name}
+                        <span className="sl-step-detail">{gb(m.downloading!.done)} / {gb(m.downloading!.total)}</span>
+                        <div className="sl-job-bar"><i style={{ width: `${(m.downloading!.done / Math.max(1, m.downloading!.total)) * 100}%` }} /></div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {!s.mirror && s.needs.some((n) => n.kind === 'model') ? <div className="sl-studio-hint">国内模型镜像还没配置：部分模型要从 Hugging Face 下，国内网络可能下不动。已经有这些模型的话，可以在「高级 → 从电脑里已有的文件导入」。</div> : null}
+              </section>
+            ) : null}
+
+            <section className="sl-studio-card">
+              <div className="sl-studio-h">她的声音</div>
+              {s.voices.length ? (
+                <div className="sl-voices">
+                  {s.voices.map((v) => (
+                    <button key={v.id} className={`sl-voice ${v.id === s.voice ? 'is-on' : ''}`} onClick={() => { void post('voice-use', { id: v.id }).then(load); }}>
+                      <Icon name="fish" size={16} /> {v.name}
+                    </button>
+                  ))}
+                </div>
+              ) : <div className="sl-studio-sub">学歌要一个声音模型：自己训出来的 .pt，或 .pth（RVC 格式，可带同名 .index）。</div>}
+              <label className="sl-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void upload(e.dataTransfer.files); }}>
+                <input type="file" multiple accept=".pth,.pt,.index" onChange={(e) => void upload(e.target.files)} />
+                把 .pth / .pt（.index 可选）拖到这里，或者点这里选文件
+              </label>
+              {msg ? <div className="sl-studio-sub">{msg}</div> : null}
+            </section>
+
+            <TrainCard />
+
+            <button className="sl-adv-toggle" onClick={() => setAdvanced((v) => !v)}>{advanced ? '收起高级设置' : '高级设置：配方、模型货架'}</button>
+            {advanced ? <Advanced s={s} reload={load} /> : null}
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
+  const [dir, setDir] = useState('');
+  const [note, setNote] = useState('');
+  const [addId, setAddId] = useState('');
+  const use = s.recipe.use as Record<string, unknown>;
+  const setCustom = (patch: Record<string, unknown>) => void post('recipe', { id: 'custom', custom: { ...use, ...patch } }).then(reload);
+
+  /** 步骤库：和 assets/steps.json 一致。catalog 里的「取音频」(download) 就是这里的 load，只留一个。 */
+  const lib: Array<{ id: string; name: string; required?: boolean }> = [
+    { id: 'load', name: '取音频', required: true },
+    { id: 'separate', name: '分离人声', required: true },
+    { id: 'karaoke', name: '拆主唱' },
+    { id: 'dereverb', name: '去混响' },
+    { id: 'lyrics', name: '对歌词' },
+    { id: 'pitch', name: '修音高' },
+    { id: 'key', name: '定调' },
+    { id: 'convert', name: '换成她的声音', required: true },
+    { id: 'analyze', name: '段落分析' },
+    { id: 'mix', name: '混音', required: true },
+  ];
+  /** 当前链路：自定过就用存的，没存过按配方开关推（和后端 chainOf 一致） */
+  const chain = (use.steps as Array<{ id: string }> | undefined)?.length
+    ? (use.steps as Array<{ id: string }>).map((x) => x.id)
+    : ['load', 'separate', ...(use.karaoke ? ['karaoke'] : []), ...(use.dereverb ? ['dereverb'] : []), ...(use.pitch ? ['pitch'] : []), 'key', 'convert', 'analyze', 'mix', 'lyrics']; // 歌词放最后：混音出来成品就完整了
+  /** 存链路：新加进来的步骤如果配方里还没选做法，顺手挑一个（优先已下好的） */
+  const saveChain = (ids: string[]) => {
+    const patch: Record<string, unknown> = { steps: ids.map((id) => ({ id })) };
+    for (const id of ['karaoke', 'dereverb']) {
+      if (ids.includes(id) && !use[id]) {
+        const m = s.models.find((x) => x.step === id && x.installed) ?? s.models.find((x) => x.step === id);
+        if (m) patch[id] = m.id;
+      }
+    }
+    if (ids.includes('pitch') && !use.pitch) patch.pitch = true;
+    setCustom(patch);
+  };
+  const move = (i: number, d: number) => {
+    const j = i + d;
+    if (j < 0 || j >= chain.length) return;
+    const next = [...chain];
+    [next[i], next[j]] = [next[j], next[i]];
+    saveChain(next);
+  };
+  /** 改一步的做法：关掉就同时把它从链路里拿掉，打开就插回混音前——避免「链路里有、配方没选」的错 */
+  const applyStep = (id: string, value: unknown) => {
+    const patch: Record<string, unknown> = { [id]: value };
+    const on = !!value;
+    if (!on && chain.includes(id)) patch.steps = chain.filter((x) => x !== id).map((x) => ({ id: x }));
+    if (on && !chain.includes(id)) {
+      const at = chain.indexOf('mix');
+      const next = [...chain];
+      next.splice(at < 0 ? next.length : at, 0, id);
+      patch.steps = next.map((x) => ({ id: x }));
+    }
+    setCustom(patch);
+  };
+  const candidates = lib.filter((d) => !chain.includes(d.id));
+  return (
+    <>
+      <section className="sl-studio-card">
+        <div className="sl-studio-h">配方</div>
+        <div className="sl-seg sl-recipes">
+          {s.recipes.map((r) => <button key={r.id} className={s.recipe.id === r.id ? 'is-on' : ''} onClick={() => void post('recipe', { id: r.id }).then(reload)} title={r.note}>{r.name}</button>)}
+          <button className={s.recipe.id === 'custom' ? 'is-on' : ''} onClick={() => setCustom({})}>自定义</button>
+        </div>
+        <div className="sl-studio-sub">{s.recipes.find((r) => r.id === s.recipe.id)?.note ?? '每一步自己选。'}</div>
+        <div className="sl-chain">
+          {chain.map((id, i) => {
+            const def = lib.find((x) => x.id === id) ?? { id, name: id };
+            const options = s.models.filter((m) => m.step === id);
+            const val = use[id];
+            return (
+              <div key={id} className="sl-link">
+                <span className="sl-link-n">{i + 1}</span>
+                <span className="sl-link-name">{def.name}</span>
+                <span className="sl-link-ctl">
+                  {id === 'pitch' ? (
+                    <label className="sl-switch"><input type="checkbox" checked={!!val} onChange={(e) => applyStep('pitch', e.target.checked)} /><i /></label>
+                  ) : id === 'key' ? (
+                    <select value={typeof val === 'number' ? 'fixed' : String(val)} onChange={(e) => setCustom({ key: e.target.value === 'fixed' ? 0 : e.target.value })}>
+                      <option value="auto">自动挑她舒服的调</option>
+                      <option value="none">不移调</option>
+                      <option value="fixed">自己定</option>
+                    </select>
+                  ) : options.length ? (
+                    <select value={val ? String(val) : ''} onChange={(e) => applyStep(id, e.target.value || null)}>
+                      {def.required ? null : <option value="">关掉</option>}
+                      {options.map((m) => <option key={m.id} value={m.id}>{m.name}{m.installed ? '' : `（要下 ${gb(m.bytes)}）`}</option>)}
+                    </select>
+                  ) : <span className="sl-link-fixed">{id === 'convert' ? 'SVC 桥' : id === 'load' ? '从本地或搜索' : id === 'analyze' ? '自动' : '—'}</span>}
+                </span>
+                <span className="sl-link-ops">
+                  <button className="sl-ctl sl-small" disabled={i === 0} onClick={() => move(i, -1)} title="上移">↑</button>
+                  <button className="sl-ctl sl-small" disabled={i === chain.length - 1} onClick={() => move(i, 1)} title="下移">↓</button>
+                  <button className="sl-ctl sl-small" disabled={!!def.required} onClick={() => saveChain(chain.filter((x) => x !== id))} title={def.required ? '必选步骤，删不了' : '减掉这一步'}>×</button>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        <div className="sl-chain-add">
+          <select value={addId} onChange={(e) => setAddId(e.target.value)}>
+            <option value="">加一步…</option>
+            {candidates.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+          <button className="sl-btn" disabled={!addId} onClick={() => { const at = chain.indexOf('mix'); const next = [...chain]; next.splice(at < 0 ? next.length : at, 0, addId); saveChain(next); setAddId(''); }}>加上</button>
+        </div>
+        <div className="sl-studio-sub">这一步跑完才算「学会」；加减只改链路，换配方就回到推荐路线。</div>
+      </section>
+      <section className="sl-studio-card">
+        <div className="sl-studio-h">模型货架</div>
+        {s.models.map((m) => (
+          <div key={m.id} className="sl-shelf-row">
+            <div className="sl-shelf-text">
+              <div className="sl-shelf-name">{m.name} <em>{gb(m.bytes)}</em></div>
+              <div className="sl-shelf-note">{m.note} · {m.license}</div>
+              {m.error ? <div className="sl-studio-err">{m.error}</div> : null}
+            </div>
+            {m.installed ? <span className="sl-shelf-ok">已下好</span>
+              : m.downloading ? <span className="sl-shelf-ok">{Math.round((m.downloading.done / Math.max(1, m.downloading.total)) * 100)}%</span>
+                : <button className="sl-btn" onClick={() => void post('model', { id: m.id }).then(reload)}>下载</button>}
+          </div>
+        ))}
+        <div className="sl-import">
+          <input value={dir} onChange={(e) => setDir(e.target.value)} placeholder="电脑里已经有这些模型？填文件夹路径，按文件名和校验自动认" />
+          <button className="sl-btn" onClick={async () => { setNote('在找……'); const r = await post('import', { dirs: [dir] }); setNote(r.ok ? (r.imported.length ? `导入了 ${r.imported.length} 个` : '没找到对得上的文件') : r.error); reload(); }}>导入</button>
+        </div>
+        {note ? <div className="sl-studio-sub">{note}</div> : null}
+      </section>
+      <Paths s={s} reload={reload} />
+    </>
+  );
+}
+
+/** 这台机器上的工具链路径：不填也能跑，但分离会去找作者机器上的路径然后报错 */
+const PATH_FIELDS: Array<{ key: string; label: string; hint: string }> = [
+  { key: 'msstPython', label: 'MSST 的 python', hint: 'D:/MSST-GUI/env/python.exe' },
+  { key: 'msstHome', label: 'MSST-GUI 目录', hint: 'inference.py 所在，例如 D:/MSST-GUI' },
+  { key: 'logicCkpt', label: '六轨分离权重', hint: 'logic_roformer.pt' },
+  { key: 'logicCfg', label: '六轨分离配置', hint: 'logic_pro_config_v1.yaml' },
+  { key: 'karaCkpt', label: '拆主唱权重', hint: 'mel_band_roformer_karaoke_becruily.ckpt' },
+  { key: 'karaCfg', label: '拆主唱配置', hint: 'config_karaoke_becruily.yaml' },
+  { key: 'dereverbCkpt', label: '去混响权重', hint: 'dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt' },
+  { key: 'dereverbCfg', label: '去混响配置', hint: 'dereverb_mel_band_roformer_anvuew.yaml' },
+  { key: 'svcUrl', label: '换声桥地址', hint: '空 = http://127.0.0.1:9881' },
+  { key: 'asrCli', label: 'ASR 程序', hint: 'audiocpp_cli.exe（Qwen 听词 + 对时间，最快；留空 = 数据目录/asr/）' },
+  { key: 'asrModel', label: 'ASR 模型', hint: 'qwen3-asr-1.7b-q8_0.gguf' },
+  { key: 'asrAligner', label: '对时间模型', hint: 'qwen3-forced-aligner-0.6b-q8_0.gguf' },
+  { key: 'whisperCli', label: 'Whisper 程序（兜底）', hint: 'whisper-cli.exe（Vulkan 版，AMD 卡靠它加速认歌词）' },
+  { key: 'whisperGgml', label: 'Whisper 模型（兜底）', hint: 'ggml-large-v3.bin' },
+  { key: 'msstEntry', label: '启动脚本', hint: '留空用包里自带的 run_msst.py' },
+];
+
+function Paths({ s, reload }: { s: StudioState; reload: () => void }) {
+  const [v, setV] = useState<Record<string, string>>({});
+  const [ckpt, setCkpt] = useState('');
+  const [note, setNote] = useState('');
+  const inited = useRef(false);
+  useEffect(() => {
+    if (inited.current || !s.paths) return;
+    inited.current = true;
+    setV({ ...(s.paths ?? {}) });
+    setCkpt(s.paths?.svcCkpt ?? '');
+  }, [s.paths]);
+  const save = async () => {
+    setNote('在存……');
+    const r = await post('settings', { paths: { ...v } });
+    setNote(r.ok ? '路径存好了，下一首学歌就用这些' : (r.error ?? '没存上'));
+    reload();
+  };
+  const useCkpt = async () => {
+    if (!ckpt.trim()) { setNote('先填训练出来的 .pt 路径'); return; }
+    setNote('在换……桥会在后台重新加载模型，第一次约半分钟');
+    const r = await post('svc-model', { path: ckpt.trim() });
+    setNote(r.ok ? '桥换好了，下一次学歌就用这个音色' : (r.error ?? '没换成'));
+    reload();
+  };
+  return (
+    <section className="sl-studio-card">
+      <div className="sl-studio-h">路径</div>
+      <div className="sl-studio-sub">这台机器上的工具和模型放哪。听词三件套（ASR 程序/模型/对时间模型）留空 = 找「数据目录/asr/」，没有就回落 whisper；分离那几项留空 = 用作者机器上的路径，一定会报错。</div>
+      {PATH_FIELDS.map((f) => (
+        <label key={f.key} className="sl-path-row">
+          <span>{f.label}</span>
+          <input value={v[f.key] ?? ''} placeholder={f.hint} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} />
+        </label>
+      ))}
+      <div className="sl-import">
+        <button className="sl-btn" onClick={() => void save()}>保存路径</button>
+      </div>
+      <div className="sl-studio-h">换声模型</div>
+      <div className="sl-studio-sub">就是第 9 节训练出来的 .pt（例如 exp/myvoice/model_20000.pt）。填进来点「换上」，桥会重启引擎载它，不用去命令行改环境变量。</div>
+      <div className="sl-import">
+        <input value={ckpt} onChange={(e) => setCkpt(e.target.value)} placeholder="D:/Diffusion-SVC/exp/myvoice/model_20000.pt" />
+        <button className="sl-btn" onClick={() => void useCkpt()}>换上</button>
+      </div>
+      {note ? <div className="sl-studio-sub">{note}</div> : null}
+    </section>
+  );
+}
+
+/** 学歌没准备好时，点「学这首」弹出来的提示：一键准备 */
+export function useLearnReady(): boolean {
+  const engine = getEngine();
+  return !engine.state.learnMissing;
+}

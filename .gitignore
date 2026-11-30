@@ -1,0 +1,11 @@
+node_modules/
+*.log
+__pycache__/
+*.bak
+*.bak-*
+*.bak.*
+.DS_Store
+
+# 本地测试产物
+tmp/
+*.tgz
