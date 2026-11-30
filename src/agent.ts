@@ -84,7 +84,7 @@ export function apply(ctx: AgentContext): void {
 
   reg(defineTool({
     name: 'music_status',
-    description: '唱歌插件（dsh-xiaoman-sing）的状态：学歌准备好了没有、还缺什么（环境、模型、她的声音）、显卡、歌库有几首、正在学哪首。用户想听歌、想学歌，或者问唱歌插件怎么样了，先看这个。缺环境或模型就直接 music_prepare，不用问用户（默认就是最好的）；唯一要用户给的是她的声音模型（.pt 或 .pth）。',
+    description: '唱歌插件（dsh-xiaoman-sing）的状态：学歌准备好了没有、还缺什么（环境、模型、她的声音）、显卡、歌库有几首、正在学哪首。用户想听歌、想学歌，或者问唱歌插件怎么样了，先看这个。缺环境或模型就直接 music_prepare，不用问用户（默认就是最好的）；唯一要用户给的是她的声音模型（DDSP-SVC 6.3 训的 .pt）。',
     parameters: {},
     output: text,
     async execute() {
@@ -100,7 +100,7 @@ export function apply(ctx: AgentContext): void {
         s.preparing ? `正在一键准备：${s.env.steps.filter((x) => x.state !== 'pending').map((x) => `${x.name} ${x.state === 'done' ? '✓' : x.state === 'running' ? '进行中' : x.state === 'failed' ? `失败：${x.detail ?? ''}` : ''}`).join('；')}` : '',
         s.prepareError ? `上次准备失败：${s.prepareError}` : '',
         s.env.gpu ? `显卡：${s.env.gpu.name}，${Math.round(s.env.gpu.memoryMB / 1024)} GB` : '',
-        `她的声音：${s.voices.length ? s.voices.map((v) => v.name + (v.id === s.voice ? '（在用）' : '')).join('、') : '还没有（要一个声音模型，.pt 或 .pth，用 music_import_voice 导入）'}`,
+        `她的声音：${s.voices.length ? s.voices.map((v) => v.name + (v.id === s.voice ? '（在用）' : '')).join('、') : '还没有（要一个声音模型 .pt，用 music_import_voice 导入）'}`,
         `配方：${s.recipe.name}`,
         `歌库：${songs.length} 首`,
         running ? `正在学《${running.title}》：${running.label} ${Math.round(running.progress * 100)}%` : '',
@@ -125,14 +125,14 @@ export function apply(ctx: AgentContext): void {
       const voice = needs.find((n) => n.kind === 'voice');
       return [
         work.length ? `开始准备：${work.map((n) => `${n.name}${n.bytes ? `（${gb(n.bytes)}）` : ''}`).join('、')}。在后台进行，用 music_status 看进度。` : '',
-        voice ? '还缺她的声音：需要一个声音模型文件（.pt，或 .pth，可带同名 .index）。问用户模型文件在哪，用 music_import_voice 导入；或者让用户在唱歌面板的「学歌设置」里把文件拖进去。' : '',
+        voice ? '还缺她的声音：需要一个声音模型文件（DDSP-SVC 6.3 训出来的 .pt）。问用户模型文件在哪，用 music_import_voice 导入；或者让用户在唱歌面板的「学歌设置」里把文件拖进去。' : '',
       ].filter(Boolean).join('\n');
     },
   }), 'music_prepare');
 
   reg(defineTool({
     name: 'music_import_voice',
-    description: '导入她的声音：一个声音模型（.pt 或 .pth，同一文件夹里的 .index 会一起带上）。导入后学歌就用这个声音。',
+    description: '导入她的声音：一个 DDSP-SVC 6.3 训出来的 .pt（同一文件夹里的 .index 会一起带上）。导入后学歌就用这个声音。',
     parameters: {
       path: { type: 'string', required: true, description: '.pth 文件在这台电脑上的完整路径' },
       name: { type: 'string', description: '给这个声音起个名字（可选）' },

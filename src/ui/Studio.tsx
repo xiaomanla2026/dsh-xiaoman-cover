@@ -1,7 +1,7 @@
 /**
  * 学歌设置（歌库页右上角「学歌设置」打开的抽屉）。
  * 默认只看到一件事：准备好了没有。没准备好就一个大按钮「一键准备」，缺的东西自己补，不用选。
- * 唯一要用户给的是她的声音模型（自己训的 .pt，或 RVC 格式的 .pth）：拖进来就行。
+ * 唯一要用户给的是她的声音模型（自己训的 DDSP-SVC 6.3 的 .pt）：拖进来就行。
  * 配方、模型货架收在「高级」里，给愿意折腾的人。
  */
 
@@ -58,7 +58,7 @@ function TrainCard() {
   return (
     <section className="sl-studio-card">
       <div className="sl-studio-h">训练音色模型</div>
-      <div className="sl-studio-sub">给她一段干净的干声（清唱、朗读，至少 3 个 wav），用官方 DDSP-SVC 6.3 在这台电脑上训。要显卡：N 卡、A 卡都能跑；没显卡只能 CPU，很慢。</div>
+      <div className="sl-studio-sub">给她一段干净的干声（清唱、朗读，至少 3 个 wav），用官方 DDSP-SVC 6.3 在这台电脑上训。要显卡：N 卡、A 卡都能跑；没独立显卡不建议训（要几个小时）。</div>
       <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
         <input value={dir} onChange={(e) => setDir(e.target.value)} placeholder="干声 wav 目录（绝对路径）" style={{ flex: 1, padding: '7px 10px', borderRadius: 8, border: '1px solid var(--sl-line, rgba(128,128,128,.3))', background: 'transparent', color: 'inherit' }} />
       </div>
@@ -81,6 +81,7 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
   const [s, setS] = useState<StudioState | null>(null);
   const [advanced, setAdvanced] = useState(false);
   const [msg, setMsg] = useState('');
+  const [showSteps, setShowSteps] = useState(false);
   const timer = useRef(0);
 
   const load = async () => {
@@ -97,6 +98,10 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
     return () => clearTimeout(timer.current);
   }, [open, s?.preparing]);
 
+  useEffect(() => {
+    if (s && s.ready && !s.preparing) setShowSteps(false);
+  }, [s?.ready, s?.preparing]);
+
   if (!open) return null;
   const downloading = s?.models.filter((m) => m.downloading) ?? [];
   const needBytes = (s?.needs ?? []).reduce((sum, n) => sum + (n.bytes ?? 0), 0);
@@ -105,7 +110,7 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
     if (!files?.length) return;
     const pth = [...files].find((f) => /\.(pth|pt)$/i.test(f.name));
     const idx = [...files].find((f) => /\.index$/i.test(f.name));
-    if (!pth) { setMsg('要一个声音模型文件：.pt（自己训的），或 .pth（RVC 格式）'); return; }
+    if (!pth) { setMsg('要一个声音模型文件：DDSP-SVC 6.3 练出来的 .pt'); return; }
     setMsg(`正在导入 ${pth.name}……`);
     const up = (f: File, kind: string, id?: string) => fetch(`${BASE}/voice?kind=${kind}&name=${encodeURIComponent(f.name)}${id ? `&id=${id}` : ''}`, { method: 'POST', body: f }).then((r) => r.json());
     const a = await up(pth, 'model');
@@ -134,18 +139,18 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
 
         {s && s.mode === 'recipe' ? (
           <>
-            {!s.ready ? (
               <section className="sl-studio-card sl-studio-main">
                 <div className="sl-studio-need">
-                  {s.needs.map((n) => <div key={n.kind + (n.id ?? '')} className="sl-need"><span className={`sl-dot is-${n.kind}`} />{n.name}{n.bytes ? <em>{gb(n.bytes)}</em> : null}</div>)}
+                  {s.needs.length ? s.needs.map((n) => <div key={n.kind + (n.id ?? '')} className="sl-need"><span className={`sl-dot is-${n.kind}`} />{n.name}{n.bytes ? <em>{gb(n.bytes)}</em> : null}</div>) : <div className="sl-need">该有的都有，可以学歌了</div>}
                 </div>
-                {s.needs.some((n) => n.kind !== 'voice') ? (
-                  <button className="sl-btn sl-btn-primary sl-big" disabled={s.preparing} onClick={() => { void post('prepare', {}); setTimeout(load, 500); }}>
-                    {s.preparing ? '正在准备……（可以关掉这里，后台继续）' : `一键准备（约 ${gb(needBytes)}，装在插件自己的目录里）`}
-                  </button>
-                ) : null}
+                <button className={`sl-btn ${s.ready ? '' : 'sl-btn-primary'} sl-big`} disabled={s.preparing} onClick={() => { setShowSteps(true); void post('prepare', {}); setTimeout(load, 500); }}>
+                  {s.preparing ? '正在准备……（可以关掉这里，后台继续）' : s.ready ? '一键准备（已就绪，点一下重新检查）' : `一键准备（约 ${gb(needBytes)}，装在插件自己的目录里）`}
+                </button>
                 {s.prepareError ? <div className="sl-studio-err">没装成：{s.prepareError}。网络不好时再点一次会接着装。</div> : null}
-                {s.preparing || s.env.steps.some((x) => x.state !== 'pending') ? (
+                {s.ready && !s.preparing && s.env.steps.some((x) => x.state !== 'pending') ? (
+                  <button className="sl-adv-toggle" onClick={() => setShowSteps((v) => !v)}>{showSteps ? '收起检查详情' : '看上次检查的步骤'}</button>
+                ) : null}
+                {s.preparing || showSteps ? (
                   <div className="sl-steps">
                     {s.env.steps.map((x) => (
                       <div key={x.id} className={`sl-step is-${x.state}`}>
@@ -164,7 +169,6 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
                 ) : null}
                 {!s.mirror && s.needs.some((n) => n.kind === 'model') ? <div className="sl-studio-hint">国内模型镜像还没配置：部分模型要从 Hugging Face 下，国内网络可能下不动。已经有这些模型的话，可以在「高级 → 从电脑里已有的文件导入」。</div> : null}
               </section>
-            ) : null}
 
             <section className="sl-studio-card">
               <div className="sl-studio-h">她的声音</div>
@@ -176,10 +180,10 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
                     </button>
                   ))}
                 </div>
-              ) : <div className="sl-studio-sub">学歌要一个声音模型：自己训出来的 .pt，或 .pth（RVC 格式，可带同名 .index）。</div>}
+              ) : <div className="sl-studio-sub">学歌要一个声音模型：用下面的「训练音色模型」练一个 DDSP-SVC 6.3 的 .pt。</div>}
               <label className="sl-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void upload(e.dataTransfer.files); }}>
                 <input type="file" multiple accept=".pth,.pt,.index" onChange={(e) => void upload(e.target.files)} />
-                把 .pth / .pt（.index 可选）拖到这里，或者点这里选文件
+                把 .pt 拖到这里，或者点这里选文件
               </label>
               {msg ? <div className="sl-studio-sub">{msg}</div> : null}
             </section>
@@ -331,8 +335,8 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
 
 /** 这台机器上的工具链路径：不填也能跑，但分离会去找作者机器上的路径然后报错 */
 const PATH_FIELDS: Array<{ key: string; label: string; hint: string }> = [
-  { key: 'msstPython', label: 'MSST 的 python', hint: 'D:/MSST-GUI/env/python.exe' },
-  { key: 'msstHome', label: 'MSST-GUI 目录', hint: 'inference.py 所在，例如 D:/MSST-GUI' },
+  { key: 'msstPython', label: '分离用的 python', hint: '留空 = 数据目录/msst 的 torch 环境（一键准备装好）' },
+  { key: 'msstHome', label: '分离模型目录', hint: '留空 = 数据目录/msst；填了自己的 MSST-GUI 也行，不完整会自动回落' },
   { key: 'logicCkpt', label: '六轨分离权重', hint: 'logic_roformer.pt' },
   { key: 'logicCfg', label: '六轨分离配置', hint: 'logic_pro_config_v1.yaml' },
   { key: 'karaCkpt', label: '拆主唱权重', hint: 'mel_band_roformer_karaoke_becruily.ckpt' },
@@ -375,7 +379,7 @@ function Paths({ s, reload }: { s: StudioState; reload: () => void }) {
   return (
     <section className="sl-studio-card">
       <div className="sl-studio-h">路径</div>
-      <div className="sl-studio-sub">这台机器上的工具和模型放哪。听词三件套（ASR 程序/模型/对时间模型）留空 = 找「数据目录/asr/」，没有就回落 whisper；分离那几项留空 = 用作者机器上的路径，一定会报错。</div>
+      <div className="sl-studio-sub">这台机器上的工具和模型放哪。<b>一般不用填</b>——留空就是插件自己装好的位置（下面每项后半句写了具体在哪）。听词三件套（ASR 程序/模型/对时间模型）留空 = 找「数据目录/asr/」，没有就回落 whisper；分离那几项留空 = 用「数据目录/msst」（一键准备装的地方），填了不完整的目录会自动回落。</div>
       {PATH_FIELDS.map((f) => (
         <label key={f.key} className="sl-path-row">
           <span>{f.label}</span>
@@ -388,7 +392,7 @@ function Paths({ s, reload }: { s: StudioState; reload: () => void }) {
       <div className="sl-studio-h">换声模型</div>
       <div className="sl-studio-sub">就是第 9 节训练出来的 .pt（例如 exp/myvoice/model_20000.pt）。填进来点「换上」，桥会重启引擎载它，不用去命令行改环境变量。</div>
       <div className="sl-import">
-        <input value={ckpt} onChange={(e) => setCkpt(e.target.value)} placeholder="D:/Diffusion-SVC/exp/myvoice/model_20000.pt" />
+        <input value={ckpt} onChange={(e) => setCkpt(e.target.value)} placeholder="训练出来的 model_*.pt 的完整路径" />
         <button className="sl-btn" onClick={() => void useCkpt()}>换上</button>
       </div>
       {note ? <div className="sl-studio-sub">{note}</div> : null}
