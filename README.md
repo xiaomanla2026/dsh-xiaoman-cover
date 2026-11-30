@@ -15,7 +15,7 @@
 
 这是 [luckui/dsh-singinglab](https://github.com/luckui/dsh-singinglab)（大肥鱼唱歌实验室，MIT）的 fork。
 
-播放器、修音页、歌库、自动定调、自动修音高这些原来的东西都保留；**换掉的只有学歌和换声这条链路**——从「插件自带 RVC 环境 + 货架模型」改成「本机 MSST 分离 + becruily 拆主唱 + anvuew 去混响 + whisper 认歌取官方词 + Diffusion-SVC 换声」。
+播放器、修音页、歌库、自动定调、自动修音高这些原来的东西都保留；**换掉的是学歌和换声这条链路**——从「插件自带 RVC 环境 + 货架模型」改成「本机 MSST 分离 + becruily 拆主唱 + anvuew 去混响 + Qwen3-ASR 听词取官方词 + DDSP-SVC 6.3 换声」。装完插件点一次「一键准备」，听词组件、换声桥、换声引擎都会自动装好；想训自己的音色，插件里有训练页。
 
 改的动机很实际：原版把模型路径写死在作者机器上，换一台机器就跑不动；而本机已经有一整套更快、更干净的分离与换声模型。
 
@@ -26,6 +26,9 @@
 - **歌词准**：先用 whisper 听出这首歌在唱什么，认出来之后取**官方歌词**，再把每一行对齐到时间轴上。
 - **自动定调**：按这首歌的最低音和最高音，算出她唱得了的调。
 - **自动修音高**：查出被和声拽低一个八度的地方，自动修好。
+- **装完就能用**：一键准备自动装听词组件（Qwen3-ASR + 对时间模型）、换声桥、换声引擎，不用自己找模型、填路径。
+- **链路随便改**：步骤库 10 步，可以加步、减步、换做法，满意的链路能存下来复用（设置里或学歌页都能改）。
+- **训练自己的音色**：给一段干声，插件里直接训（N 卡/A 卡都能跑，A 卡要 ROCm 版 torch），训完自动成为「她的声音」。
 - **修音页**：频谱上拖音符改音高，逐音生效；也可以直接跟她说「第二段副歌不对」。
 - **会动的播放器**：歌词映在窗玻璃上，海面跟着音乐闪光，夜里会下雨。
 
@@ -37,19 +40,21 @@
 | 人声分离 | 插件自带 Applio / RVC 环境 | 本机 MSST-GUI（ROCm 或 CUDA），logic_roformer 六轨 |
 | 拆主唱 | RVC 货架模型 | becruily `mel_band_roformer` |
 | 去混响 | 无 / 货架 | anvuew `mel_band_roformer`（fp32 权重） |
-| 认歌取词 | whisper 对齐 | whisper-large-v3 听词 → 认歌 → 官方 LRC → 逐行对齐 |
-| 换声 | RVC `.pth` | 任意兼容 HTTP 桥（作者用 Diffusion-SVC） |
+| 认歌取词 | whisper 对齐 | Qwen3-ASR 1.7B 听词 + ForcedAligner 对时间（whisper 兜底），识别出歌名取官方 LRC |
+| 换声 | RVC `.pth` | 官方 HTTP 桥 + DDSP-SVC 6.3 引擎（约 770MB，一键准备自动装） |
 | 修音页 | RVC 逐音音高 | 同样逐音音高，但走 SVC 桥，不需要 RVC 权重 |
-| 模型路径 | 写死作者机器 | 设置里 `paths` 十项可填，缺了报人话 |
+| 模型路径 | 写死作者机器 | 设置里 `paths` 十三项可填（含听词三件套），缺了报人话 |
 | 本地文件学歌 | 仅 B 站 | 本地 `wav/mp3/flac/m4a` 也能学 |
+| 训练音色 | 无 | 插件内直接训（官方 DDSP-SVC 6.3，N 卡/A 卡都能跑） |
+| 链路自定义 | 固定链路 | 步骤库 10 步，可加步/减步/换做法、存链路 |
 
 ## 🚀 安装
 
-请先读 **[INSTALL.md](./INSTALL.md)**：这份链路要你在本机准备约 10GB 的模型，绕不过去。
+请先读 **[INSTALL.md](./INSTALL.md)**：插件包本身只有代码（2.7MB）；听词组件（约 3.6GB）、换声引擎（约 770MB）由「一键准备」自动下，MSST 分离权重和音色模型要你自己准备。
 
 ```bash
 git clone https://github.com/xiaomanla2026/dsh-xiaoman-sing.git dsh-xiaoman-sing
-cd dsh-sing-xiaoman
+cd dsh-xiaoman-sing
 npm install
 npm run build        # 产出 lib/index.js、lib/agent.js、lib/client.js
 ```
@@ -76,6 +81,9 @@ npm run build        # 产出 lib/index.js、lib/agent.js、lib/client.js
     "msstEntry": "",
     "whisperCli": "…/whisper-cli.exe",
     "whisperGgml": "…/ggml-large-v3.bin",
+    "asrCli": "…/audiocpp_cli.exe",
+    "asrModel": "…/qwen3-asr-1.7b-q8_0.gguf",
+    "asrAligner": "…/qwen3-forced-aligner-0.6b-q8_0.gguf",
     "logicCfg": "…/configs/logic_pro_config_v1.yaml",
     "logicCkpt": "…/pretrain/logic_roformer.pt",
     "karaCfg": "…/configs/config_karaoke_becruily.yaml",
@@ -120,6 +128,8 @@ npm run build        # 产出 lib/index.js、lib/agent.js、lib/client.js
 | `music_pitch` | 看某首歌的音高报告 |
 | `music_pitch_edit` | 改音高（移调、对准、拉直） |
 | `music_pitch_undo` | 撤销修音 |
+| `music_train` | 用干声训一个音色模型（后台） |
+| `music_train_status` | 看训练进度 |
 
 ## ⚠️ 已知限制
 
@@ -127,7 +137,8 @@ npm run build        # 产出 lib/index.js、lib/agent.js、lib/client.js
 - 换声模型、MSST 权重、whisper 权重**都不在仓库里**，见 INSTALL.md。
 - 修音页要把改动渲染出来，需要 SVC 桥在跑；不修音、只学歌的话没桥也能用（会自动降级成不换声）。
 - 分离、换声都吃显存，12GB 以下会比较吃力。
-- 认歌词默认走 `faster-whisper`，它底下的 CTranslate2 **只支持 NVIDIA 显卡**；AMD / Intel 显卡请按 [INSTALL.md](INSTALL.md) 第 2.1 节换 whisper.cpp 的 Vulkan 后端，否则认一首歌词要十几分钟。
+- 认歌词默认走 Qwen3-ASR（audio.cpp 的 Vulkan 包，N/A/I 卡通吃）；没装听词组件才会回落到 `faster-whisper`——它底下的 CTranslate2 **只支持 NVIDIA 显卡**，AMD / Intel 得按 [INSTALL.md](INSTALL.md) 第 2.1 节换 whisper.cpp 的 Vulkan 后端。
+- 训练音色：A 卡要 ROCm 版 torch（一键准备默认装的是 CUDA 版，在 A 卡上会退化成 CPU），见 [INSTALL.md](INSTALL.md) 9.2。
 
 ## 📄 许可
 
