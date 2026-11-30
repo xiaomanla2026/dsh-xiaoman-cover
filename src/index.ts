@@ -51,9 +51,38 @@ import { Library, validId } from './library';
 export const name = 'dsh-xiaoman-sing';
 export const inject = ['connection'];
 
+export interface HostConnection {
+  fetch: { register(route: { path: string; methods: string[]; requestBody: 'buffered'; fetch: (request: Request) => Response | Promise<Response> }): () => void };
+  /** 0.2.2 及以前：返回 403/401 或 undefined（放行） */
+  requestRejection?: (request: Request) => number | undefined;
+  /** 0.2.3 起：返回 { peer } 或 { rejection } */
+  admit?: (request: Request) => { rejection?: number } | undefined;
+}
+
+/**
+ * 宿主准入：和宿主自己的 API 走同一道门（Host/Origin 围栏 + 浏览器登录）。
+ * 0.2.2 及以前用 requestRejection（403/401/undefined），0.2.3 起改用 admit（{ rejection } / { peer }）。
+ * 拿不到连接、接口缺失或抛错都直接拒绝，不退回只看 Host、Origin 或回环地址。
+ */
+export function hostDenied(connection: HostConnection | undefined, request: Request): number | undefined {
+  if (!connection) return 403;
+  try {
+    if (typeof connection.requestRejection === 'function') return connection.requestRejection(request) || undefined;
+    if (typeof connection.admit === 'function') {
+      const answer = connection.admit(request);
+      if (answer && typeof answer.rejection === 'number') return answer.rejection;
+      return answer === undefined ? 403 : undefined;
+    }
+  } catch {
+    return 403;
+  }
+  return 403;
+}
+
 interface HostContext {
   effect(effect: () => () => void, label?: string): unknown;
-  connection: { fetch: { register(route: { path: string; methods: string[]; requestBody: 'buffered'; fetch: (request: Request) => Response | Promise<Response> }): () => void } };
+  get(name: string): unknown;
+  connection: HostConnection;
   /** 给别的插件用的服务：别的插件 ctx.get('dsh-xiaoman-sing') 就能拿到 */
   provide(name: string, value: unknown): unknown;
 }
@@ -276,10 +305,20 @@ export function apply(ctx: HostContext): void {
   const worker = new EditWorker(join(assetsDir, 'sing', 'edit_worker.py'));
   ctx.effect(() => () => worker.close(), 'dsh-xiaoman-sing edit worker');
 
+  const denyByHost = (request: Request): number | undefined => {
+    try {
+      return hostDenied(ctx.get('connection') as HostConnection | undefined, request);
+    } catch {
+      return 403;
+    }
+  };
+
   const route = (path: string, methods: string[], fetch: (request: Request) => Response | Promise<Response>) =>
     ctx.effect(() => ctx.connection.fetch.register({
       path, methods, requestBody: 'buffered',
       fetch: async (request) => {
+        const denied = denyByHost(request);
+        if (denied) return json({ ok: false, error: 'unauthorized' }, denied);
         await ready;
         try {
           return await fetch(request);
