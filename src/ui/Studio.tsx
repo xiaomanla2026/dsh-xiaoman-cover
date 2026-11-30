@@ -125,7 +125,7 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
       <div className="sl-studio" onClick={(e) => e.stopPropagation()}>
         <div className="sl-studio-head">
           <div>
-            <div className="sl-studio-title">学歌设置</div>
+            <div className="sl-studio-title">学歌设置 <span className="sl-studio-ver">v0.1.4</span></div>
             <div className="sl-studio-sub">{s ? (s.mode === 'manual' ? '用的是你自己的学歌环境（手动模式）' : s.ready ? '一切就绪，可以学歌了' : '还差几样，一键补上') : '……'}</div>
           </div>
           <button className="sl-ctl sl-small" onClick={onClose} title="关上"><Icon name="close" size={18} /></button>
