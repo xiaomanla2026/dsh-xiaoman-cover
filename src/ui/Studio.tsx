@@ -35,6 +35,7 @@ const gb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max
 interface TrainJob { id: string; name: string; dataset: string; state: string; label: string; tail: string[]; dir: string; startedAt: number; reason?: string }
 
 function TrainCard() {
+  const [open, setOpen] = useState(false);
   const [jobs, setJobs] = useState<TrainJob[]>([]);
   const [dir, setDir] = useState('');
   const [name, setName] = useState('');
@@ -57,7 +58,12 @@ function TrainCard() {
   const j = jobs[jobs.length - 1];
   return (
     <section className="sl-studio-card">
-      <div className="sl-studio-h">训练音色模型</div>
+      <div className="sl-studio-h sl-train-head" onClick={() => setOpen((v) => !v)}>
+        <span>训练音色模型</span>
+        <span className="sl-studio-sub" style={{ margin: 0 }}>{open ? '收起' : '展开'}</span>
+      </div>
+      {open || j ? (
+        <>
       <div className="sl-studio-sub">给她一段干净的干声（清唱、朗读，至少 3 个 wav），用官方 DDSP-SVC 6.3 在这台电脑上训。要显卡：N 卡、A 卡都能跑；没独立显卡不建议训（要几个小时）。</div>
       <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
         <input value={dir} onChange={(e) => setDir(e.target.value)} placeholder="干声 wav 目录（绝对路径）" style={{ flex: 1, padding: '7px 10px', borderRadius: 8, border: '1px solid var(--sl-line, rgba(128,128,128,.3))', background: 'transparent', color: 'inherit' }} />
@@ -72,6 +78,8 @@ function TrainCard() {
           <div className="sl-studio-sub">{j.name}：{j.state} · {j.label}{j.reason ? `（${j.reason}）` : ''}</div>
           {j.tail.length ? <pre style={{ fontSize: 11, opacity: 0.72, whiteSpace: 'pre-wrap', maxHeight: 140, overflow: 'auto', margin: '6px 0 0' }}>{j.tail.slice(-5).join('\n')}</pre> : null}
         </div>
+      ) : null}
+        </>
       ) : null}
     </section>
   );
@@ -125,20 +133,21 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
       <div className="sl-studio" onClick={(e) => e.stopPropagation()}>
         <div className="sl-studio-head">
           <div>
-            <div className="sl-studio-title">学歌设置 <span className="sl-studio-ver">v0.1.4</span></div>
+            <div className="sl-studio-title">学歌设置 <span className="sl-studio-ver">v0.1.5</span></div>
             <div className="sl-studio-sub">{s ? (s.mode === 'manual' ? '用的是你自己的学歌环境（手动模式）' : s.ready ? '一切就绪，可以学歌了' : '还差几样，一键补上') : '……'}</div>
           </div>
           <button className="sl-ctl sl-small" onClick={onClose} title="关上"><Icon name="close" size={18} /></button>
         </div>
 
-        {s && s.env.gpu === null ? (
+        {s && !s.ready && s.env.gpu === null ? (
           <div className="sl-warn">没检测到独立显卡（NVIDIA / AMD）：分离一首歌要几个小时，这套插件不推荐装。学歌、换声、播放还能用，但都会很慢。</div>
-        ) : s && s.env.gpu?.vendor === 'amd' ? (
+        ) : s && !s.ready && s.env.gpu?.vendor === 'amd' ? (
           <div className="sl-warn is-soft">检测到 AMD 显卡：一键准备会自动装 ROCm 版 torch（2.10+rocm7.13），分离、修音、训练都能用上显卡。别自己升到 2.11+，跑 MSST 会报错。</div>
         ) : null}
 
         {s && s.mode === 'recipe' ? (
           <>
+              {!s.ready ? (
               <section className="sl-studio-card sl-studio-main">
                 <div className="sl-studio-need">
                   {s.needs.length ? s.needs.map((n) => <div key={n.kind + (n.id ?? '')} className="sl-need"><span className={`sl-dot is-${n.kind}`} />{n.name}{n.bytes ? <em>{gb(n.bytes)}</em> : null}</div>) : <div className="sl-need">该有的都有，可以学歌了</div>}
@@ -169,6 +178,7 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
                 ) : null}
                 {!s.mirror && s.needs.some((n) => n.kind === 'model') ? <div className="sl-studio-hint">国内模型镜像还没配置：部分模型要从 Hugging Face 下，国内网络可能下不动。已经有这些模型的话，可以在「高级 → 从电脑里已有的文件导入」。</div> : null}
               </section>
+              ) : null}
 
             <section className="sl-studio-card">
               <div className="sl-studio-h">她的声音</div>
@@ -258,6 +268,7 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
   const candidates = lib.filter((d) => !chain.includes(d.id));
   return (
     <>
+      <button className="sl-adv-toggle" onClick={() => { void post('prepare', {}); setTimeout(reload, 800); }}>重新检查环境（一键准备）</button>
       <section className="sl-studio-card">
         <div className="sl-studio-h">配方</div>
         <div className="sl-seg sl-recipes">
