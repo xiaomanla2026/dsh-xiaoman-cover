@@ -366,6 +366,8 @@ def guess_language(texts: list[str]) -> str | None:
 def align(texts: list[str], heard: list[tuple[str, float, float]]) -> tuple[list[dict], dict]:
     """歌词（一行一句）逐字对到听出来的时间上，返回和 pick() 一样格式的歌词，和对上了多少"""
     from difflib import SequenceMatcher
+    h0 = min((h[1] for h in heard), default=0.0)   # 听出来的第一声、最后一声：整首都对不上时按这个范围铺开，别挤在开头
+    h1 = max((h[2] for h in heard), default=3.0)
     lyr = []   # (单位, 第几行, 这行第几个 token)
     toks_per_line = [tokens(t) for t in texts]
     for li, toks in enumerate(toks_per_line):
@@ -395,8 +397,8 @@ def align(texts: list[str], heard: list[tuple[str, float, float]]) -> tuple[list
         if li not in starts:
             prev = max((g for g in good if g < li), default=None)
             nxt = min((g for g in good if g > li), default=None)
-            s = ends[prev] + 0.2 if prev is not None else (starts[nxt] - 3 if nxt is not None else 0.0)
-            e = starts[nxt] - 0.2 if nxt is not None else s + 3
+            s = ends[prev] + 0.2 if prev is not None else (starts[nxt] - 3 if nxt is not None else h0)
+            e = starts[nxt] - 0.2 if nxt is not None else (s + 3 if prev is not None else h1)
             n_between = (nxt if nxt is not None else len(texts)) - (prev if prev is not None else -1) - 1
             k = li - (prev if prev is not None else -1) - 1
             span = max(0.5, e - s) / max(1, n_between)
@@ -443,11 +445,11 @@ ASR_MODEL = os.environ.get("DSH_SING_ASR_MODEL") or str(HOME / "asr" / "qwen3-as
 ASR_ALIGNER = os.environ.get("DSH_SING_ALIGNER") or str(HOME / "asr" / "qwen3-forced-aligner-0.6b-q8_0.gguf")
 
 
-def aligner_units(text: str, y16k: np.ndarray, language: str | None = None) -> list[tuple[str, float, float]]:
-    """Qwen3-ForcedAligner：把已知文本强对齐到干声上，返回 [(词, 起, 止)]，和 whisper 的 heard_units 同形。
-    比 whisper 适合这个活：不用先「识别」，只要文本对得上音频；跑不了返回 []，上层回落 whisper。"""
-    if not (text.strip() and os.path.isfile(ASR_CLI) and os.path.isfile(ASR_ALIGNER)):
-        return []
+ALIGN_MAX_SEC = 30.0   # Qwen3 音频编码器的上限：单次喂进去的音频再长就超 max_source_positions
+
+
+def _align_one(text: str, y16k: np.ndarray, offset: float = 0.0, language: str | None = None) -> list[tuple[str, float, float]]:
+    """对齐一段音频；offset 是这段在整首歌里的起始秒（结果时间加上它）"""
     tmp = Path(tempfile.mkdtemp(prefix="align-"))
     wav = tmp / "sing.wav"
     try:
@@ -463,7 +465,7 @@ def aligner_units(text: str, y16k: np.ndarray, language: str | None = None) -> l
             us = _units(w.get("word", ""))           # 和 whisper 的 heard_units 一样按字母拆开，align() 才对得上
             if not us:
                 continue
-            a, b = w["start_sample"] / SR, w["end_sample"] / SR
+            a, b = offset + w["start_sample"] / SR, offset + w["end_sample"] / SR
             d = (b - a) / len(us)
             out += [(u, a + k * d, a + (k + 1) * d) for k, u in enumerate(us)]
         return out
@@ -471,6 +473,60 @@ def aligner_units(text: str, y16k: np.ndarray, language: str | None = None) -> l
         return []
     finally:
         shutil.rmtree(str(tmp), ignore_errors=True)
+
+
+def _voice_spans(y16k: np.ndarray, limit: float = 28.0) -> list[tuple[int, int]]:
+    """按静音把人声切成不超过 limit 秒的段（样本区间）；切不出来就整段"""
+    try:
+        import librosa
+        raw = librosa.effects.split(np.asarray(y16k, dtype=np.float32), top_db=35)
+    except Exception:
+        return [(0, len(y16k))]
+    spans: list[tuple[int, int]] = []
+    for a, b in raw:
+        if (b - a) / SR > limit:                     # 一段都超长：硬切
+            n = int(np.ceil((b - a) / SR / limit))
+            step = (b - a) // n
+            for i in range(n):
+                spans.append((a + i * step, b if i == n - 1 else a + (i + 1) * step))
+        elif spans and (spans[-1][1] - spans[-1][0] + b - a) / SR <= limit:
+            spans[-1] = (spans[-1][0], b)            # 和上一段挨得近就并进去
+        else:
+            spans.append((a, b))
+    return spans or [(0, len(y16k))]
+
+
+def _locate(text: str, pos: int, heard: str) -> tuple[str, int] | None:
+    """在一首歌的文本里，从 pos 之后找出这段 ASR 听见的词对应哪一段；对不上返回 None"""
+    from difflib import SequenceMatcher
+    m = SequenceMatcher(None, text[pos:], heard, autojunk=False).find_longest_match(0, len(text) - pos, 0, len(heard))
+    if m.size < max(4, int(len(heard) * 0.4)):
+        return None
+    return text[pos + m.a: pos + m.a + m.size], pos + m.a + m.size
+
+
+def aligner_units(text: str, y16k: np.ndarray, language: str | None = None) -> list[tuple[str, float, float]]:
+    """Qwen3-ForcedAligner：把已知文本强对齐到干声上，返回 [(词, 起, 止)]，和 whisper 的 heard_units 同形。
+    比 whisper 适合这个活：不用先「识别」，只要文本对得上音频；跑不了返回 []，上层回落 whisper。
+    整首超过 30 秒时按静音切段、每段先用 ASR 定位该段对应哪几句，再逐段对齐（一次喂整首会超编码器上限）。"""
+    if not (text.strip() and os.path.isfile(ASR_CLI) and os.path.isfile(ASR_ALIGNER)):
+        return []
+    if len(y16k) / SR <= ALIGN_MAX_SEC:
+        return _align_one(text, y16k, 0.0, language)
+    out: list[tuple[str, float, float]] = []
+    spans = _voice_spans(y16k)
+    total_voice = sum(b - a for a, b in spans) or 1
+    raw = "".join(text.split())          # 去掉空白，按字分给每一段
+    pos = 0
+    for i, (a, b) in enumerate(spans):
+        frac = (b - a) / total_voice
+        n = len(raw) - pos if i == len(spans) - 1 else min(len(raw) - pos, max(1, round(len(raw) * frac)))
+        part = raw[pos:pos + n]
+        pos += len(part)
+        if not part:
+            continue
+        out += _align_one(part, y16k[a:b], a / SR, language)
+    return out
 
 
 def asr_text(y16k: np.ndarray) -> str:
