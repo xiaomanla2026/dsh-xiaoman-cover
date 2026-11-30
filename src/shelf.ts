@@ -57,7 +57,16 @@ export class Shelf {
   private errors = new Map<string, string>();
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(readonly catalog: Catalog, readonly dir: string, private readonly onChange: () => void) {}
+  constructor(readonly catalog: Catalog, readonly dir: string, private readonly onChange: () => void, private readonly pretrain: () => string = () => '') {}
+
+  /** 分离类模型的权重和 MSST 放一起（<数据目录>/msst/pretrain），别的模型在 <数据目录>/models/<id>/ */
+  private target(m: CatalogModel, file?: string): string {
+    if (m.msst && this.pretrain()) {
+      const base = this.pretrain();
+      return file ? join(base, file) : base;
+    }
+    return this.path(m.id, file);
+  }
 
   model(id: string): CatalogModel | undefined {
     return this.catalog.models.find((m) => m.id === id);
@@ -75,8 +84,18 @@ export class Shelf {
     const m = this.model(id);
     if (!m) return false;
     for (const f of m.files) {
-      const st = await stat(this.path(id, f.name)).catch(() => null);
-      if (!st || st.size !== f.size) return false;
+      // 分离模型的 config yaml 由插件自带（assets/msst/configs），只看权重
+      if (m.msst && /\.ya?ml$/i.test(f.name)) continue;
+      // 分离类权重优先看 pretrain，老版本放在 models/<id>/ 的也认
+      const cands = m.msst && this.pretrain()
+        ? [join(this.pretrain(), f.name), join(this.dir, id, f.name)]
+        : [join(this.dir, id, f.name)];
+      let hit = false;
+      for (const p of cands) {
+        const st = await stat(p).catch(() => null);
+        if (st && st.size === f.size) { hit = true; break; }
+      }
+      if (!hit) return false;
     }
     return true;
   }
@@ -104,9 +123,9 @@ export class Shelf {
     const total = this.bytes(id);
     let base = 0;
     try {
-      await mkdir(this.path(id), { recursive: true });
+      await mkdir(m.msst && this.pretrain() ? this.pretrain() : this.path(id), { recursive: true });
       for (const f of m.files) {
-        const target = this.path(id, f.name);
+        const target = this.target(m, f.name);
         const st = await stat(target).catch(() => null);
         if (st?.size === f.size) { base += f.size; continue; }
         const sources = f.sources.map((s) => s.replace('{mirror}', mirror.replace(/\/$/, ''))).filter((s) => !s.startsWith('{') && !(s.startsWith('/') && !mirror));

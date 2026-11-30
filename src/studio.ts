@@ -50,7 +50,10 @@ export class Studio {
         aligner: p.asrAligner?.trim() || asr('qwen3-forced-aligner-0.6b-q8_0.gguf'),
       };
     }, () => this.settings().paths?.msstHome ?? '');
-    this.shelf = new Shelf(catalog, join(dataDir, 'models'), onChange);
+    this.shelf = new Shelf(catalog, join(dataDir, 'models'), onChange, () => {
+      const p = this.settings().paths;
+      return join(p.msstHome || join(dataDir, 'msst'), 'pretrain');
+    });
     this.voices = new Voices(join(dataDir, 'voices'));
     this.trainer = new Trainer({
       python: () => (this.manual ? this.settings().python : this.setup.python),

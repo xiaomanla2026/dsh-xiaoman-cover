@@ -133,7 +133,7 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
       <div className="sl-studio" onClick={(e) => e.stopPropagation()}>
         <div className="sl-studio-head">
           <div>
-            <div className="sl-studio-title">学歌设置 <span className="sl-studio-ver">v0.1.5</span></div>
+            <div className="sl-studio-title">学歌设置 <span className="sl-studio-ver">v0.1.6</span></div>
             <div className="sl-studio-sub">{s ? (s.mode === 'manual' ? '用的是你自己的学歌环境（手动模式）' : s.ready ? '一切就绪，可以学歌了' : '还差几样，一键补上') : '……'}</div>
           </div>
           <button className="sl-ctl sl-small" onClick={onClose} title="关上"><Icon name="close" size={18} /></button>
@@ -268,7 +268,7 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
   const candidates = lib.filter((d) => !chain.includes(d.id));
   return (
     <>
-      <button className="sl-adv-toggle" onClick={() => { void post('prepare', {}); setTimeout(reload, 800); }}>重新检查环境（一键准备）</button>
+      <button className="sl-adv-toggle" style={{ display: 'block', margin: '0 0 10px' }} onClick={() => { void post('prepare', {}); setTimeout(reload, 800); }}>重新检查环境（一键准备）</button>
       <section className="sl-studio-card">
         <div className="sl-studio-h">配方</div>
         <div className="sl-seg sl-recipes">
