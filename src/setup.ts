@@ -72,8 +72,8 @@ const SEP_MODELS = [
     name: 'mel_band_roformer_karaoke_becruily.ckpt',
     size: 1719139254,
     urls: [
-      'https://hf-mirror.com/becruily/bs-roformer-karaoke/resolve/main/mel_band_roformer_karaoke_becruily.ckpt',
-      'https://huggingface.co/becruily/bs-roformer-karaoke/resolve/main/mel_band_roformer_karaoke_becruily.ckpt',
+      'https://hf-mirror.com/becruily/mel-band-roformer-karaoke/resolve/main/mel_band_roformer_karaoke_becruily.ckpt',
+      'https://huggingface.co/becruily/mel-band-roformer-karaoke/resolve/main/mel_band_roformer_karaoke_becruily.ckpt',
     ],
   },
   {
@@ -108,7 +108,7 @@ export class Setup {
 
   constructor(
     readonly root: string,
-    private readonly engineSrc: string,
+    readonly engineSrc: string,
     private readonly onChange: () => void,
     /** 设置里已经填了的听词三件套：在就别再下一遍（别人的机器没填，才走自动下载） */
     private readonly asrPaths?: () => { cli: string; model: string; aligner: string },
@@ -158,7 +158,12 @@ export class Setup {
       });
       await this.step('uv', () => this.installUv());
       const env = this.env();
-      await this.step('python', async () => { await run(this.uv, ['python', 'install', '3.11'], env); return 'Python 3.11'; });
+      await this.step('python', async () => {
+        // 国内镜像偶尔 TLS 抖一下，装两次再放弃
+        try { await run(this.uv, ['python', 'install', '3.11'], env); }
+        catch { await run(this.uv, ['python', 'install', '3.11'], env); }
+        return 'Python 3.11';
+      });
       await this.step('venv', async () => {
         if (existsSync(this.python)) return '已经有了';
         await run(this.uv, ['venv', join(this.root, 'venv'), '--python', '3.11'], env);

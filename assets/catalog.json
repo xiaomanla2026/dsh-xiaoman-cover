@@ -77,7 +77,7 @@
           "sha256": "d3aa262ac01df870b9fc033e9c7b6cad33fe04fc9c148b6c40841326a515a0e0",
           "sources": [
             "{mirror}/kara-becruily/mel_band_roformer_karaoke_becruily.ckpt",
-            "https://hf-mirror.com/becruily/bs-roformer-karaoke/resolve/main/mel_band_roformer_karaoke_becruily.ckpt",
+            "https://hf-mirror.com/becruily/mel-band-roformer-karaoke/resolve/main/mel_band_roformer_karaoke_becruily.ckpt",
             "https://huggingface.co/becruily/mel-band-roformer-karaoke/resolve/main/mel_band_roformer_karaoke_becruily.ckpt"
           ]
         },
@@ -87,7 +87,7 @@
           "sha256": "cd37b0dcc285fc22d88090415722ac7127ee1d9ea2f3346c3b8d8fcc61e0c74b",
           "sources": [
             "{mirror}/kara-becruily/config_karaoke_becruily.yaml",
-            "https://hf-mirror.com/becruily/bs-roformer-karaoke/resolve/main/mel_band_roformer_karaoke_becruily.ckpt",
+            "https://hf-mirror.com/becruily/mel-band-roformer-karaoke/resolve/main/config_karaoke_becruily.yaml",
             "https://huggingface.co/becruily/mel-band-roformer-karaoke/resolve/main/config_karaoke_becruily.yaml"
           ]
         }
@@ -121,7 +121,7 @@
           "sha256": "5cb3f127ecbc6a8e37f31ea7e05f60f360a44da43e857bde805b7b68558f6338",
           "sources": [
             "{mirror}/kara-anvuew/karaoke_bs_roformer_anvuew.yaml",
-            "https://hf-mirror.com/anvuew/karaoke_bs_roformer/resolve/main/karaoke_bs_roformer_anvuew.ckpt",
+            "https://hf-mirror.com/anvuew/karaoke_bs_roformer/resolve/main/karaoke_bs_roformer_anvuew.yaml",
             "https://huggingface.co/anvuew/karaoke_bs_roformer/resolve/main/karaoke_bs_roformer_anvuew.yaml"
           ]
         }
@@ -155,7 +155,7 @@
           "sha256": "efcff19522db5bbd9c9bab78ea336cc4adeb766743f7b80ef1f6baf4232f24ee",
           "sources": [
             "{mirror}/derev-anvuew/dereverb_mel_band_roformer_anvuew.yaml",
-            "https://hf-mirror.com/anvuew/dereverb_mel_band_roformer/resolve/main/dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt",
+            "https://hf-mirror.com/anvuew/dereverb_mel_band_roformer/resolve/main/dereverb_mel_band_roformer_anvuew.yaml",
             "https://huggingface.co/anvuew/dereverb_mel_band_roformer/resolve/main/dereverb_mel_band_roformer_anvuew.yaml"
           ]
         }

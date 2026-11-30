@@ -236,6 +236,9 @@ def transcribe(y16k: np.ndarray, model_path: str, seconds: float = 60, language:
     y = y16k.astype(np.float32) if hit else y16k[:int(seconds * SR)].astype(np.float32)
     if hit:
         return " ".join(_cli_run(y, hit[0], hit[1], ["-l", _lang(language), "-bs", "1"]).split())
+    # 2026-12-01：没下 whisper（听词走 Qwen 时它只是兜底）就直接让 Qwen3-ASR 听词核对，别去加载不存在的模型
+    if not os.path.isfile(model_path):
+        return asr_text(y)
     from faster_whisper import WhisperModel
     model = WhisperModel(model_path, device="auto", compute_type="auto")  # 有 CUDA 用卡，没有（AMD/纯 CPU）自动退回 CPU
     segs, _ = model.transcribe(y, vad_filter=True, beam_size=1,

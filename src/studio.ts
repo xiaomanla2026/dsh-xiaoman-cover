@@ -78,10 +78,16 @@ export class Studio {
     const out: Need[] = [];
     if (!(await this.setup.ready()).ok) out.push({ kind: 'env', name: '学歌环境（Python + PyTorch，约 5 GB）', bytes: 5e9 });
     for (const id of modelsFor(this.recipe().use)) {
+      if (this.lyricCovered() && id === 'whisper-large-v3') continue;
       if (!(await this.shelf.installed(id))) out.push({ kind: 'model', id, name: this.shelf.model(id)?.name ?? id, bytes: this.shelf.bytes(id) });
     }
     // 2026-11-29 可移植：声音不再算「必需」——没有音色模型也能学（换声那步降级成原唱），别拦人。
     return out;
+  }
+
+  /** 听词已经能走 Qwen（听词组件装好了）时，whisper 兜底模型就不必再下 */
+  private lyricCovered(): boolean {
+    return this.asrRoute().route === 'qwen';
   }
 
   /** 给 Learner：一句话说缺什么 */
@@ -98,8 +104,13 @@ export class Studio {
     this.preparing = true;
     this.prepareError = null;
     try {
-      if (!(await this.setup.ready()).ok) await this.setup.install();
-      for (const id of modelsFor(this.recipe().use)) await this.shelf.download(id, this.mirror);
+      // 每次都跑一遍（每一步自己幂等检查）：上次有哪步没装成，这次能补上；ready() 只管环境，不管分离/听词模型
+      await this.setup.install();
+      for (const id of modelsFor(this.recipe().use)) {
+        // 听词组件装好了就走 Qwen，不用再下 3GB 的 whisper 兜底
+        if (this.lyricCovered() && id === 'whisper-large-v3') continue;
+        await this.shelf.download(id, this.mirror);
+      }
     } catch (err) {
       this.prepareError = (err as Error).message;
     } finally {
@@ -130,7 +141,8 @@ export class Studio {
     };
     if (!managed) return baseEnv;
     const sep = process.platform === 'win32' ? ';' : ':';
-    return { ...baseEnv, KMP_DUPLICATE_LIB_OK: 'TRUE', HF_HUB_OFFLINE: '1', PATH: `${join(this.setup.root, 'bin')}${sep}${process.env.PATH ?? ''}` };
+    // 2026-12-01：子进程必须知道插件自己的数据目录，否则 prepare.py 里 ASR/whisper 的默认路径会指到 ~/.dsh 去
+    return { ...baseEnv, DSH_SING_HOME: this.dataDir, KMP_DUPLICATE_LIB_OK: 'TRUE', HF_HUB_OFFLINE: '1', PATH: `${join(this.setup.root, 'bin')}${sep}${process.env.PATH ?? ''}` };
   }
 
   /** 修音页的常驻进程用什么跑：学这首歌时的配置（配方模式在歌的目录里有 recipe.json；手动模式用设置里的 sing.json） */
@@ -154,7 +166,7 @@ export class Studio {
     const voice = await this.voices.get(s.voice);
     // 学歌前把设置里的换声模型同步给桥（桥进程重启过就丢了，这里自动补一次；失败就静默，学歌那步会降级）
     this.syncSvcModel(s.paths ?? {});
-    const { config, key } = await buildConfig(this.catalog, recipe.use, this.shelf, this.setup, voice, s.paths ?? {}, this.dataDir);
+    const { config, key } = await buildConfig(this.catalog, recipe.use, this.shelf, this.setup, voice, s.paths ?? {}, this.dataDir, this.lyricCovered());
     await mkdir(out, { recursive: true });
     const file = join(out, 'recipe.json');
     await writeFile(file, JSON.stringify({ recipe: recipe.id, voice: voice?.name, ...config }, null, 2));

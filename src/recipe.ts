@@ -59,9 +59,10 @@ export function chainOf(use: RecipeUse): Array<{ id: string; params?: Record<str
 }
 
 /** 生成 prepare.py 的配置；缺什么就抛出一句人话 */
-export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf, setup: Setup, voice: Voice | null, paths: Partial<ToolPaths> = {}, dataDir = ''): Promise<{ config: Record<string, unknown>; key: number | null }> {
+export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf, setup: Setup, voice: Voice | null, paths: Partial<ToolPaths> = {}, dataDir = '', lyricCovered = false): Promise<{ config: Record<string, unknown>; key: number | null }> {
   // 2026-11-29 可移植：没导入音色模型也能学歌（换声那步降级成原唱），不再把门堵死。
   for (const id of modelsFor(use)) {
+    if (lyricCovered && id === 'whisper-large-v3') continue;   // 听词走 Qwen，whisper 兜底模型没下也放行
     if (!(await shelf.installed(id))) throw new Error(`还缺模型「${shelf.model(id)?.name ?? id}」，先在学歌设置里下载`);
   }
   // 2026-11-29 fork：分轨走本机 MSST（logic_roformer 六轨 + becruily 拆主唱 + anvuew 去混响），
@@ -74,7 +75,8 @@ export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf
   const GPU = {
     py: pick(paths.msstPython, setup.python),
     home: pick(paths.msstHome, MSST),
-    entry: pick(paths.msstEntry, ''),
+    // ROCm 版 torch.distributed 残缺，MSST 必须走插件带来的 run_msst.py 垫一层（它自己会按 config_path 找回 inference.py）
+    entry: pick(paths.msstEntry, existsSync(join(setup.engineSrc, '..', 'assets', 'sing', 'run_msst.py')) ? join(setup.engineSrc, '..', 'assets', 'sing', 'run_msst.py') : ''),
     logicCfg: pick(paths.logicCfg, MSST + '/configs/logic_pro_config_v1.yaml'),
     logicCkpt: pick(paths.logicCkpt, MSST + '/pretrain/logic_roformer.pt'),
     karaCfg: pick(paths.karaCfg, MSST + '/configs/config_karaoke_becruily.yaml'),
