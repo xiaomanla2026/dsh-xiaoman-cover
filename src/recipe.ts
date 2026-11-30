@@ -91,7 +91,8 @@ export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf
   // 2026-12-01：默认用数据目录下的 msst/（一键准备的「装分离模型」把代码和权重都放在这里），
   // 作者机器上的 MSST-GUI 路径只在设置里显式填了才用。
   // 用户填的 msstHome 只有在「那个目录能跑」时才用；填了半截/删了目录，退回一键准备装的那份，别让人卡死
-  const MSST = paths.msstHome && msstComplete(paths.msstHome) ? paths.msstHome : join(dataDir, 'msst');
+  const DD = dataDir || process.cwd();
+  const MSST = paths.msstHome && msstComplete(paths.msstHome) ? paths.msstHome : join(DD, 'msst');
   const pick = (v: string | undefined, d: string) => (v && v.trim() ? v.trim() : d);
   const GPU = {
     py: pick(paths.msstPython, setup.python),
@@ -108,6 +109,16 @@ export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf
   // 换了机器却没填路径时，先停下来说清楚缺什么，别等 python 报“文件不存在”
   if (!existsSync(GPU.py)) throw new Error('还没装分离模型：找不到 ' + GPU.py + '。去学歌页点一次「一键准备」');
   if (!existsSync(GPU.home)) throw new Error('还没装分离模型：' + GPU.home + ' 不存在。去学歌页点一次「一键准备」，它会自动装（约 3.3GB）');
+  for (const [label, v] of [
+    ['分离的六轨配置（logicCfg）', GPU.logicCfg],
+    ['六轨权重（logicCkpt）', GPU.logicCkpt],
+    ['拆主唱的配置（karaCfg）', GPU.karaCfg],
+    ['拆主唱的权重（karaCkpt）', GPU.karaCkpt],
+    ['去混响的配置（dereverbCfg）', GPU.dereverbCfg],
+    ['去混响的权重（dereverbCkpt）', GPU.dereverbCkpt],
+  ] as const) {
+    if (!existsSync(v)) throw new Error(`还缺「${label}」：${v} 不存在。留空用插件装的那套，或去「学歌设置 → 路径」填对`);
+  }
   const config: Record<string, unknown> = {
     msstPython: GPU.py,
     msstDir: GPU.home,

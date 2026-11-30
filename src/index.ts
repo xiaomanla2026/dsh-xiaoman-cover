@@ -470,7 +470,7 @@ export function apply(ctx: HostContext): void {
   route('/api/dsh-xiaoman-sing/settings', ['GET', 'POST'], async (request) => {
     if (request.method === 'POST') {
       const body = await request.json().catch(() => ({})) as Partial<Settings>;
-      settings = normalize({ ...settings, ...body });
+      settings = normalize({ ...settings, ...body, paths: { ...settings.paths, ...(body.paths ?? {}) } });
       await save();
       library.setDirs(libraryDirs(settings));
     }

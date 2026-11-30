@@ -115,6 +115,8 @@ export class Setup {
     private readonly asrPaths?: () => { cli: string; model: string; aligner: string },
     /** 用户自己填的 MSST 目录（填了就装到那儿，别装一半默认一半） */
     private readonly sepTarget?: () => string,
+    /** 设置里配的换声桥地址（改过端口就按这个探活，别写死 9881） */
+    private readonly svcUrl?: () => string,
   ) {}
 
   /** 数据目录（root 是数据目录下的 engine/） */
@@ -158,6 +160,8 @@ export class Setup {
   async install(): Promise<void> {
     if (this.running) return;
     this.running = true;
+    // 每次重装都重新看一眼显卡（装过驱动/换过卡之后别还拿着旧的「没显卡」结论）
+    this.gpuTried = false;
     for (const s of this.steps) { s.state = 'pending'; s.detail = undefined; s.sec = undefined; }
     this.onChange();
     try {
@@ -209,15 +213,17 @@ export class Setup {
         return `PyTorch ${TORCH}（${flavor}）`;
       });
       await this.step('deps', async () => {
-        await run(this.uv, ['pip', 'install', '--python', this.python, '-r', join(this.engineSrc, 'requirements.txt'), '--index-url', TSINGHUA], env);
+        // 依赖都在就别再全量重装（重新检查时这步最贵）
+        const depsOk = await run(this.python, ['-c', DEPS_CHECK], env).then(() => true, () => false);
+        if (!depsOk) await run(this.uv, ['pip', 'install', '--python', this.python, '-r', join(this.engineSrc, 'requirements.txt'), '--index-url', TSINGHUA], env);
         // ffmpeg：用 imageio-ffmpeg 包里自带的那个，放到 engine/bin 下叫 ffmpeg，学歌时加进 PATH
         const ff = (await run(this.python, ['-c', 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())'], env)).trim().split(/\r?\n/).pop()!.trim();
         await mkdir(join(this.root, 'bin'), { recursive: true });
         const ffTo = join(this.root, 'bin', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
         await copyFile(ff, ffTo);
         if (process.platform !== 'win32') await chmod(ffTo, 0o755);
-        // 下载缓存和环境一样大（约 5 GB），装完就清掉
-        await run(this.uv, ['cache', 'clean'], env).catch(() => '');
+        // 下载缓存和环境一样大（约 5 GB），真装了东西才清
+        if (!depsOk) await run(this.uv, ['cache', 'clean'], env).catch(() => '');
         return '';
       });
       await this.step('code', async () => {
@@ -225,8 +231,8 @@ export class Setup {
         await cp(this.engineSrc, this.codeDir, { recursive: true });
         return '';
       });
-      await this.step('asr', () => this.installAsr());
       await this.step('sep', () => this.installSep());
+      await this.step('asr', () => this.installAsr());
       await this.step('bridge', () => this.installBridge());
       await this.step('svc', () => this.installSvc());
       await this.step('check', async () => {
@@ -274,7 +280,8 @@ export class Setup {
   private async installBridge(): Promise<string | { detail: string; state: StepState }> {
     const health = async () => {
       try {
-        const r = await fetch('http://127.0.0.1:9881/health', { signal: AbortSignal.timeout(2000) });
+        const base = (this.svcUrl?.() ?? '').replace(/\/+$/, '') || 'http://127.0.0.1:9881';
+        const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(2000) });
         return (await r.json()) as { ready?: boolean; engine?: string; lastError?: string | null };
       } catch {
         return null;
@@ -429,8 +436,13 @@ export class Setup {
    * 三个权重（六轨分离 / 拆主唱 / 去混响，约 3.3 GB）下到 <数据目录>/msst/pretrain/。
    */
   private async installSep(): Promise<string | { detail: string; state: StepState }> {
-    const dir = this.sepTarget?.()?.trim() || join(this.home, 'msst');
+    // 一键准备只往插件自己的数据目录装；用户填的外部 MSST-GUI 目录只读不写（别覆盖人家环境）
+    const userDir = this.sepTarget?.()?.trim() ?? '';
+    const dir = join(this.home, 'msst');
     const pretrain = join(dir, 'pretrain');
+    if (userDir && userDir !== dir && existsSync(join(userDir, 'inference.py')) && existsSync(join(userDir, 'pretrain'))) {
+      return `用你自己的 MSST 目录（${userDir}），不重复装`;
+    }
     const src = join(this.engineSrc, '..', 'assets', 'msst');
     const codeOk = existsSync(join(dir, 'inference.py')) && existsSync(join(dir, 'utils')) && existsSync(join(dir, 'models'));
     const modelsOk = SEP_MODELS.every(
@@ -481,6 +493,8 @@ export class Setup {
     return `uv ${last[3]}`;
   }
 }
+
+const DEPS_CHECK = 'import librosa, soundfile, torchcrepe, faiss, faster_whisper, resampy, numpy, scipy, transformers, pedalboard, loralib';
 
 const CHECK = `
 import json, torch, librosa, faiss, faster_whisper, einops, rotary_embedding_torch, PoPE_pytorch, ml_collections, transformers

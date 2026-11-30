@@ -7,7 +7,7 @@
  * 默认在本机学；设置里填了 remote（user@host:port）就把音频传过去在那台机器上学，再把歌曲包取回来。
  */
 
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { constants, setPriority } from 'node:os';
 import { join } from 'node:path';
@@ -102,6 +102,19 @@ const STEPS: Array<{ step: string; label: string; weight: number }> = [
 ];
 const TOTAL = STEPS.reduce((s, x) => s + x.weight, 0);
 const LEARN_TIMEOUT_MS = 25 * 60_000;
+
+/** 停一个学歌进程：Windows 上 child.kill() 只杀 python 本身，ffmpeg / msst 子进程会留在后台白吃显卡；taskkill /T 才连根拔。 */
+function killTree(child: ChildProcess): void {
+  try {
+    if (process.platform === 'win32' && child.pid) {
+      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+      return;
+    }
+    child.kill();
+  } catch {
+    child.kill();
+  }
+}
 const KEEP_FINISHED = 30;
 
 /** prepare.py 的一行 → 总进度和下一步的名字；不认识的行返回 null */
@@ -150,6 +163,10 @@ export class Learner {
   }
 
   private patch(job: Job, p: Partial<Job>): void {
+    // 进度只进不退：歌词挪到最后后，mix 的 0.99 会被 lyrics 的 0.96 压回去
+    if (typeof p.progress === 'number' && typeof job.progress === 'number') {
+      p = { ...p, progress: Math.max(job.progress, p.progress) };
+    }
     Object.assign(job, p);
     this.save();
   }
@@ -310,8 +327,9 @@ export class Learner {
       const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env });
       // 低优先级：别抢前台（播放、DSH 本身）
       try { if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* 改不了就算了 */ }
-      const timer = setTimeout(() => child.kill(), LEARN_TIMEOUT_MS);
-      this.stopRunning = () => child.kill();
+      let timedOut = false;
+      const timer = setTimeout(() => { timedOut = true; killTree(child); }, LEARN_TIMEOUT_MS);
+      this.stopRunning = () => killTree(child);
       let reason = '', tail = '', buffer = '';
       child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
         buffer += chunk;
@@ -333,7 +351,8 @@ export class Learner {
       child.on('close', (code) => {
         clearTimeout(timer);
         if (code === 0) return resolve();
-        reject(new Error(reason || (code === null ? '学得太久，停了' : `学歌程序出错（${code}）：${tail.trim().slice(-200)}`)));
+        if (timedOut) return reject(new Error('学得太久，停了（超过 25 分钟）'));
+        reject(new Error(reason || (code === null ? '学歌进程意外结束' : `学歌程序出错（${code}）：${tail.trim().slice(-200)}`)));
       });
     });
   }

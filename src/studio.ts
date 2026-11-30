@@ -49,7 +49,7 @@ export class Studio {
         model: p.asrModel?.trim() || asr('qwen3-asr-1.7b-q8_0.gguf'),
         aligner: p.asrAligner?.trim() || asr('qwen3-forced-aligner-0.6b-q8_0.gguf'),
       };
-    }, () => this.settings().paths?.msstHome ?? '');
+    }, () => this.settings().paths?.msstHome ?? '', () => this.settings().paths?.svcUrl ?? '');
     this.shelf = new Shelf(catalog, join(dataDir, 'models'), onChange, () => {
       const p = this.settings().paths;
       return join(p.msstHome || join(dataDir, 'msst'), 'pretrain');
@@ -118,6 +118,8 @@ export class Studio {
     try {
       // 每次都跑一遍（每一步自己幂等检查）：上次有哪步没装成，这次能补上；ready() 只管环境，不管分离/听词模型
       await this.setup.install();
+      const bad = this.setup.steps.filter((x) => x.state === 'failed');
+      if (bad.length) this.prepareError = bad.map((x) => `${x.name}：${x.detail ?? '没装成'}`).join('；');
       for (const id of modelsFor(this.recipe().use)) {
         // 听词组件装好了就走 Qwen，不用再下 3GB 的 whisper 兜底
         if (this.lyricCovered() && id === 'whisper-large-v3') continue;
@@ -230,10 +232,11 @@ export class Studio {
   async status() {
     const recipe = this.recipe();
     const models = await this.shelf.status();
+    const needs = await this.needs();
     return {
       mode: this.manual ? 'manual' : 'recipe',
-      ready: !(await this.needs()).length,
-      needs: await this.needs(),
+      ready: !needs.length,
+      needs,
       preparing: this.preparing || this.setup.running,
       prepareError: this.prepareError,
       env: { ready: (await this.setup.ready()).ok, steps: this.setup.steps, gpu: await this.setup.ensureGpu() },

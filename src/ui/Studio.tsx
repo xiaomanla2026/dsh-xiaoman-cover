@@ -153,12 +153,9 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
                   {s.needs.length ? s.needs.map((n) => <div key={n.kind + (n.id ?? '')} className="sl-need"><span className={`sl-dot is-${n.kind}`} />{n.name}{n.bytes ? <em>{gb(n.bytes)}</em> : null}</div>) : <div className="sl-need">该有的都有，可以学歌了</div>}
                 </div>
                 <button className={`sl-btn ${s.ready ? '' : 'sl-btn-primary'} sl-big`} disabled={s.preparing} onClick={() => { setShowSteps(true); void post('prepare', {}); setTimeout(load, 500); }}>
-                  {s.preparing ? '正在准备……（可以关掉这里，后台继续）' : s.ready ? '一键准备（已就绪，点一下重新检查）' : `一键准备（约 ${gb(needBytes)}，装在插件自己的目录里）`}
+                  {s.preparing ? '正在准备……（可以关掉这里，后台继续）' : `一键准备（约 ${gb(needBytes)}，装在插件自己的目录里）`}
                 </button>
                 {s.prepareError ? <div className="sl-studio-err">没装成：{s.prepareError}。网络不好时再点一次会接着装。</div> : null}
-                {s.ready && !s.preparing && s.env.steps.some((x) => x.state !== 'pending') ? (
-                  <button className="sl-adv-toggle" onClick={() => setShowSteps((v) => !v)}>{showSteps ? '收起检查详情' : '看上次检查的步骤'}</button>
-                ) : null}
                 {s.preparing || showSteps ? (
                   <div className="sl-steps">
                     {s.env.steps.map((x) => (
@@ -289,11 +286,19 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
                   {id === 'pitch' ? (
                     <label className="sl-switch"><input type="checkbox" checked={!!val} onChange={(e) => applyStep('pitch', e.target.checked)} /><i /></label>
                   ) : id === 'key' ? (
-                    <select value={typeof val === 'number' ? 'fixed' : String(val)} onChange={(e) => setCustom({ key: e.target.value === 'fixed' ? 0 : e.target.value })}>
-                      <option value="auto">自动挑她舒服的调</option>
-                      <option value="none">不移调</option>
-                      <option value="fixed">自己定</option>
-                    </select>
+                    <span className="sl-key">
+                      <select value={typeof val === 'number' ? 'fixed' : String(val || 'auto')} onChange={(e) => setCustom({ key: e.target.value === 'fixed' ? 0 : e.target.value })}>
+                        <option value="auto">自动挑她舒服的调</option>
+                        <option value="none">不移调</option>
+                        <option value="fixed">自己定</option>
+                      </select>
+                      {typeof val === 'number' ? (
+                        <input
+                          type="number" min={-6} max={6} step={1} value={val} style={{ width: 64 }}
+                          onChange={(e) => setCustom({ key: Math.max(-6, Math.min(6, Number(e.target.value) || 0)) })}
+                        />
+                      ) : null}
+                    </span>
                   ) : options.length ? (
                     <select value={val ? String(val) : ''} onChange={(e) => applyStep(id, e.target.value || null)}>
                       {def.required ? null : <option value="">关掉</option>}
@@ -376,7 +381,10 @@ function Paths({ s, reload }: { s: StudioState; reload: () => void }) {
   }, [s.paths]);
   const save = async () => {
     setNote('在存……');
-    const r = await post('settings', { paths: { ...v } });
+    // svcCkpt 是训练页自动写入的，这里不提交，免得拿旧值覆盖回去
+    const { svcCkpt: _ckpt, ...rest } = v;
+    void _ckpt;
+    const r = await post('settings', { paths: rest });
     setNote(r.ok ? '路径存好了，下一首学歌就用这些' : (r.error ?? '没存上'));
     reload();
   };

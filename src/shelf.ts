@@ -177,7 +177,11 @@ export class Shelf {
     try {
       for (;;) {
         // 下载中途卡住 60 秒就算失败（换下一个源或下次续传）
-        const chunk = await Promise.race([reader.read(), new Promise<never>((_, rej) => setTimeout(() => rej(new Error('下载卡住了')), 60_000))]);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const chunk = await Promise.race([
+          reader.read(),
+          new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('下载卡住了')), 60_000); }),
+        ]).finally(() => clearTimeout(timer));
         if (chunk.done) break;
         hash.update(chunk.value);
         done += chunk.value.length;
@@ -223,8 +227,8 @@ export class Shelf {
         if (m.files[i].sha256 && (await sha256(hits[i]!)) !== m.files[i].sha256) ok = false;
       }
       if (!ok) continue;
-      await mkdir(this.path(m.id), { recursive: true });
-      for (let i = 0; i < m.files.length; i++) await linkOrCopy(hits[i]!, this.path(m.id, m.files[i].name));
+      await mkdir(m.msst && this.pretrain() ? this.pretrain() : this.path(m.id), { recursive: true });
+      for (let i = 0; i < m.files.length; i++) await linkOrCopy(hits[i]!, this.target(m, m.files[i].name));
       done.push(m.id);
     }
     this.onChange();

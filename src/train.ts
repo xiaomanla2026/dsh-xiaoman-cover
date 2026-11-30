@@ -28,6 +28,8 @@ export interface TrainJob {
   startedAt: number;
   updatedAt: number;
   reason?: string;
+  /** 开始训练时 exp 目录里已有的 model_*.pt（用来区分「这次练出来的」和旧模型） */
+  baseline?: string[];
 }
 
 interface TrainerOptions {
@@ -70,7 +72,19 @@ export class Trainer {
   jobs: TrainJob[] = [];
   private running = false;
 
-  constructor(private readonly opts: TrainerOptions) {}
+  constructor(private readonly opts: TrainerOptions) {
+    // 最后一次训练被重启打断：把卡在中间的任务标掉，别让页面永远显示「训练中」
+    try {
+      const raw = JSON.parse(readFileSync(join(opts.svcDir, 'train-jobs.json'), 'utf8')) as TrainJob[];
+      if (Array.isArray(raw)) {
+        this.jobs = raw.map((j) =>
+          j.state === 'queued' || j.state === 'preparing' || j.state === 'training'
+            ? { ...j, state: 'failed' as const, label: '上次训练被打断了' }
+            : j,
+        );
+      }
+    } catch { /* 没有历史文件 */ }
+  }
 
   get active(): TrainJob | undefined {
     return this.jobs.find((j) => j.state === 'preparing' || j.state === 'training');
@@ -93,6 +107,7 @@ export class Trainer {
       startedAt: Date.now(),
       updatedAt: Date.now(),
     };
+    job.baseline = this.ckptNames(job.dir);
     this.jobs.push(job);
     this.save();
     void this.run(job, input.epochs ?? 100);
@@ -183,7 +198,7 @@ export class Trainer {
         );
         if (code !== 0) throw new Error(`训练进程退出（码 ${code}），看 ${trainLog}`);
         // 5) 收尾：最新 model_*.pt
-        const ckpt = this.latestCkpt(cfgDir);
+        const ckpt = this.latestCkpt(cfgDir, job.baseline);
         this.patch(job, {
           state: 'done',
           label: ckpt ? `练好了：${basename(ckpt)}` : '训练结束了，但没到保存点（模型没存）——把 epochs 调大（比如 300）再训一次',
@@ -207,12 +222,16 @@ export class Trainer {
         env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' },
         windowsHide: true,
       });
+      let buffer = '';
       const feed = (buf: Buffer) => {
         out.write(buf);
-        const lines = buf.toString('utf8').split(/\r?\n/).filter(Boolean);
-        if (lines.length) {
-          const tail = [...job.tail, ...lines].slice(-6);
-          this.patch(job, { tail, ...(job.state === 'training' ? { label: this.labelFromLog(lines.at(-1) ?? '') } : {}) });
+        buffer += buf.toString('utf8');
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() ?? '';
+        const done = lines.filter(Boolean);
+        if (done.length) {
+          const tail = [...job.tail, ...done].slice(-6);
+          this.patch(job, { tail, ...(job.state === 'training' ? { label: this.labelFromLog(done.at(-1) ?? '') } : {}) });
         }
       };
       child.stdout?.on('data', feed);
@@ -228,9 +247,13 @@ export class Trainer {
     return m ? `训练中：${m[0].trim()}` : '训练中';
   }
 
-  private latestCkpt(dir: string): string | null {
+  private ckptNames(dir: string): string[] {
+    try { return readdirSync(dir).filter((n) => /^model_\d+\.pt$/.test(n)); } catch { return []; }
+  }
+
+  private latestCkpt(dir: string, baseline: string[] = []): string | null {
     try {
-      const files = readdirSync(dir).filter((n) => /^model_\d+\.pt$/.test(n));
+      const files = readdirSync(dir).filter((n) => /^model_\d+\.pt$/.test(n) && !baseline.includes(n));
       if (!files.length) return null;
       files.sort((a, b) => parseInt(a.slice(6), 10) - parseInt(b.slice(6), 10));
       return join(dir, files.at(-1)!);

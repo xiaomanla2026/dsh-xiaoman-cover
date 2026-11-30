@@ -120,11 +120,11 @@ audiocpp_cli.exe --task asr --family qwen3_asr --model qwen3-asr-1.7b-q8_0.gguf 
 
 看到 `text_output=...` 就是通了；没有显卡就自动走 cpu，慢但能跑。
 
-> **没有这三件套也能学**：插件会按顺序回落——先用 qwen3 对齐，不行用 whisper.cpp（要填路径），再不行用 faster-whisper（第 6 节的一键准备自带，零配置）。所以别人只装插件、不装 audio.cpp 也能跑，只是慢一些。
+> **没有这三件套也能学**：插件会按顺序回落——先用 qwen3 对齐，不行用 whisper.cpp（要填路径），再不行用 faster-whisper（要自己装，见 2.1；一键准备不装它）。所以别人只装插件、不装 audio.cpp 也能跑，只是慢一些。
 
 ### 2.1 回落路线：whisper（可选）
 
-**零配置最慢**：`faster-whisper` 由第 6 节的一键准备自动装好，把 `faster-whisper` 格式的 `model.bin` 放成 `<数据目录>/models/whisper-large-v3/model.bin`（**大小要正好 3,087,284,237 字节**，插件按大小认）。在侧栏「学歌设置 → 模型」里点下载也行（ModelScope）。A 卡走 CPU，认一首歌要十几分钟。
+**最慢兜底**：`faster-whisper` 不在一键准备里（它装的是 2.2 的 audio.cpp + Qwen3-ASR，快得多）。要用这条，自己 `pip install faster-whisper`，把 `faster-whisper` 格式的 `model.bin` 放成 `<数据目录>/models/whisper-large-v3/model.bin`（**大小要正好 3,087,284,237 字节**，插件按大小认）。在侧栏「学歌设置 → 模型」里点下载也行（ModelScope）。A 卡走 CPU，认一首歌要十几分钟。
 
 **快一点（A/I 卡）**：用 [whisper.cpp](https://github.com/ggerganov/whisper.cpp) 的 **Vulkan 后端**。官方 releases 不发 Windows 二进制，用社区按 v1.9.4 源码（`cmake -DGGML_VULKAN=ON`）编好的包：[phonology024/babelscribe v0.6.1](https://github.com/phonology024/babelscribe/releases/tag/v0.6.1) → `whisper-cli-windows-x64-vulkan.zip`（33,775,896 字节）。下模型 [ggml-large-v3.bin](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin)（约 3.1GB，和上面 faster-whisper 的 `model.bin` **不是同一个文件**，别互相替代）。然后在「学歌设置 → 高级设置 → 路径」填 **Whisper 程序** = `whisper-cli.exe`、**Whisper 模型** = `ggml-large-v3.bin`，两个都填才生效。
 
