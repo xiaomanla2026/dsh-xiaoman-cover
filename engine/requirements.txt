@@ -30,3 +30,4 @@ faster-whisper==1.2.1
 av==18.1.0
 imageio-ffmpeg==0.6.0
 pedalboard==0.9.26
+loralib==0.1.2

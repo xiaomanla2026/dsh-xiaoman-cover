@@ -15,7 +15,7 @@
 
 这是 [luckui/dsh-singinglab](https://github.com/luckui/dsh-singinglab)（大肥鱼唱歌实验室，MIT）的 fork。
 
-播放器、修音页、歌库、自动定调、自动修音高这些原来的东西都保留；**换掉的是学歌和换声这条链路**——从「插件自带 RVC 环境 + 货架模型」改成「本机 MSST 分离 + becruily 拆主唱 + anvuew 去混响 + Qwen3-ASR 听词取官方词 + DDSP-SVC 6.3 换声」。装完插件点一次「一键准备」，听词组件、换声桥、换声引擎都会自动装好；想训自己的音色，插件里有训练页。
+播放器、修音页、歌库、自动定调、自动修音高这些原来的东西都保留；**换掉的是学歌和换声这条链路**——从「插件自带 RVC 环境 + 货架模型」改成「本机 MSST 分离 + becruily 拆主唱 + anvuew 去混响 + Qwen3-ASR 听词取官方词 + DDSP-SVC 6.3 换声」。装完插件点一次「一键准备」，分离模型、听词组件、换声桥、换声引擎都会自动装好；想训自己的音色，插件里有训练页。
 
 改的动机很实际：原版把模型路径写死在作者机器上，换一台机器就跑不动；而本机已经有一整套更快、更干净的分离与换声模型。
 
@@ -37,7 +37,7 @@
 | | 原版 dsh-singinglab | 这个 fork（dsh-xiaoman-sing） |
 | --- | --- | --- |
 | 包名 / 工具 | `dsh-singinglab` / `singinglab_*` | `dsh-xiaoman-sing` / `music_*` |
-| 人声分离 | 插件自带 Applio / RVC 环境 | 本机 MSST-GUI（ROCm 或 CUDA），logic_roformer 六轨 |
+| 人声分离 | 插件自带 Applio / RVC 环境 | 插件自带 MSST 推理代码 + logic_roformer 六轨（权重一键准备自动下） |
 | 拆主唱 | RVC 货架模型 | becruily `mel_band_roformer` |
 | 去混响 | 无 / 货架 | anvuew `mel_band_roformer`（fp32 权重） |
 | 认歌取词 | whisper 对齐 | Qwen3-ASR 1.7B 听词 + ForcedAligner 对时间（whisper 兜底），识别出歌名取官方 LRC |
@@ -50,7 +50,7 @@
 
 ## 🚀 安装
 
-请先读 **[INSTALL.md](./INSTALL.md)**：插件包本身只有代码（2.7MB）；听词组件（约 3.6GB）、换声引擎（约 770MB）由「一键准备」自动下，MSST 分离权重和音色模型要你自己准备。
+请先读 **[INSTALL.md](./INSTALL.md)**：插件包本身只有代码（2.7MB）；分离模型（约 3.3GB）、听词组件（约 3.6GB）、换声引擎（约 770MB）由「一键准备」自动下，只有音色模型要你自己准备（可以用训练页训）。
 
 ```bash
 git clone https://github.com/xiaomanla2026/dsh-xiaoman-sing.git dsh-xiaoman-sing
@@ -73,11 +73,13 @@ npm run build        # 产出 lib/index.js、lib/agent.js、lib/client.js
 
 学歌要用的每一项路径都能在「学歌设置 → 高级设置 → 路径」里填（也可以手改设置文件），不用动代码：
 
+**留空的项 = 用默认**（「一键准备」已经装好的那些在数据目录里，不用填）。只有想换成自己那份时才填：
+
 ```json
 {
   "paths": {
-    "msstPython": "…/MSST-GUI/env/python.exe",
-    "msstHome": "…/MSST-GUI",
+    "msstPython": "",
+    "msstHome": "",
     "msstEntry": "",
     "whisperCli": "…/whisper-cli.exe",
     "whisperGgml": "…/ggml-large-v3.bin",
@@ -134,9 +136,10 @@ npm run build        # 产出 lib/index.js、lib/agent.js、lib/client.js
 ## ⚠️ 已知限制
 
 - 只在 Windows 上实测过；Linux 要自己改路径写法。
-- 换声模型、MSST 权重、whisper 权重**都不在仓库里**，见 INSTALL.md。
+- 换声模型、whisper 权重**不在仓库里**，见 INSTALL.md；分离权重和听词组件由「一键准备」自动下。
 - 修音页要把改动渲染出来，需要 SVC 桥在跑；不修音、只学歌的话没桥也能用（会自动降级成不换声）。
 - 分离、换声都吃显存，12GB 以下会比较吃力。
+- **没有独立显卡（NVIDIA / AMD）不推荐装**：分离一首歌要几个小时。A 卡在 Windows 上一键准备只能装 CPU 版 torch，想快需手动装 ROCm 版（INSTALL 1.1）。
 - 认歌词默认走 Qwen3-ASR（audio.cpp 的 Vulkan 包，N/A/I 卡通吃）；没装听词组件才会回落到 `faster-whisper`——它底下的 CTranslate2 **只支持 NVIDIA 显卡**，AMD / Intel 得按 [INSTALL.md](INSTALL.md) 第 2.1 节换 whisper.cpp 的 Vulkan 后端。
 - 训练音色：A 卡要 ROCm 版 torch（一键准备默认装的是 CUDA 版，在 A 卡上会退化成 CPU），见 [INSTALL.md](INSTALL.md) 9.2。
 

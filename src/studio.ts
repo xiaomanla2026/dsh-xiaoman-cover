@@ -40,7 +40,7 @@ export class Studio {
   preparing = false;
   prepareError: string | null = null;
 
-  constructor(readonly catalog: Catalog, dataDir: string, engineSrc: string, private readonly settings: () => StudioSettings, onChange: () => void) {
+  constructor(readonly catalog: Catalog, private readonly dataDir: string, engineSrc: string, private readonly settings: () => StudioSettings, onChange: () => void) {
     this.setup = new Setup(join(dataDir, 'engine'), engineSrc, onChange, () => {
       const p = this.settings().paths ?? {};
       const asr = (name: string) => join(dataDir, 'asr', name);
@@ -154,7 +154,7 @@ export class Studio {
     const voice = await this.voices.get(s.voice);
     // 学歌前把设置里的换声模型同步给桥（桥进程重启过就丢了，这里自动补一次；失败就静默，学歌那步会降级）
     this.syncSvcModel(s.paths ?? {});
-    const { config, key } = await buildConfig(this.catalog, recipe.use, this.shelf, this.setup, voice, s.paths ?? {});
+    const { config, key } = await buildConfig(this.catalog, recipe.use, this.shelf, this.setup, voice, s.paths ?? {}, this.dataDir);
     await mkdir(out, { recursive: true });
     const file = join(out, 'recipe.json');
     await writeFile(file, JSON.stringify({ recipe: recipe.id, voice: voice?.name, ...config }, null, 2));

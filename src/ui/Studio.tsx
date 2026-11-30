@@ -18,7 +18,7 @@ interface StudioState {
   needs: Array<{ kind: string; id?: string; name: string; bytes?: number }>;
   preparing: boolean;
   prepareError: string | null;
-  env: { ready: boolean; steps: Array<{ id: string; name: string; state: string; detail?: string; sec?: number }>; gpu: { name: string; memoryMB: number } | null };
+  env: { ready: boolean; steps: Array<{ id: string; name: string; state: string; detail?: string; sec?: number }>; gpu: { name: string; memoryMB: number; vendor?: 'nvidia' | 'amd' } | null };
   recipe: { id: string; name: string; use: Record<string, unknown> };
   recipes: Array<{ id: string; name: string; note: string }>;
   steps: Array<{ id: string; name: string; optional?: boolean; patch?: boolean; why?: string }>;
@@ -125,6 +125,12 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
           </div>
           <button className="sl-ctl sl-small" onClick={onClose} title="关上"><Icon name="close" size={18} /></button>
         </div>
+
+        {s && s.env.gpu === null ? (
+          <div className="sl-warn">没检测到独立显卡（NVIDIA / AMD）：分离一首歌要几个小时，这套插件不推荐装。学歌、换声、播放还能用，但都会很慢。</div>
+        ) : s && s.env.gpu?.vendor === 'amd' ? (
+          <div className="sl-warn is-soft">检测到 AMD 显卡：一键准备装的是 CPU 版 torch，分离会很慢。想快就手动装 ROCm 版 torch，办法见 INSTALL。</div>
+        ) : null}
 
         {s && s.mode === 'recipe' ? (
           <>

@@ -59,7 +59,7 @@ export function chainOf(use: RecipeUse): Array<{ id: string; params?: Record<str
 }
 
 /** 生成 prepare.py 的配置；缺什么就抛出一句人话 */
-export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf, setup: Setup, voice: Voice | null, paths: Partial<ToolPaths> = {}): Promise<{ config: Record<string, unknown>; key: number | null }> {
+export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf, setup: Setup, voice: Voice | null, paths: Partial<ToolPaths> = {}, dataDir = ''): Promise<{ config: Record<string, unknown>; key: number | null }> {
   // 2026-11-29 可移植：没导入音色模型也能学歌（换声那步降级成原唱），不再把门堵死。
   for (const id of modelsFor(use)) {
     if (!(await shelf.installed(id))) throw new Error(`还缺模型「${shelf.model(id)?.name ?? id}」，先在学歌设置里下载`);
@@ -67,10 +67,12 @@ export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf
   // 2026-11-29 fork：分轨走本机 MSST（logic_roformer 六轨 + becruily 拆主唱 + anvuew 去混响），
   // 推理代码与权重都在 MSST-GUI 里，不走货架、也不用插件自带的 engine/。
   // 2026-11-29 可移植：默认值仍是作者这台机器的路径，换了机器就在设置 paths 里填自己的（留空会在这里报人话，不崩）。
-  const MSST = 'F:/Xiaoman/models/sep/01_人声分离_MSST-GUI';
+  // 2026-12-01：默认用数据目录下的 msst/（一键准备的「装分离模型」把代码和权重都放在这里），
+  // 作者机器上的 MSST-GUI 路径只在设置里显式填了才用。
+  const MSST = join(dataDir, 'msst');
   const pick = (v: string | undefined, d: string) => (v && v.trim() ? v.trim() : d);
   const GPU = {
-    py: pick(paths.msstPython, MSST + '/env/python.exe'),
+    py: pick(paths.msstPython, setup.python),
     home: pick(paths.msstHome, MSST),
     entry: pick(paths.msstEntry, ''),
     logicCfg: pick(paths.logicCfg, MSST + '/configs/logic_pro_config_v1.yaml'),

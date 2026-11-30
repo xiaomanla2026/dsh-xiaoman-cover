@@ -24,44 +24,60 @@
 | # | 东西 | 大小 | 放哪 | 从哪拿 | 硬件/耗时 |
 | --- | --- | --- | --- | --- | --- |
 | 1 | 插件本体（本仓库） | 约 2MB | `D:/dsh-xiaoman-sing` | 本仓库 | 随装随有 |
-| 2 | MSST-GUI | 约 200–400MB（发布包） | `D:/MSST-GUI` | [AliceNavigator/Music-Source-Separation-Training-GUI](https://github.com/AliceNavigator/Music-Source-Separation-Training-GUI) releases | 需 GPU（分离跑这里） |
-| 3 | MSST-GUI 的 torch 环境 | 3–5GB | `D:/MSST-GUI/env` | 按 MSST-GUI README 建（cu126/ROCm） | N 卡装 cu126；A 卡装 ROCm；装 10–20 分钟 |
-| 4 | 四个分离权重 + 三个配置 | 699MB + 1.72GB + 913MB ≈ **3.3GB** | `<MSST>/pretrain/`、`<MSST>/configs/` | 见第 1 节表格（HuggingFace 直链） | 显存 ≥8GB |
+| 2 | 分离三件套：推理代码 + 三个权重 + 三个配置 | 代码 1MB（自带）+ 权重 **3.3GB** | `<数据目录>/msst/` | 「一键准备」自动下（HF / hf-mirror）；手动见第 1 节 | 需独立显卡，显存 ≥8GB |
 | 5 | **听词 + 对时间**：Qwen3-ASR 1.7B + ForcedAligner 0.6B + audio.cpp | **3.6GB**（模型）+ 87MB（程序） | `<数据目录>/asr/` | 「一键准备」自动下；手动见第 2 节；没有就回落 whisper | 有显卡走 GPU，没显卡走 CPU |
 | 6 | 学歌环境（插件自建 venv） | 约 4GB（torch 3GB + 依赖） | `<数据目录>/engine/` | 页面「一键准备」自动装 | 10–20 分钟 |
 | 7 | **换声引擎**：官方 DDSP-SVC 6.3 源码 + 官方预训练（contentvec / rmvpe / nsf_hifigan） | **约 770MB** | `<数据目录>/svc/` | 「一键准备」自动下；手动见第 3 节 | 训练和换声都吃显卡，没显卡也能跑但慢 |
 | 8 | 换声桥（本仓库 `bridge/`）+ 它跑在学歌环境里 | 桥约 1MB | `<数据目录>/bridge/` | 「一键准备」自动摆好并起起来；手动见第 3 节 | 跟换声引擎同一台机器 |
 | 9 | 你自己的音色模型 | 100–210MB | 引擎的 `DSVC_CKPT` 指向 | 自己训（第 9 节）；用别人的注意授权 | 换声时吃显存 |
 
-> **合计：约 15–20GB 磁盘、下载 10–20 分钟（看网速）**，装环境再 20–40 分钟。全程不用改仓库代码，路径都在设置页填。
+> **合计：约 11–15GB 磁盘、下载 15–30 分钟（看网速）**，装环境再 20–40 分钟。全程不用改仓库代码，路径都留空走默认。
 
 ### 0.2 装之前的检查清单
 
-- [ ] 磁盘有空余 20GB；路径不含中文和空格（`D:/MSST-GUI` 这种）
-- [ ] 显卡驱动装好，`nvidia-smi` 能跑（A 卡能跑 `rocm-smi` 更稳）
+- [ ] **独立显卡（NVIDIA 或 AMD）**——集显 / 纯 CPU 不推荐装：分离一首歌要几个小时
+- [ ] 磁盘有空余 15GB；路径不含中文和空格
+- [ ] 显卡驱动装好（N 卡 `nvidia-smi` 能跑；A 卡驱动装到最新）
 - [ ] 能访问 GitHub、HuggingFace、ModelScope（或备好代理）
 - [ ] 听词组件「一键准备」会自动装（第 2 节，约 3.7GB）；不想装就跳过，插件会自动回落 whisper
 - [ ] 换声桥「一键准备」会自动架（第 3 节）；引擎和音色模型要自己有
-- [ ] 先装 MSST-GUI（第 1 节），它自带一个能跑 torch 的环境，能省一步
+- [ ] 分离三件套「一键准备」会自动装（第 1 节，约 3.3GB）；没显卡就别装了
 - [ ] DSH 至少打开过一次，知道 profile 目录在哪（`~/.dsh/profiles/desktop`）
 
 
 ---
 
-## 1. 人声分离、拆主唱、去混响：MSST-GUI
+## 1. 人声分离、拆主唱、去混响：一键准备自动装
 
-这个插件不自己带分离引擎，它调用 **MSST-GUI**（Music Source Separation Training GUI）的推理脚本。
+> **不用自己装 MSST-GUI**。「学歌设置 → 一键准备」会把这套自动装到 `<数据目录>/msst/`：
+> - 推理代码（约 1MB，插件包里自带，来自 [MSST-GUI 仓库](https://github.com/AliceNavigator/Music-Source-Separation-Training-GUI)，MIT）
+> - 三个权重（约 3.3GB，国内走 hf-mirror，HF 直链备用）
+> - 三个配置文件（也自带）
+>
+> 装完直接学歌，没有要你手动放的东西，`paths` 留空就走默认。装不上（网不通、空间不够）只标「失败」，可以重试，不影响其他步骤。
 
-1. 从 [AliceNavigator/Music-Source-Separation-Training-GUI](https://github.com/AliceNavigator/Music-Source-Separation-Training-GUI) 下载发布包（`MSST_GUI_v*.exe` 或源码），解压到一个**没有中文和空格**的目录，例如 `D:/MSST-GUI`。
-2. 给这个目录建一个能跑 torch 的虚拟环境（MSST-GUI 的 README 里有），记住里面的 `python.exe`。
-3. 把四个权重放进对应的位置：
+### 1.1 没有独立显卡：不推荐装
+
+分离、训练都吃显卡。**集显或纯 CPU 机器：一首歌分离要几个小时**，这套插件整体不推荐装（学歌、换声、播放能跑，但都很慢）。
+
+- **NVIDIA**：一键准备自动装 CUDA 版 torch（cu128 / cu126），开箱即用
+- **AMD**：Windows 上 PyTorch 官方不发 ROCm 轮子，一键准备只能装 CPU 版 → 分离会很慢。想快就自己手动装 AMD 官方的 ROCm 版 torch，见 [AMD 官方 Windows 安装文档](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/install/installrad/windows/install-pytorch.html)（注意官方轮子目前是 **Python 3.12** 的）
+
+### 1.2 用自己的 MSST-GUI（可选）
+
+已经装了 MSST-GUI、环境能跑 torch 的，可以在「学歌设置 → 高级设置 → 路径」里填：
+- **MSST python** = 你环境里的 `python.exe`
+- **MSST 目录** = 有 `inference.py` 的目录
+- **六轨配置 / 六轨权重 / 拆主唱配置 / 拆主唱权重 / 去混响配置 / 去混响权重**（留空则用数据目录里的）
+
+权重和配置的来源如下（只有手动装才需要）：
 
 | 用途 | 文件名 | 大小 | 放哪 | 从哪拿 |
 | --- | --- | --- | --- | --- |
-| 六轨分离 | `logic_roformer.pt` | 699MB | `<MSST>/pretrain/` | HuggingFace [`ChenTechnology/logic_bsroformer`](https://huggingface.co/ChenTechnology/logic_bsroformer)（社区传的公开副本，直链 `/resolve/main/logic_roformer.pt`）。挂了也可以把 `paths.logicCkpt` 指向任意同结构的六轨/人声模型 |
+| 六轨分离 | `logic_roformer.pt` | 699MB | `<MSST>/pretrain/` | HuggingFace [`ChenTechnology/logic_bsroformer`](https://huggingface.co/ChenTechnology/logic_bsroformer)（直链 `/resolve/main/logic_roformer.pt`） |
 | 拆主唱 | `mel_band_roformer_karaoke_becruily.ckpt` | 1.72GB | `<MSST>/pretrain/` | HuggingFace [`becruily/mel-band-roformer-karaoke`](https://huggingface.co/becruily/mel-band-roformer-karaoke) |
 | 去混响 | `dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt` | 913MB | `<MSST>/pretrain/` | HuggingFace [`anvuew/dereverb_mel_band_roformer`](https://huggingface.co/anvuew/dereverb_mel_band_roformer) |
-| 配置 | `logic_pro_config_v1.yaml` | 几 KB | `<MSST>/configs/` | [直链](https://huggingface.co/ChenTechnology/logic_bsroformer/resolve/main/logic_pro_config_v1.yaml)（同在 `ChenTechnology/logic_bsroformer`） |
+| 配置 | `logic_pro_config_v1.yaml` | 几 KB | `<MSST>/configs/` | [直链](https://huggingface.co/ChenTechnology/logic_bsroformer/resolve/main/logic_pro_config_v1.yaml) |
 | 配置 | `config_karaoke_becruily.yaml` | 几 KB | `<MSST>/configs/` | [直链](https://huggingface.co/becruily/mel-band-roformer-karaoke/resolve/main/config_karaoke_becruily.yaml) |
 | 配置 | `dereverb_mel_band_roformer_anvuew.yaml` | 几 KB | `<MSST>/configs/` | [直链](https://huggingface.co/anvuew/dereverb_mel_band_roformer/resolve/main/dereverb_mel_band_roformer_anvuew.yaml) |
 
@@ -224,6 +240,7 @@ cd D:/dsh-xiaoman-sing && npm install && npm run build
 }
 ```
 
+- **分离相关的六项**（`msstPython` / `msstHome` / 三个权重 / 三个配置）**留空 = 用「一键准备」装在数据目录里的那份**；只有想换成自己的 MSST-GUI 才填（见第 1.2 节）
 - `msstEntry` 留空 = 用包里自带的 `assets/sing/run_msst.py`
 - 分离/换声那十项留空会用作者的默认值（`F:/Xiaoman/...`），**在你的机器上一定不存在**，请都填；`asrCli/asrModel/asrAligner` 留空 = 按 `<数据目录>/asr/` 约定找，找不到就回落 whisper
 - 环境变量优先级更高：`DSH_SING_HOME`（数据目录）、`DSH_SING_SVC`（换声桥地址）、`DSH_SING_ASR_CLI` / `DSH_SING_ASR_MODEL` / `DSH_SING_ALIGNER`（听词三件套）、`DSH_SING_WHISPER_CLI` / `DSH_SING_WHISPER_GGML`（whisper.cpp）
@@ -240,15 +257,16 @@ cd D:/dsh-xiaoman-sing && npm install && npm run build
 3. 建独立 venv
 4. 装 PyTorch（cu126 / cu128 / cpu，约 3GB）
 5. 装其余依赖（清华 PyPI）
-6. 把仓库里的 `engine/`（MSST 分离推理代码）拷进环境
-7. 装听词组件（第 2 节）：audio.cpp 的 Vulkan 包 + Qwen3-ASR + ForcedAligner，约 3.6GB。网不通或没空间只标「跳过」，不影响学歌
-8. 架换声桥（第 3 节）：把 `bridge/` 摆到 `<数据目录>/bridge/` 并起起来；桥已经在跑就跳过
-9. 装换声引擎（第 3 节）：官方 DDSP-SVC 6.3 源码 + 官方预训练（约 770MB）到 `<数据目录>/svc/`，再补 fastapi 等 Python 包、验 `import ddsp.vocoder`。装不上只标「跳过」，不影响学歌
-10. 自检：导入一遍、看 CUDA 能不能用
+6. 把仓库里的 `engine/`（工具代码）拷进环境
+7. 装分离模型（第 1 节）：推理代码 + 三个权重（约 3.3GB），网不通只标「失败」，可重试
+8. 装听词组件（第 2 节）：audio.cpp 的 Vulkan 包 + Qwen3-ASR + ForcedAligner，约 3.6GB。网不通或没空间只标「跳过」，不影响学歌
+9. 架换声桥（第 3 节）：把 `bridge/` 摆到 `<数据目录>/bridge/` 并起起来；桥已经在跑就跳过
+10. 装换声引擎（第 3 节）：官方 DDSP-SVC 6.3 源码 + 官方预训练（约 770MB）到 `<数据目录>/svc/`，再补 fastapi 等 Python 包、验 `import ddsp.vocoder`。装不上只标「跳过」，不影响学歌
+11. 自检：导入一遍、看 CUDA 能不能用
 
-全程约 20–45 分钟（听词 3.6GB + 引擎 0.8GB 看网速），每一步的状态页面上都能看，失败会停在具体哪一步，可以直接重试那一项。
+全程约 25–50 分钟（分离 3.3GB + 听词 3.6GB + 引擎 0.8GB 看网速），每一步的状态页面上都能看，失败会停在具体哪一步，可以直接重试那一项。
 
-> **AMD 显卡**：这一步装的是 CUDA 版 torch，在 AMD 上会退化成 CPU。分离/去混响不走这个环境（它用第 1 节 MSST-GUI 自己的 python），受影响的只有插件自带的音高修正，会慢一些但能跑完。
+> **显卡分路**：一键准备看显卡装 torch——NVIDIA 装 CUDA 版（cu128/cu126），AMD 和没有独显的装 CPU 版。分离、修音、训练都跑在这个环境里，所以 A 卡在 Windows 上分离会很慢；想快按 1.1 手动装 ROCm 版 torch。N 卡开箱即用。
 
 ## 7. 自检
 
@@ -262,8 +280,8 @@ cd D:/dsh-xiaoman-sing && npm install && npm run build
 
 | 现象 | 原因 |
 | --- | --- |
-| `找不到 MSST 的 python` | `paths.msstPython` 没填或指错 |
-| `找不到 MSST 目录` | `paths.msstHome` 填成了子目录 |
+| `找不到 MSST 的 python` | 一键准备还没装分离模型（第 6 节第 7 步）；或者你填了 `paths.msstPython` 但指错 |
+| `找不到 MSST 目录` | 分离模型没装（一键准备第 7 步）；或 `paths.msstHome` 填成了子目录 |
 | 学歌 3 分钟一点没动 | 换声桥没起（`svcUrl` 那个端口没监听） |
 | 学完歌词全是错的 | whisper 权重没配好，认成了别的歌；装第 2 节的 Qwen 三件套更稳 |
 | 认词那一步要好几分钟 | 回落到了 faster-whisper（A 卡纯 CPU 硬算）；装第 2 节 audiocpp_cli + Qwen，或配 whisper.cpp Vulkan |

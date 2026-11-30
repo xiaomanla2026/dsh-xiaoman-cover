@@ -171,7 +171,8 @@ export class Shelf {
     progress(done);
     if (done !== f.size) throw new Error(`大小不对（${done} / ${f.size}）`);
     const sha = hash.digest('hex');
-    if (sha !== f.sha256) {
+    // sha256 留空 = 只校验大小（新模型还没算好指纹时用，老模型都有）
+    if (f.sha256 && sha !== f.sha256) {
       await unlink(part).catch(() => {});
       throw new Error('校验不对（文件内容和预期的不一样）');
     }
@@ -200,7 +201,7 @@ export class Shelf {
       if (hits.some((h) => !h)) continue;
       let ok = true;
       for (let i = 0; i < m.files.length && ok; i++) {
-        if ((await sha256(hits[i]!)) !== m.files[i].sha256) ok = false;
+        if (m.files[i].sha256 && (await sha256(hits[i]!)) !== m.files[i].sha256) ok = false;
       }
       if (!ok) continue;
       await mkdir(this.path(m.id), { recursive: true });

@@ -52,7 +52,35 @@ const RMVPE_URL = 'https://github.com/yxlllc/RMVPE/releases/download/230917/rmvp
 const NSF_URL =
   'https://github.com/openvpi/vocoders/releases/download/pc-nsf-hifigan-44.1k-hop512-128bin-2025.02/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02.zip';
 
-export interface Gpu { name: string; memoryMB: number; driver: string }
+/** 分离模型三件套（六轨分离 + 拆主唱 + 去混响）：权重走国内镜像优先，HF 直链备用 */
+const SEP_MODELS = [
+  {
+    name: 'logic_roformer.pt',
+    size: 699446752,
+    urls: [
+      'https://hf-mirror.com/ChenTechnology/logic_bsroformer/resolve/main/logic_roformer.pt',
+      'https://huggingface.co/ChenTechnology/logic_bsroformer/resolve/main/logic_roformer.pt',
+    ],
+  },
+  {
+    name: 'mel_band_roformer_karaoke_becruily.ckpt',
+    size: 1719139254,
+    urls: [
+      'https://hf-mirror.com/becruily/bs-roformer-karaoke/resolve/main/mel_band_roformer_karaoke_becruily.ckpt',
+      'https://huggingface.co/becruily/bs-roformer-karaoke/resolve/main/mel_band_roformer_karaoke_becruily.ckpt',
+    ],
+  },
+  {
+    name: 'dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt',
+    size: 913107578,
+    urls: [
+      'https://hf-mirror.com/anvuew/dereverb_mel_band_roformer/resolve/main/dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt',
+      'https://huggingface.co/anvuew/dereverb_mel_band_roformer/resolve/main/dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt',
+    ],
+  },
+];
+
+export interface Gpu { name: string; memoryMB: number; driver: string; vendor: 'nvidia' | 'amd' }
 
 export class Setup {
   steps: SetupStep[] = [
@@ -63,6 +91,7 @@ export class Setup {
     { id: 'torch', name: '安装 PyTorch（约 3 GB）', state: 'pending' },
     { id: 'deps', name: '安装其余依赖', state: 'pending' },
     { id: 'code', name: '放好学歌引擎', state: 'pending' },
+    { id: 'sep', name: '装分离模型（约 3.3 GB）', state: 'pending' },
     { id: 'asr', name: '装听词组件（可选，约 3.6 GB）', state: 'pending' },
     { id: 'bridge', name: '架好换声桥（可选）', state: 'pending' },
     { id: 'svc', name: '装换声引擎（可选，约 770 MB）', state: 'pending' },
@@ -117,7 +146,9 @@ export class Setup {
       await mkdir(this.root, { recursive: true });
       await this.step('gpu', async () => {
         this.gpu = await detectGpu();
-        return this.gpu ? `${this.gpu.name}，显存 ${Math.round(this.gpu.memoryMB / 1024)} GB，驱动 ${this.gpu.driver}` : '没找到 N 卡：能学，但会非常慢（只用 CPU）';
+        if (!this.gpu) return '没找到独立显卡（N 卡/A 卡都没有）：分离一首歌要几个小时，这套插件不推荐装';
+        if (this.gpu.vendor === 'amd') return `${this.gpu.name}（AMD）：一键准备只能装 CPU 版 torch，分离会很慢；要快得手动装 ROCm 版 torch，见 INSTALL`;
+        return `${this.gpu.name}，显存 ${Math.round(this.gpu.memoryMB / 1024)} GB，驱动 ${this.gpu.driver}`;
       });
       await this.step('uv', () => this.installUv());
       const env = this.env();
@@ -128,7 +159,7 @@ export class Setup {
         return '';
       });
       await this.step('torch', async () => {
-        const flavor = !this.gpu ? 'cpu' : Number(this.gpu.driver.split('.')[0]) >= 570 ? 'cu128' : 'cu126';
+        const flavor = this.gpu?.vendor === 'nvidia' ? (Number(this.gpu.driver.split('.')[0]) >= 570 ? 'cu128' : 'cu126') : 'cpu';
         // 已经装了对的那种就跳过；装错了（比如以前没认出显卡、装成了 CPU 版）就换掉
         const have = await run(this.python, ['-c', 'import torch; print(torch.__version__)'], env).then((o) => o.trim(), () => '');
         if (have.startsWith(TORCH) && have.includes(`+${flavor}`)) return `PyTorch ${have}（已经有了）`;
@@ -159,6 +190,7 @@ export class Setup {
         return '';
       });
       await this.step('asr', () => this.installAsr());
+      await this.step('sep', () => this.installSep());
       await this.step('bridge', () => this.installBridge());
       await this.step('svc', () => this.installSvc());
       await this.step('check', async () => {
@@ -356,6 +388,46 @@ export class Setup {
     }
   }
 
+  /**
+   * 装分离模型：MSST 的推理代码（插件自带 assets/msst，约 1 MB）拷到 <数据目录>/msst/，
+   * 三个权重（六轨分离 / 拆主唱 / 去混响，约 3.3 GB）下到 <数据目录>/msst/pretrain/。
+   */
+  private async installSep(): Promise<string | { detail: string; state: StepState }> {
+    const dir = join(this.home, 'msst');
+    const pretrain = join(dir, 'pretrain');
+    const src = join(this.engineSrc, '..', 'assets', 'msst');
+    const codeOk = existsSync(join(dir, 'inference.py')) && existsSync(join(dir, 'utils')) && existsSync(join(dir, 'models'));
+    const modelsOk = SEP_MODELS.every(
+      (m) => existsSync(join(pretrain, m.name)) && statSync(join(pretrain, m.name)).size === m.size,
+    );
+    if (codeOk && modelsOk) return '分离模型已经装好（六轨分离 + 拆主唱 + 去混响）';
+    if (!existsSync(src)) return { state: 'skipped', detail: '插件包里没带 assets/msst，这个版本装不了分离模型' };
+    try {
+      await mkdir(pretrain, { recursive: true });
+      if (!codeOk) await cp(src, dir, { recursive: true, force: true });
+      for (const m of SEP_MODELS) {
+        const to = join(pretrain, m.name);
+        if (existsSync(to) && statSync(to).size === m.size) continue;
+        let last = '';
+        for (const url of m.urls) {
+          try {
+            await downloadTo(url, to);
+            if (statSync(to).size !== m.size) throw new Error(`大小不对（${statSync(to).size} / ${m.size}）`);
+            last = '';
+            break;
+          } catch (err) {
+            last = (err as Error).message;
+            await unlink(to).catch(() => '');
+          }
+        }
+        if (last) throw new Error(`${m.name}：${last.slice(-120)}`);
+      }
+      return '六轨分离 + 拆主唱 + 去混响（约 3.3 GB，装在数据目录）';
+    } catch (err) {
+      return { state: 'failed', detail: `分离模型没装成：${(err as Error).message.slice(-200)}（可以重试一键准备）` };
+    }
+  }
+
   /** uv 的安装包（wheel）就是个 zip，里面有 uv 可执行文件 */
   private async installUv(): Promise<string> {
     if (existsSync(this.uv)) return '已经有了';
@@ -391,9 +463,15 @@ async function detectGpu(): Promise<Gpu | null> {
       // 设了 CUDA_VISIBLE_DEVICES 就看它指的那一块
       const pick = Number(process.env.CUDA_VISIBLE_DEVICES?.split(',')[0]);
       const [name, mem, driver] = rows[Number.isInteger(pick) && rows[pick] ? pick : 0];
-      if (name) return { name, memoryMB: Number(mem) || 0, driver };
+      if (name) return { name, memoryMB: Number(mem) || 0, driver, vendor: 'nvidia' };
     } catch { /* 换下一个位置 */ }
   }
+  // 没有 N 卡再看有没有 A 卡（Windows 用 CIM 查显卡名）
+  try {
+    const out = await run('powershell.exe', ['-NoProfile', '-Command', "Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match 'AMD|Radeon' } | Select-Object -First 1 -ExpandProperty Name"], process.env);
+    const name = out.trim();
+    if (name) return { name, memoryMB: 0, driver: '', vendor: 'amd' };
+  } catch { /* 查不到就当没有 */ }
   return null;
 }
 

@@ -274,6 +274,8 @@ export const CSS = `
 .sl-studio-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
 .sl-studio-title { font-size: 20px; font-weight: 800; }
 .sl-studio-sub { font-size: 13px; color: var(--ink-2); margin-top: 4px; line-height: 1.5; }
+.sl-warn { margin: 0 0 12px; padding: 9px 12px; border-radius: 8px; font-size: 12.5px; line-height: 1.55; background: rgba(226,84,84,.12); color: #c94a4a; border: 1px solid rgba(226,84,84,.25); }
+.sl-warn.is-soft { background: rgba(230,168,60,.11); color: #a8741a; border-color: rgba(230,168,60,.28); }
 .sl-studio-card { padding: 14px 16px; border-radius: 18px; background: rgba(255,255,255,.7); box-shadow: inset 0 0 0 1px rgba(30,52,102,.08); margin-top: 12px; }
 .sl-theme-night .sl-studio-card { background: rgba(30,42,84,.55); box-shadow: inset 0 0 0 1px rgba(160,200,255,.14); }
 .sl-studio-h { font-weight: 800; font-size: 15px; margin-bottom: 8px; }
