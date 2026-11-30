@@ -179,7 +179,7 @@ function parseArgs(raw: string | undefined): Record<string, unknown> {
 const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 /** 结果文字最后一行写着歌库 id（修音工具都带） */
-const songIdIn = (text: string) => /歌库 id：([\w.-]+)/.exec(text)?.[1] ?? null;
+const songIdIn = (text: string) => /歌库 id：([^\s，。、]+)/.exec(text)?.[1] ?? null;
 
 function makeToolCard(open: () => void, openEditor: (id: string) => void) {
   return function SingingToolCard(props: ToolViewProps) {

@@ -34,7 +34,7 @@
 import { createReadStream, existsSync } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Bili, guessTitle, parseVideoRef } from './bili';
@@ -352,7 +352,8 @@ export function apply(ctx: HostContext): void {
     if (!validId(id)) throw new Error('bad id');
     const dir = await library.dirOf(id);
     if (!dir) throw new Error('歌库里没有这首');
-    if (!dir.startsWith(songsDirOf(settings))) throw new Error('这首在只读的歌库目录里，修不了');
+    const root = songsDirOf(settings);
+    if (!(dir === root || dir.startsWith(root + sep))) throw new Error('这首在只读的歌库目录里，修不了');
     if (!(await hasEdit(dir))) throw Object.assign(new Error('这首是以前学的，没留下修音要用的分轨：重学一遍就能修'), { relearn: true });
     return { dir, edit: editDir(dir), rt: await studio!.editRuntime(dir) };
   };

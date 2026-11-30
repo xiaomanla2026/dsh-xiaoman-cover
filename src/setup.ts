@@ -304,7 +304,22 @@ export class Setup {
     if (!bin) return { detail: '没找到 Node.js，桥没起（可以在设置里填你自己的换声服务地址）', state: 'skipped' };
     const log = openSync(join(this.home, 'bridge.log'), 'a');
     try {
-      spawn(bin, [join(dst, 'server.mjs')], { detached: true, stdio: ['ignore', log, log], windowsHide: true }).unref();
+      // 桥要能自己拉引擎：引擎目录、python、端口都得告诉它（不传的话它只会转发）
+      const port = (() => {
+        try { return new URL(((this.svcUrl?.() ?? '').trim()) || 'http://127.0.0.1:9881').port || '9881'; } catch { return '9881'; }
+      })();
+      spawn(bin, [join(dst, 'server.mjs')], {
+        detached: true,
+        stdio: ['ignore', log, log],
+        windowsHide: true,
+        env: {
+          ...process.env,
+          SVC_HOME: dst,
+          DSVC_HOME: join(this.home, 'svc'),
+          DSVC_PY: this.python,
+          PORT: port,
+        },
+      }).unref();
     } catch (e) {
       return { detail: `桥起不来：${(e as Error).message}`, state: 'skipped' };
     }

@@ -84,8 +84,9 @@ class Engine {
     try {
       const { jobs, missing, commands } = await api.jobs(Math.max(0, this.lastCommand));
       // 她在对话里说「放这首」：第一次轮询只记下编号，不执行以前的
+      const skip = this.lastCommand < 0;
       for (const c of commands) {
-        if (this.lastCommand >= 0) this.runCommand(c);
+        if (!skip) this.runCommand(c);
         this.lastCommand = Math.max(this.lastCommand, c.id);
       }
       if (this.lastCommand < 0) this.lastCommand = 0;

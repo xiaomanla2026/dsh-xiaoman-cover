@@ -516,13 +516,13 @@ def aligner_units(text: str, y16k: np.ndarray, language: str | None = None) -> l
     out: list[tuple[str, float, float]] = []
     spans = _voice_spans(y16k)
     total_voice = sum(b - a for a, b in spans) or 1
-    raw = "".join(text.split())          # 去掉空白，按字分给每一段
+    raw = " ".join(text.split())         # 保留词间空格（英文别把词切碎），按长度比例分给每一段
     pos = 0
     for i, (a, b) in enumerate(spans):
         frac = (b - a) / total_voice
         n = len(raw) - pos if i == len(spans) - 1 else min(len(raw) - pos, max(1, round(len(raw) * frac)))
-        part = raw[pos:pos + n]
-        pos += len(part)
+        part = raw[pos:pos + n].strip()
+        pos += n
         if not part:
             continue
         out += _align_one(part, y16k[a:b], a / SR, language)

@@ -5,7 +5,7 @@
  */
 
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, join, resolve, sep } from 'node:path';
 
 export interface Voice {
   id: string;
@@ -17,6 +17,14 @@ export interface Voice {
 }
 
 const ID = /^[\w.-]{1,60}$/;
+
+/** 声音目录必须真的在根目录下面：挡住 ".."、"."、绝对路径这些 id。 */
+function voicePath(root: string, id: string): string | null {
+  if (!ID.test(id) || id === '.' || id === '..') return null;
+  const p = resolve(root, id);
+  const r = resolve(root);
+  return p.startsWith(r + sep) ? p : null;
+}
 
 export class Voices {
   constructor(private readonly dir: string) {}
@@ -48,8 +56,13 @@ export class Voices {
 
   /** 网页上传：文件内容直接写进去。kind 是 model 还是 index */
   async put(id: string | null, name: string, kind: 'model' | 'index', bytes: Uint8Array): Promise<string> {
-    const vid = id && ID.test(id) ? id : this.newId(name);
-    const dir = join(this.dir, vid);
+    let vid = this.newId(name);
+    if (id) {
+      if (!voicePath(this.dir, id)) throw new Error('声音 id 不合法');
+      vid = id;
+    }
+    const dir = voicePath(this.dir, vid);
+    if (!dir) throw new Error('声音 id 不合法');
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, kind === 'model' ? 'model.pth' : 'model.index'), bytes);
     const metaFile = join(dir, 'voice.json');
@@ -73,12 +86,15 @@ export class Voices {
   }
 
   async remove(id: string): Promise<void> {
-    if (!ID.test(id)) return;
-    await rm(join(this.dir, id), { recursive: true, force: true });
+    const p = voicePath(this.dir, id);
+    if (!p) return;
+    await rm(p, { recursive: true, force: true });
   }
 
   async rename(id: string, name: string): Promise<void> {
-    const metaFile = join(this.dir, id, 'voice.json');
+    const p = voicePath(this.dir, id);
+    if (!p) throw new Error('声音 id 不合法');
+    const metaFile = join(p, 'voice.json');
     const meta = JSON.parse(await readFile(metaFile, 'utf8'));
     await writeFile(metaFile, JSON.stringify({ ...meta, name: name.slice(0, 40) }, null, 2));
   }

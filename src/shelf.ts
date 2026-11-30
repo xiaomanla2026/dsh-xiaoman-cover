@@ -162,7 +162,15 @@ export class Shelf {
       // 续传：先把已经下的那部分算进 sha256
       await new Promise<void>((resolve, reject) => createReadStream(part).on('data', (c) => hash.update(c)).on('end', resolve).on('error', reject));
     }
-    const res = await fetch(url, { headers: { 'User-Agent': UA, ...(have ? { Range: `bytes=${have}-` } : {}) }, redirect: 'follow', signal: AbortSignal.timeout(30_000) });
+    // 超时只管「连上」这一段：挂在 fetch 上会把 body 一起中断，1.7GB 的模型下到一半就断
+    const ctl = new AbortController();
+    const connectTimer = setTimeout(() => ctl.abort(), 30_000);
+    let res: Response;
+    try {
+      res = await fetch(url, { headers: { 'User-Agent': UA, ...(have ? { Range: `bytes=${have}-` } : {}) }, redirect: 'follow', signal: ctl.signal });
+    } finally {
+      clearTimeout(connectTimer);
+    }
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
     if (have && res.status !== 206) {
       // 这个源不支持续传：扔掉已下的，从头下
@@ -171,6 +179,8 @@ export class Shelf {
       return this.fetchFile(url, target, f, progress);
     }
     const out = createWriteStream(part, { flags: have ? 'a' : 'w' });
+    // 磁盘满 / 文件被占时写盘会抛 'error'；没人接就会把整个 DSH 带崩
+    const outErr = new Promise<never>((_, reject) => out.once('error', reject));
     let done = have;
     let last = 0;
     const reader = res.body.getReader();
@@ -180,6 +190,7 @@ export class Shelf {
         let timer: ReturnType<typeof setTimeout> | undefined;
         const chunk = await Promise.race([
           reader.read(),
+          outErr,
           new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('下载卡住了')), 60_000); }),
         ]).finally(() => clearTimeout(timer));
         if (chunk.done) break;

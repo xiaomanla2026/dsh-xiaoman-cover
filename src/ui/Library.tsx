@@ -25,19 +25,24 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
   }, [s.songs, q, sort]);
 
   const currentId = s.current?.id ?? s.queue[s.index];
+  const [firstLoad, setFirstLoad] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setFirstLoad(false), 800); return () => clearTimeout(t); }, []);
   const [bili, setBili] = useState<{ q: string; hits: Hit[] | null; error?: string } | null>(null);
   const [tab, setTab] = useState<'mine' | 'bili'>('mine');
   const [picking, setPicking] = useState<Hit | null>(null);
+  const searchSeq = useRef(0);
   const searchBili = async (text = query) => {
     const t = text.trim();
     if (!t) return;
     setTab('bili');
     if (bili?.q === t && bili.hits) return;
+    const my = ++searchSeq.current;
     setBili({ q: t, hits: null });
     try {
-      setBili({ q: t, hits: await api.search(t) });
+      const hits = await api.search(t);
+      if (my === searchSeq.current) setBili({ q: t, hits }); // 慢回来的旧请求别覆盖新词的结果
     } catch (err) {
-      setBili({ q: t, hits: [], error: (err as Error).message });
+      if (my === searchSeq.current) setBili({ q: t, hits: [], error: (err as Error).message });
     }
   };
   const play = (song: SongSummary) => {
@@ -82,7 +87,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
           </button>
           <label className="sl-search">
             <Icon name="search" size={18} />
-            <input value={query} onChange={(e) => { setQuery(e.target.value); setTab('mine'); }} onKeyDown={(e) => { if (e.key === 'Enter') void searchBili(); }} placeholder="找歌：她会唱的；回车去 B 站找" />
+            <input value={query} onChange={(e) => { setQuery(e.target.value); setTab('mine'); }} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void searchBili(); }} placeholder="找歌：她会唱的；回车去 B 站找" />
           </label>
           <div className="sl-seg" role="tablist">
             <button className={sort === 'recent' ? 'is-on' : ''} onClick={() => setSort('recent')}>最近学会</button>
@@ -92,7 +97,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
       </header>
 
       {s.error && !s.songs.length ? <div className="sl-empty">{s.error}</div> : null}
-      {!s.error && !s.songs.length ? <div className="sl-empty">歌库还是空的</div> : null}
+      {!s.error && !s.songs.length ? <div className="sl-empty">{firstLoad ? '正在读歌库…' : '歌库还是空的'}</div> : null}
       {q ? (
         <div className="sl-tabs">
           <button className={tab === 'mine' ? 'is-on' : ''} onClick={() => setTab('mine')}>她会唱的 <em>{shown.length}</em></button>

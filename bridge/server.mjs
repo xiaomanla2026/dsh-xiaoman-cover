@@ -12,7 +12,13 @@ const ENGINE_LOG = path.join(HOME, 'engine.log');
 
 const DSVC_HOME = process.env.DSVC_HOME || '';
 const DSVC_PY = process.env.DSVC_PY || 'python';
-const DSVC_SERVER = path.join(DSVC_HOME, 'dsvc_server.py');
+const DSVC_SERVER = (() => {
+  if (process.env.DSVC_SERVER) return process.env.DSVC_SERVER;
+  if (!DSVC_HOME) return '';
+  // 新装的引擎是官方 6.3 的 ddsp_server.py；老装的是 dsvc_server.py
+  const ddsp = path.join(DSVC_HOME, 'ddsp_server.py');
+  return existsSync(ddsp) ? ddsp : path.join(DSVC_HOME, 'dsvc_server.py');
+})();
 const ENGINE = process.env.ENGINE || 'http://127.0.0.1:6844';
 const IDLE_MS = Number(process.env.SVC_IDLE_MS || 10 * 60 * 1000);   // 空闲这么久就把引擎退掉、把显存还回去（下次换声再花十几秒加载）
 const LOAD_WAIT_MS = Number(process.env.SVC_LOAD_WAIT_MS || 240000);
@@ -99,6 +105,12 @@ async function startEngine() {
   enginePid = engine.pid || 0;
   engine.stdout.on('data', (d) => appendFileSync(ENGINE_LOG, d.toString()));
   engine.stderr.on('data', (d) => appendFileSync(ENGINE_LOG, d.toString()));
+  engine.on('error', (e) => {
+    log('engine spawn error: ' + e.message);
+    engine = null;
+    enginePid = 0;
+    engineReady = false;
+  });
   engine.on('exit', (c) => {
     log('engine exit code=' + c);
     engine = null;

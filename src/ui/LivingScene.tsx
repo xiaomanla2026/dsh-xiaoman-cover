@@ -152,6 +152,7 @@ export function LivingScene({ image, mask, blur, rain, horizon, style }: Props) 
     if (!canvas) return;
     const gl = canvas.getContext('webgl', { antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: false });
     if (!gl) { setFailed(true); return; }
+    if (gl.isContextLost()) { setFailed(true); return; } // 复用到已经丢掉的上下文时别硬画
     let raf = 0, alive = true;
     const compile = (type: number, src: string) => {
       const s = gl.createShader(type)!;
@@ -235,7 +236,7 @@ export function LivingScene({ image, mask, blur, rain, horizon, style }: Props) 
     return () => {
       alive = false;
       cancelAnimationFrame(raf);
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      // 别把上下文丢掉：同一个 canvas 再 getContext 会拿回一个已丢失的上下文，整块黑屏
     };
   }, [image, mask, blur, rain, horizon]);
 

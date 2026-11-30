@@ -418,8 +418,11 @@ export function Editor({ id, onClose }: Props) {
     onClose();
   };
 
+  const saving = useRef(false);
   const save = async () => {
+    if (saving.current) return; // 连点只发一次：重唱整首要 20 秒
     if (!f0 || !data) return;
+    saving.current = true;
     stop();
     setBusy('她正在按改好的音高重新唱整首，大约 20 秒…');
     try {
@@ -431,6 +434,7 @@ export function Editor({ id, onClose }: Props) {
     } catch (err) {
       setNote(`没保存成：${(err as Error).message}`);
     }
+    saving.current = false;
     setBusy(null);
   };
 

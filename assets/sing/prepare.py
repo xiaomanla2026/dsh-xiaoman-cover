@@ -268,7 +268,8 @@ def main() -> None:
     emit(step="chain", state="start", steps=chain)
 
     def step(name: str, target: Path, fn) -> Path:
-        if target.exists():
+        # 只认「像样的」产物：空文件或写了一半的 wav 不算缓存，重做
+        if target.exists() and target.stat().st_size > 1000:
             emit(step=name, state="cached"); return target
         emit(step=name, state="start")
         t = time.time(); fn()
@@ -303,6 +304,8 @@ def main() -> None:
     dry = librosa.load(dry_path, sr=SR, mono=True)[0]
     # 修音高要和声轨判断有没有第二个声部，没拆主唱和声就不修
     plan_path, fixed = work / "pitch.npy", {}
+    if on("pitch") and not back_path.exists():
+        emit(step="pitch", state="skipped", reason="没拆主唱/和声，没有第二个声部可对照，这步跳过")
     if on("pitch") and back_path.exists() and cfg.get("pitchFix", True):
         try:
             step("pitch", plan_path, lambda: fixed.update(pitch_fix(cfg, dry_path, voc_path, back_path, plan_path)))

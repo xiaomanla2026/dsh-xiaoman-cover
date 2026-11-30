@@ -61,7 +61,7 @@ export function chainOf(use: RecipeUse): Array<{ id: string; params?: Record<str
   if (use.steps?.length) {
     const bad = use.steps.filter((s) => !KNOWN_STEPS.has(s.id)).map((s) => s.id);
     if (bad.length) throw new Error(`链路里有不认识的步骤：${bad.join('、')}（可用的见 assets/steps.json）`);
-    for (const need of ['separate', 'convert', 'mix']) {
+    for (const need of ['load', 'separate', 'key', 'convert', 'mix']) {
       if (!use.steps.some((s) => s.id === need)) throw new Error(`链路缺少必选步骤「${need}」——后面的步骤要用它的结果`);
     }
     if (use.steps.some((s) => s.id === 'karaoke') && !use.karaoke) throw new Error('链路里有「拆主唱」，但配方没选拆主唱模型');

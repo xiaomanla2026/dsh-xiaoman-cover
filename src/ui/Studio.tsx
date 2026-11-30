@@ -34,35 +34,48 @@ const gb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max
 
 interface TrainJob { id: string; name: string; dataset: string; state: string; label: string; tail: string[]; dir: string; startedAt: number; reason?: string }
 
+const TRAIN_STATE: Record<string, string> = { queued: '排队', preparing: '准备数据', training: '训练中', done: '完成', failed: '失败' };
+
 function TrainCard() {
   const [open, setOpen] = useState(false);
   const [jobs, setJobs] = useState<TrainJob[]>([]);
   const [dir, setDir] = useState('');
   const [name, setName] = useState('');
   const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [starting, setStarting] = useState(false);
   const timer = useRef(0);
-  const load = () => fetch(`${BASE}/train`).then((r) => r.json()).then((r) => { if (r.ok) setJobs(r.jobs ?? []); }).catch(() => {});
+  const load = () => fetch(`${BASE}/train`).then((r) => r.json()).then((r) => {
+    if (r.ok) { setJobs(r.jobs ?? []); setErr(''); } else setErr('训练状态读不到');
+  }).catch(() => setErr('训练状态读不到'));
   useEffect(() => {
     void load();
-    const tick = () => { void load(); timer.current = window.setTimeout(tick, 2000); };
+    const tick = () => { void load(); timer.current = window.setTimeout(tick, jobs.length ? 2000 : 5000); };
     timer.current = window.setTimeout(tick, 2000);
     return () => clearTimeout(timer.current);
-  }, []);
+  }, [jobs.length]);
   const start = async () => {
+    if (starting) return;
     if (!dir.trim()) { setMsg('先填干声 wav 的目录'); return; }
+    setStarting(true);
     setMsg('开始中……');
-    const r = await post('train-start', { datasetDir: dir.trim(), name: name.trim() || undefined });
-    setMsg(r.ok ? `开始了：${r.job.name}（后台跑，进度下面看）` : `没开始：${r.error}`);
-    void load();
+    try {
+      const r = await post('train-start', { datasetDir: dir.trim(), name: name.trim() || undefined });
+      setMsg(r.ok ? `开始了：${r.job.name}（后台跑，进度下面看）` : `没开始：${r.error}`);
+      void load();
+    } finally {
+      setStarting(false);
+    }
   };
   const j = jobs[jobs.length - 1];
+  const stateText = j ? (TRAIN_STATE[j.state] ?? j.state) : '';
   return (
     <section className="sl-studio-card">
       <div className="sl-studio-h sl-train-head" onClick={() => setOpen((v) => !v)}>
-        <span>训练音色模型</span>
+        <span>训练音色模型{j ? ` · ${stateText}` : ''}</span>
         <span className="sl-studio-sub" style={{ margin: 0 }}>{open ? '收起' : '展开'}</span>
       </div>
-      {open || j ? (
+      {open ? (
         <>
       <div className="sl-studio-sub">给她一段干净的干声（清唱、朗读，至少 3 个 wav），用官方 DDSP-SVC 6.3 在这台电脑上训。要显卡：N 卡、A 卡都能跑；没独立显卡不建议训（要几个小时）。</div>
       <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
@@ -70,12 +83,13 @@ function TrainCard() {
       </div>
       <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="模型名（可选）" style={{ flex: 1, padding: '7px 10px', borderRadius: 8, border: '1px solid var(--sl-line, rgba(128,128,128,.3))', background: 'transparent', color: 'inherit' }} />
-        <button className="sl-btn" onClick={() => void start()}>开始训练</button>
+        <button className="sl-btn" disabled={starting} onClick={() => void start()}>{starting ? '提交中…' : '开始训练'}</button>
       </div>
       {msg ? <div className="sl-studio-sub" style={{ marginTop: 8 }}>{msg}</div> : null}
+      {err ? <div className="sl-studio-err" style={{ marginTop: 8 }}>{err}</div> : null}
       {j ? (
         <div style={{ marginTop: 10 }}>
-          <div className="sl-studio-sub">{j.name}：{j.state} · {j.label}{j.reason ? `（${j.reason}）` : ''}</div>
+          <div className="sl-studio-sub">{j.name}：{stateText} · {j.label}{j.reason ? `（${j.reason}）` : ''}</div>
           {j.tail.length ? <pre style={{ fontSize: 11, opacity: 0.72, whiteSpace: 'pre-wrap', maxHeight: 140, overflow: 'auto', margin: '6px 0 0' }}>{j.tail.slice(-5).join('\n')}</pre> : null}
         </div>
       ) : null}
@@ -90,13 +104,15 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
   const [advanced, setAdvanced] = useState(false);
   const [msg, setMsg] = useState('');
   const [showSteps, setShowSteps] = useState(false);
+  const [loadErr, setLoadErr] = useState('');
+  const [prepBusy, setPrepBusy] = useState(false);
   const timer = useRef(0);
 
   const load = async () => {
     try {
       const r = await fetch(`${BASE}/studio`).then((x) => x.json());
-      if (r.ok) setS(r);
-    } catch { /* 下次再问 */ }
+      if (r.ok) { setS(r); setLoadErr(''); } else setLoadErr('读不到设置（插件接口报错），点「重新检查环境」再试一次');
+    } catch { setLoadErr('读不到设置（连不上插件接口），等一下会自动重试'); }
   };
   useEffect(() => {
     if (!open) return;
@@ -139,6 +155,8 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
           <button className="sl-ctl sl-small" onClick={onClose} title="关上"><Icon name="close" size={18} /></button>
         </div>
 
+        {loadErr ? <div className="sl-warn is-soft">{loadErr}</div> : null}
+
         {s && !s.ready && s.env.gpu === null ? (
           <div className="sl-warn">没检测到独立显卡（NVIDIA / AMD）：分离一首歌要几个小时，这套插件不推荐装。学歌、换声、播放还能用，但都会很慢。</div>
         ) : s && !s.ready && s.env.gpu?.vendor === 'amd' ? (
@@ -152,7 +170,13 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
                 <div className="sl-studio-need">
                   {s.needs.length ? s.needs.map((n) => <div key={n.kind + (n.id ?? '')} className="sl-need"><span className={`sl-dot is-${n.kind}`} />{n.name}{n.bytes ? <em>{gb(n.bytes)}</em> : null}</div>) : <div className="sl-need">该有的都有，可以学歌了</div>}
                 </div>
-                <button className={`sl-btn ${s.ready ? '' : 'sl-btn-primary'} sl-big`} disabled={s.preparing} onClick={() => { setShowSteps(true); void post('prepare', {}); setTimeout(load, 500); }}>
+                <button className={`sl-btn ${s.ready ? '' : 'sl-btn-primary'} sl-big`} disabled={s.preparing || prepBusy} onClick={() => {
+                  if (prepBusy) return;
+                  setPrepBusy(true);
+                  setShowSteps(true);
+                  void post('prepare', {}).then(() => setTimeout(load, 500));
+                  setTimeout(() => setPrepBusy(false), 3000);
+                }}>
                   {s.preparing ? '正在准备……（可以关掉这里，后台继续）' : `一键准备（约 ${gb(needBytes)}，装在插件自己的目录里）`}
                 </button>
                 {s.prepareError ? <div className="sl-studio-err">没装成：{s.prepareError}。网络不好时再点一次会接着装。</div> : null}

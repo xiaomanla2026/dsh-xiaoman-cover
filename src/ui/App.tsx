@@ -1,6 +1,6 @@
 /** 播放器页面：歌库 ⇄ 正在播放。两页共用一张场景插画：播放页是清楚的画，歌库页是磨砂过的同一张画。 */
 
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { api } from './api';
 import { getEngine } from './engine';
 import { LearnPill, Toast } from './Learning';
@@ -41,7 +41,7 @@ function readPref(): ThemePref {
 /** 主题：默认跟着系统的深色 / 浅色走，也可以手动定成白天或雨夜 */
 function useTheme(): [Theme, ThemePref, () => void] {
   const [pref, setPref] = useState<ThemePref>(readPref);
-  const query = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-color-scheme: dark)') : undefined;
+  const query = useMemo(() => (typeof window !== 'undefined' ? window.matchMedia?.('(prefers-color-scheme: dark)') : undefined), []);
   const [dark, setDark] = useState(!!query?.matches);
   useEffect(() => {
     if (!query) return;

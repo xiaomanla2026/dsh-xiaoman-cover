@@ -217,6 +217,15 @@ export class Trainer {
   private spawnLog(args: string[], logFile: string, job: TrainJob): Promise<number> {
     return new Promise((resolve) => {
       const out = createWriteStream(logFile, { flags: 'w' });
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (code: number): void => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        out.end();
+        resolve(code);
+      };
       const child = spawn(this.opts.python(), args, {
         cwd: this.opts.svcDir,
         env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' },
@@ -236,8 +245,22 @@ export class Trainer {
       };
       child.stdout?.on('data', feed);
       child.stderr?.on('data', feed);
-      child.on('error', () => { out.end(); resolve(-1); });
-      child.on('close', (code) => { out.end(); resolve(code ?? -1); });
+      // 日志文件写不进去（磁盘满/被占）不能把宿主带崩，训练也得停
+      out.on('error', (e) => {
+        this.patch(job, { tail: ['日志写不进去：' + (e as Error).message] });
+        try { child.kill(); } catch { /* 已经退了 */ }
+        finish(-3);
+      });
+      // 训练可以几十分钟，但别无限占着：6 小时没结束就停
+      timer = setTimeout(() => {
+        try { child.kill(); } catch { /* 已经退了 */ }
+        finish(-2);
+      }, 6 * 3600_000);
+      child.on('error', () => finish(-1));
+      child.on('close', (code) => {
+        if (buffer.trim()) feed(Buffer.from(buffer + '\n')); // 最后半行别丢
+        finish(code ?? -1);
+      });
     });
   }
 
