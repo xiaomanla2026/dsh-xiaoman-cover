@@ -173,7 +173,7 @@ npm run build        # 产出 lib/index.js、lib/agent.js、lib/client.js
 
 ```bash
 # package.json 的 dependencies 加一行（路径和你 npm run build 的目录一致）
-"dsh-xiaoman-sing": "link:D:/dsh-xiaoman-sing"
+"dsh-xiaoman-sing": "link:<你 clone 的目录>"   # 例：link:D:/dsh-xiaoman-sing，必须和上面 cd 的目录一致
 # dsh.profile.bundles 数组里加一项
 "dsh-xiaoman-sing"
 ```
@@ -181,7 +181,7 @@ npm run build        # 产出 lib/index.js、lib/agent.js、lib/client.js
 **B. 直接从仓库装**
 
 ```bash
-git clone https://github.com/xiaomanla2026/dsh-xiaoman-sing.git D:/dsh-xiaoman-sing
+git clone https://github.com/xiaomanla2026/dsh-xiaoman-sing.git D:/dsh-xiaoman-sing   # ← 换成你自己的目录
 cd D:/dsh-xiaoman-sing && npm install && npm run build
 ```
 
