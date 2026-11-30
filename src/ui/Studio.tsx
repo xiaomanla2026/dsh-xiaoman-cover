@@ -129,7 +129,7 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
         {s && s.env.gpu === null ? (
           <div className="sl-warn">没检测到独立显卡（NVIDIA / AMD）：分离一首歌要几个小时，这套插件不推荐装。学歌、换声、播放还能用，但都会很慢。</div>
         ) : s && s.env.gpu?.vendor === 'amd' ? (
-          <div className="sl-warn is-soft">检测到 AMD 显卡：一键准备装的是 CPU 版 torch，分离会很慢。想快就手动装 ROCm 版 torch，办法见 INSTALL。</div>
+          <div className="sl-warn is-soft">检测到 AMD 显卡：一键准备会自动装 ROCm 版 torch（2.10+rocm7.13），分离、修音、训练都能用上显卡。别自己升到 2.11+，跑 MSST 会报错。</div>
         ) : null}
 
         {s && s.mode === 'recipe' ? (

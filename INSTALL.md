@@ -61,7 +61,8 @@
 分离、训练都吃显卡。**集显或纯 CPU 机器：一首歌分离要几个小时**，这套插件整体不推荐装（学歌、换声、播放能跑，但都很慢）。
 
 - **NVIDIA**：一键准备自动装 CUDA 版 torch（cu128 / cu126），开箱即用
-- **AMD**：Windows 上 PyTorch 官方不发 ROCm 轮子，一键准备只能装 CPU 版 → 分离会很慢。想快就自己手动装 AMD 官方的 ROCm 版 torch，见 [AMD 官方 Windows 安装文档](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/install/installrad/windows/install-pytorch.html)（注意官方轮子目前是 **Python 3.12** 的）
+- **AMD**：一键准备会自动装 AMD 官方的 **ROCm 版 torch**（`2.10.0+rocm7.13`，Python 3.11 轮子）：先走国内镜像 NJU（实测 24MB/s，14 秒装完），不行回退 [repo.amd.com](https://repo.amd.com/rocm/whl-multi-arch/) 官方源。实测 7900 XTX 分离 30 秒音频用 17 秒（CPU 要 7.5 分钟）。
+  > 版本别乱升：`torch 2.11+rocm10.1` 跑 MSST 的 bs_roformer 会报 `hipErrorInvalidValue`，所以插件锁的是 2.10.0。想手动升级的话见 [AMD 官方 Windows 安装文档](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/install/installrad/windows/install-pytorch.html)。
 
 ### 1.2 用自己的 MSST-GUI（可选）
 

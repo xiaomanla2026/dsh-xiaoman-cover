@@ -139,9 +139,9 @@ npm run build        # 产出 lib/index.js、lib/agent.js、lib/client.js
 - 换声模型、whisper 权重**不在仓库里**，见 INSTALL.md；分离权重和听词组件由「一键准备」自动下。
 - 修音页要把改动渲染出来，需要 SVC 桥在跑；不修音、只学歌的话没桥也能用（会自动降级成不换声）。
 - 分离、换声都吃显存，12GB 以下会比较吃力。
-- **没有独立显卡（NVIDIA / AMD）不推荐装**：分离一首歌要几个小时。A 卡在 Windows 上一键准备只能装 CPU 版 torch，想快需手动装 ROCm 版（INSTALL 1.1）。
+- **没有独立显卡（NVIDIA / AMD）不推荐装**：分离一首歌要几个小时。A 卡一键准备会自动装 ROCm 版 torch（2.10.0+rocm7.13，国内镜像 14 秒）；2.11+ 的 ROCm 轮子跑 MSST 会炸，别升（INSTALL 1.1）。
 - 认歌词默认走 Qwen3-ASR（audio.cpp 的 Vulkan 包，N/A/I 卡通吃）；没装听词组件才会回落到 `faster-whisper`——它底下的 CTranslate2 **只支持 NVIDIA 显卡**，AMD / Intel 得按 [INSTALL.md](INSTALL.md) 第 2.1 节换 whisper.cpp 的 Vulkan 后端。
-- 训练音色：A 卡要 ROCm 版 torch（一键准备默认装的是 CUDA 版，在 A 卡上会退化成 CPU），见 [INSTALL.md](INSTALL.md) 9.2。
+- 训练音色：A 卡用一键准备装好的 ROCm 版 torch（2.10.0+rocm7.13）就能训。
 
 ## 📄 许可
 

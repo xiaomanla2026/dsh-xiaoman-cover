@@ -24,6 +24,12 @@ export interface SetupStep { id: string; name: string; state: StepState; detail?
 const TSINGHUA = 'https://pypi.tuna.tsinghua.edu.cn/simple';
 const PY_MIRROR = 'https://registry.npmmirror.com/-/binary/python-build-standalone';
 const TORCH = '2.11.0';
+// AMD：Windows 上只有 AMD 官方的 ROCm 轮子（TheRock 打包），命名 torch==<版本>+rocm<版本>。
+// 2.10.0 实测能跑 MSST 分离（30 秒音频 17 秒）；2.11+rocm 跑 bs_roformer 会报 hipErrorInvalidValue，别升。
+const TORCH_AMD = '2.10.0';
+const AMD_FLAVOR = 'rocm7.13.0';
+const AMD_INDEX = 'https://repo.amd.com/rocm/whl-multi-arch/';   // 官方源（1.3MB/s，兜底）
+const AMD_MIRROR = 'https://mirrors.nju.edu.cn/rocm-pypi';        // 国内镜像（实测 24MB/s）
 /** audio.cpp 官方 Windows Vulkan 预编译包（v0.9.6，实测 87 MB，N/A/I 卡通用；纯 CPU 也能退到 cpu 后端） */
 const AUDIOCPP_URL = 'https://github.com/0xShug0/audio.cpp/releases/download/v0.9.6/audio-v0.9.6-bin-windows-x64-vulkan.zip';
 /** 听词/对时间两个 gguf：官方 audio.cpp 的 GGUF 包；HF 慢就走 hf-mirror */
@@ -159,9 +165,22 @@ export class Setup {
         return '';
       });
       await this.step('torch', async () => {
+        const have = await run(this.python, ['-c', 'import torch; print(torch.__version__)'], env).then((o) => o.trim(), () => '');
+        if (this.gpu?.vendor === 'amd') {
+          if (have.startsWith(TORCH_AMD) && have.includes('+rocm')) return `PyTorch ${have}（AMD ROCm，已经有了）`;
+          const pkgs = [`torch==${TORCH_AMD}+${AMD_FLAVOR}`, `torchaudio==${TORCH_AMD}+${AMD_FLAVOR}`];
+          const base = ['pip', 'install', '--python', this.python, ...pkgs, ...(have ? ['--reinstall-package', 'torch', '--reinstall-package', 'torchaudio'] : [])];
+          const chan = amdChannel(this.gpu.name);
+          try {
+            await run(this.uv, [...base, '--index-url', `${AMD_MIRROR}/${chan}/`, '--extra-index-url', TSINGHUA, '--index-strategy', 'unsafe-best-match'], env);
+            return `PyTorch ${TORCH_AMD}+${AMD_FLAVOR}（AMD ROCm，国内镜像）`;
+          } catch {
+            await run(this.uv, [...base, '--index-url', AMD_INDEX, '--extra-index-url', TSINGHUA, '--index-strategy', 'unsafe-best-match'], env);
+            return `PyTorch ${TORCH_AMD}+${AMD_FLAVOR}（AMD ROCm，官方源）`;
+          }
+        }
         const flavor = this.gpu?.vendor === 'nvidia' ? (Number(this.gpu.driver.split('.')[0]) >= 570 ? 'cu128' : 'cu126') : 'cpu';
         // 已经装了对的那种就跳过；装错了（比如以前没认出显卡、装成了 CPU 版）就换掉
-        const have = await run(this.python, ['-c', 'import torch; print(torch.__version__)'], env).then((o) => o.trim(), () => '');
         if (have.startsWith(TORCH) && have.includes(`+${flavor}`)) return `PyTorch ${have}（已经有了）`;
         const pkgs = [`torch==${TORCH}`, `torchaudio==${TORCH}`];
         const base = ['pip', 'install', '--python', this.python, ...pkgs, ...(have ? ['--reinstall-package', 'torch', '--reinstall-package', 'torchaudio'] : [])];
@@ -473,6 +492,15 @@ async function detectGpu(): Promise<Gpu | null> {
     if (name) return { name, memoryMB: 0, driver: '', vendor: 'amd' };
   } catch { /* 查不到就当没有 */ }
   return null;
+}
+
+/** AMD 显卡型号 → 要装的设备内核包（gfx 架构）。认不出就按 RDNA3 兜底。 */
+/** AMD 显卡 → ROCm 镜像通道（NJU 按显卡代划分）。认不出就按 RDNA3 独显。 */
+function amdChannel(name: string): string {
+  if (/9070|9060|9050/.test(name)) return 'gfx120X-all';
+  if (/7\d{3}/.test(name)) return 'gfx110X-all';
+  if (/6\d{3}/.test(name)) return 'gfx103X-all';
+  return 'gfx110X-all';
 }
 
 /** 跑一个命令，成功返回输出；失败带上最后几行 */
