@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, appendFileSync } from 'node:fs';
+import { existsSync, mkdirSync, appendFileSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -32,9 +32,31 @@ if (!CAN_SPAWN) {
 
 mkdirSync(WORK, { recursive: true });
 
+const LOG_CAP = 5 * 1024 * 1024; // 单份日志超过 5MB 就从空开始，别越滚越大
+function appendLog(file, text) {
+  try {
+    if (statSync(file).size > LOG_CAP) writeFileSync(file, '');
+  } catch { /* 还没有这个文件 */ }
+  appendFileSync(file, text);
+}
+
+const MAX_BODY = 512 * 1024 * 1024; // 十分钟的 44.1k wav 也远不到这个数
+async function readBody(req) {
+  const len = Number(req.headers['content-length'] || 0);
+  if (len > MAX_BODY) throw new Error('请求体太大（' + Math.round(len / 1048576) + 'MB）');
+  const chunks = [];
+  let total = 0;
+  for await (const c of req) {
+    total += c.length;
+    if (total > MAX_BODY) throw new Error('请求体太大');
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks);
+}
+
 function log(...args) {
   const line = new Date().toISOString() + ' ' + args.map(String).join(' ');
-  appendFileSync(LOG, line + '\n');
+  appendLog(LOG, line + '\n');
   console.log(line);
 }
 
@@ -103,8 +125,8 @@ async function startEngine() {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   enginePid = engine.pid || 0;
-  engine.stdout.on('data', (d) => appendFileSync(ENGINE_LOG, d.toString()));
-  engine.stderr.on('data', (d) => appendFileSync(ENGINE_LOG, d.toString()));
+  engine.stdout.on('data', (d) => appendLog(ENGINE_LOG, d.toString()));
+  engine.stderr.on('data', (d) => appendLog(ENGINE_LOG, d.toString()));
   engine.on('error', (e) => {
     log('engine spawn error: ' + e.message);
     engine = null;
@@ -232,9 +254,7 @@ const server = createServer(async (req, res) => {
 
   if (req.method === 'POST' && url === '/f0') {
     try {
-      const chunks = [];
-      for await (const c of req) chunks.push(c);
-      const buf = Buffer.concat(chunks);
+      const buf = await readBody(req);
       const bm = /boundary=(.+)$/.exec(String(req.headers['content-type'] || ''));
       if (!bm) return json(400, { error: '不是 multipart 请求' });
       const file = parseMultipart(buf, bm[1].trim()).find((p) => p.name === 'file');
@@ -259,9 +279,7 @@ const server = createServer(async (req, res) => {
   if (req.method === 'POST' && url === '/convert') {
     const started = Date.now();
     try {
-      const chunks = [];
-      for await (const c of req) chunks.push(c);
-      const buf = Buffer.concat(chunks);
+      const buf = await readBody(req);
       const ct = String(req.headers['content-type'] || '');
       const bm = /boundary=(.+)$/.exec(ct);
       if (!bm) return json(400, { error: '不是 multipart 请求' });

@@ -58,6 +58,7 @@ export class Studio {
     this.trainer = new Trainer({
       python: () => (this.manual ? this.settings().python : this.setup.python),
       svcDir: join(dataDir, 'svc'),
+      device: () => (this.setup.gpu ? 'cuda' : 'cpu'),
       onChange,
     });
   }

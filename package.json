@@ -1,6 +1,6 @@
 {
   "name": "dsh-xiaoman-sing",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "大肥鱼唱歌实验室（小满 fork）：一句话点歌、本机学歌成她的声音。听词用 Qwen3-ASR，分离用 MSST 六轨，换声走 DDSP-SVC 6.3，训练音色在插件里直接做。",
   "type": "module",
   "license": "MIT",

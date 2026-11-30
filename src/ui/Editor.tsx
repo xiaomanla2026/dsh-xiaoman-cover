@@ -583,6 +583,7 @@ function Roll(props: RollProps) {
   const [size, setSize] = useState({ w: 900, h: 480 });
   const view = useRef({ t0: 0, pps: 90, top: 80, spx: 14 }); // 左边是第几秒、每秒几像素、最上面是哪个音、每半音几像素
   const [, setTick] = useState(0);
+  const drawRef = useRef<() => void>(() => {});
   const redraw = useCallback(() => setTick((t) => t + 1), []);
   const drag = useRef<Drag | null>(null);
   const hover = useRef<{ x: number; y: number; note: Note | null } | null>(null);
@@ -664,7 +665,7 @@ function Roll(props: RollProps) {
       head.current = p.time;
       // 放完由音频节点自己报（Preview.onEnd），这里只画播放头
       if (!drag.current && (head.current > v.t0 + span() * 0.92 || head.current < v.t0)) { v.t0 = head.current - span() * 0.1; tidy(); }
-      redraw();
+      drawRef.current(); // 直接重画，不走 setState：播放时每帧重渲染整页太费
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -713,6 +714,7 @@ function Roll(props: RollProps) {
     const dpr = window.devicePixelRatio || 1;
     if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
     const g = c.getContext('2d')!;
+    const draw = () => {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#0c1222'; g.fillRect(0, 0, W, H);
     const t1 = tAt(W);
@@ -848,6 +850,9 @@ function Roll(props: RollProps) {
       g.fillStyle = 'rgba(8,12,24,.88)'; g.beginPath(); g.roundRect(tx, ty, tw, 22, 6); g.fill();
       g.fillStyle = '#eaf2ff'; g.textBaseline = 'middle'; g.fillText(tip, tx + 7, ty + 11);
     }
+    };
+    drawRef.current = draw;
+    draw();
   });
 
   // ── 指针 ──

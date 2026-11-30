@@ -32,7 +32,7 @@
  */
 
 import { createReadStream, existsSync } from 'node:fs';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
 import { Readable } from 'node:stream';
@@ -237,9 +237,16 @@ export function apply(ctx: HostContext): void {
   const bili = new Bili();
   let learner: Learner | null = null;
   let studio: Studio | null = null;
-  const save = async () => {
-    await mkdir(dataDir, { recursive: true });
-    await writeFile(settingsFile, JSON.stringify(settings, null, 2));
+  // 写设置：串成队列（两个请求交错会互相覆盖），先写临时文件再改名（写一半崩了不会丢配置）
+  let saveChain: Promise<void> = Promise.resolve();
+  const save = (): Promise<void> => {
+    saveChain = saveChain.catch(() => undefined).then(async () => {
+      await mkdir(dataDir, { recursive: true });
+      const tmp = `${settingsFile}.tmp`;
+      await writeFile(tmp, JSON.stringify(settings, null, 2));
+      await rename(tmp, settingsFile);
+    });
+    return saveChain;
   };
   const ready = (async () => {
     settings = await readSettings();
@@ -248,7 +255,7 @@ export function apply(ctx: HostContext): void {
     studio = new Studio(await loadCatalog(join(assetsDir, 'catalog.json')), dataDir, engineDir, () => settings, () => {});
     studio.trainer.onDone = (ckpt: string) => {
       settings = { ...settings, paths: { ...settings.paths, svcCkpt: ckpt } };
-      void writeFile(settingsFile, JSON.stringify(settings, null, 2)).catch(() => {});
+      void save();
     };
     const st = studio;
     learner = new Learner(bili, {
@@ -598,7 +605,10 @@ export function apply(ctx: HostContext): void {
     const q = new URL(request.url).searchParams;
     const kind = q.get('kind') === 'index' ? 'index' : 'model';
     const name = (q.get('name') ?? 'voice').slice(0, 80);
+    const len = Number(request.headers.get('content-length') ?? 0);
+    if (len > 2_000_000_000) return json({ ok: false, error: '文件太大了（音色模型一般不到 1 GB）' }, 413);
     const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.length > 2_000_000_000) return json({ ok: false, error: '文件太大了' }, 413);
     if (bytes.length < 1000) return json({ ok: false, error: '文件是空的' }, 400);
     const id = await studio!.voices.put(q.get('id'), name, kind, bytes);
     if (kind === 'model' && !settings.voice) { settings = normalize({ ...settings, voice: id }); await save(); }

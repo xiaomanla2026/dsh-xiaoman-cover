@@ -37,6 +37,8 @@ interface TrainerOptions {
   python: () => string;
   /** 引擎目录：里面要有 preprocess.py、train_reflow.py、configs/reflow.yaml、pretrain/ */
   svcDir: string;
+  /** 训练用哪块设备：有显卡用 cuda（A 卡的 ROCm torch 也认这个），纯 CPU 机器用 cpu */
+  device?: () => string;
   /** 状态变了通知（让 studio 的 status 能反映） */
   onChange: () => void;
 }
@@ -170,7 +172,7 @@ export class Trainer {
           train_path: 'data/train',
           valid_path: 'data/val',
           expdir: `exp/${job.name}`,
-          device: "'cuda'",
+          device: `'${this.opts.device?.() ?? 'cuda'}'`,
           infer_step: '25',
         });
         // 轮数：官方模板 epochs 是 100000（等于按步数跑），这里按用户给的轮数
