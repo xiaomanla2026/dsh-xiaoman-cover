@@ -9,7 +9,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { buildConfig, modelsFor, resolveRecipe, type RecipeChoice } from './recipe';
+import { buildConfig, modelsFor, msstComplete, resolveRecipe, type RecipeChoice } from './recipe';
 import { Setup } from './setup';
 import { Shelf, type Catalog } from './shelf';
 import { Voices } from './voices';
@@ -29,7 +29,7 @@ export interface StudioSettings {
   paths: ToolPaths;
 }
 
-export interface Need { kind: 'env' | 'model' | 'voice'; id?: string; name: string; bytes?: number }
+export interface Need { kind: 'env' | 'model' | 'voice' | 'msst'; id?: string; name: string; bytes?: number }
 
 export class Studio {
   readonly setup: Setup;
@@ -49,7 +49,7 @@ export class Studio {
         model: p.asrModel?.trim() || asr('qwen3-asr-1.7b-q8_0.gguf'),
         aligner: p.asrAligner?.trim() || asr('qwen3-forced-aligner-0.6b-q8_0.gguf'),
       };
-    });
+    }, () => this.settings().paths?.msstHome ?? '');
     this.shelf = new Shelf(catalog, join(dataDir, 'models'), onChange);
     this.voices = new Voices(join(dataDir, 'voices'));
     this.trainer = new Trainer({
@@ -77,12 +77,21 @@ export class Studio {
     if (this.manual) return [];
     const out: Need[] = [];
     if (!(await this.setup.ready()).ok) out.push({ kind: 'env', name: '学歌环境（Python + PyTorch，约 5 GB）', bytes: 5e9 });
+    // 分离模型：学歌第一步就是把伴奏和人声分开，没有它永远卡在第一步；设置里填了半截路径也算缺
+    if (await this.msstMissing()) out.push({ kind: 'msst', name: '分离模型（六轨分离 + 拆主唱 + 去混响，约 3.3 GB）', bytes: 3.3e9 });
     for (const id of modelsFor(this.recipe().use)) {
       if (this.lyricCovered() && id === 'whisper-large-v3') continue;
       if (!(await this.shelf.installed(id))) out.push({ kind: 'model', id, name: this.shelf.model(id)?.name ?? id, bytes: this.shelf.bytes(id) });
     }
     // 2026-11-29 可移植：声音不再算「必需」——没有音色模型也能学（换声那步降级成原唱），别拦人。
     return out;
+  }
+
+  /** 分离模型齐不齐：用户填的目录、或一键准备装的数据目录/msst，任一个能跑就不缺 */
+  private async msstMissing(): Promise<boolean> {
+    const user = this.settings().paths?.msstHome?.trim() ?? '';
+    if (user && msstComplete(user)) return false;
+    return !msstComplete(join(this.dataDir, 'msst'));
   }
 
   /** 听词已经能走 Qwen（听词组件装好了）时，whisper 兜底模型就不必再下 */
@@ -224,7 +233,7 @@ export class Studio {
       needs: await this.needs(),
       preparing: this.preparing || this.setup.running,
       prepareError: this.prepareError,
-      env: { ready: (await this.setup.ready()).ok, steps: this.setup.steps, gpu: this.setup.gpu },
+      env: { ready: (await this.setup.ready()).ok, steps: this.setup.steps, gpu: await this.setup.ensureGpu() },
       recipe,
       recipes: this.catalog.recipes,
       steps: this.catalog.steps,

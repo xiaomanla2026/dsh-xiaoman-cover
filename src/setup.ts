@@ -105,6 +105,7 @@ export class Setup {
   ];
   running = false;
   gpu: Gpu | null = null;
+  private gpuTried = false;
 
   constructor(
     readonly root: string,
@@ -112,6 +113,8 @@ export class Setup {
     private readonly onChange: () => void,
     /** 设置里已经填了的听词三件套：在就别再下一遍（别人的机器没填，才走自动下载） */
     private readonly asrPaths?: () => { cli: string; model: string; aligner: string },
+    /** 用户自己填的 MSST 目录（填了就装到那儿，别装一半默认一半） */
+    private readonly sepTarget?: () => string,
   ) {}
 
   /** 数据目录（root 是数据目录下的 engine/） */
@@ -121,6 +124,15 @@ export class Setup {
     return process.platform === 'win32' ? join(this.root, 'venv', 'Scripts', 'python.exe') : join(this.root, 'venv', 'bin', 'python');
   }
   get codeDir(): string { return join(this.root, 'code'); }
+
+  /** 显卡只认一次（状态页每次都会问，查一次就缓存；没显卡也缓存，别反复 spawn） */
+  async ensureGpu(): Promise<Gpu | null> {
+    if (!this.gpuTried) {
+      this.gpuTried = true;
+      this.gpu = await detectGpu();
+    }
+    return this.gpu;
+  }
   private get uv(): string { return join(this.root, process.platform === 'win32' ? 'uv.exe' : 'uv'); }
   private get readyFile(): string { return join(this.root, 'ready.json'); }
 
@@ -151,10 +163,10 @@ export class Setup {
     try {
       await mkdir(this.root, { recursive: true });
       await this.step('gpu', async () => {
-        this.gpu = await detectGpu();
-        if (!this.gpu) return '没找到独立显卡（N 卡/A 卡都没有）：分离一首歌要几个小时，这套插件不推荐装';
-        if (this.gpu.vendor === 'amd') return `${this.gpu.name}（AMD）：一键准备只能装 CPU 版 torch，分离会很慢；要快得手动装 ROCm 版 torch，见 INSTALL`;
-        return `${this.gpu.name}，显存 ${Math.round(this.gpu.memoryMB / 1024)} GB，驱动 ${this.gpu.driver}`;
+        const gpu = await this.ensureGpu();
+        if (!gpu) return '没找到独立显卡（N 卡/A 卡都没有）：分离一首歌要几个小时，这套插件不推荐装';
+        if (gpu.vendor === 'amd') return `${gpu.name}（AMD）：会装 AMD 官方 ROCm 版 torch（2.10+rocm7.13），分离/修音/训练都走显卡`;
+        return `${gpu.name}，显存 ${Math.round(gpu.memoryMB / 1024)} GB，驱动 ${gpu.driver}`;
       });
       await this.step('uv', () => this.installUv());
       const env = this.env();
@@ -417,7 +429,7 @@ export class Setup {
    * 三个权重（六轨分离 / 拆主唱 / 去混响，约 3.3 GB）下到 <数据目录>/msst/pretrain/。
    */
   private async installSep(): Promise<string | { detail: string; state: StepState }> {
-    const dir = join(this.home, 'msst');
+    const dir = this.sepTarget?.()?.trim() || join(this.home, 'msst');
     const pretrain = join(dir, 'pretrain');
     const src = join(this.engineSrc, '..', 'assets', 'msst');
     const codeOk = existsSync(join(dir, 'inference.py')) && existsSync(join(dir, 'utils')) && existsSync(join(dir, 'models'));

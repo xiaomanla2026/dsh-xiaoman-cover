@@ -34,6 +34,26 @@ export function modelsFor(use: RecipeUse): string[] {
 const KNOWN_STEPS = new Set(['load', 'separate', 'karaoke', 'dereverb', 'lyrics', 'pitch', 'key', 'convert', 'analyze', 'mix']);
 
 /**
+ * 一个 MSST 目录是不是「能跑」：推理代码 + 三套配置 + 三套权重都在。
+ * 用户自己填的 MSST-GUI 目录和一键准备装的目录结构一样，所以只认这一种判定。
+ */
+export function msstComplete(home: string): boolean {
+  if (!home.trim() || !existsSync(home)) return false;
+  const need = [
+    'inference.py',
+    'utils/audio_utils.py',
+    'models',
+    'configs/logic_pro_config_v1.yaml',
+    'configs/config_karaoke_becruily.yaml',
+    'configs/dereverb_mel_band_roformer_anvuew.yaml',
+    'pretrain/logic_roformer.pt',
+    'pretrain/mel_band_roformer_karaoke_becruily.ckpt',
+    'pretrain/dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt',
+  ];
+  return need.every((f) => existsSync(join(home, f)));
+}
+
+/**
  * 链路：给了 steps 就以它为准（能少跑一步、加一步已登记的步骤），
  * 没给就按配方里的开关推默认路线——和 prepare.py 的 default_chain 一一对应。
  */
@@ -70,11 +90,12 @@ export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf
   // 2026-11-29 可移植：默认值仍是作者这台机器的路径，换了机器就在设置 paths 里填自己的（留空会在这里报人话，不崩）。
   // 2026-12-01：默认用数据目录下的 msst/（一键准备的「装分离模型」把代码和权重都放在这里），
   // 作者机器上的 MSST-GUI 路径只在设置里显式填了才用。
-  const MSST = join(dataDir, 'msst');
+  // 用户填的 msstHome 只有在「那个目录能跑」时才用；填了半截/删了目录，退回一键准备装的那份，别让人卡死
+  const MSST = paths.msstHome && msstComplete(paths.msstHome) ? paths.msstHome : join(dataDir, 'msst');
   const pick = (v: string | undefined, d: string) => (v && v.trim() ? v.trim() : d);
   const GPU = {
     py: pick(paths.msstPython, setup.python),
-    home: pick(paths.msstHome, MSST),
+    home: MSST,
     // ROCm 版 torch.distributed 残缺，MSST 必须走插件带来的 run_msst.py 垫一层（它自己会按 config_path 找回 inference.py）
     entry: pick(paths.msstEntry, existsSync(join(setup.engineSrc, '..', 'assets', 'sing', 'run_msst.py')) ? join(setup.engineSrc, '..', 'assets', 'sing', 'run_msst.py') : ''),
     logicCfg: pick(paths.logicCfg, MSST + '/configs/logic_pro_config_v1.yaml'),
