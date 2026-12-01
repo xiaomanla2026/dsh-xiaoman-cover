@@ -1,12 +1,12 @@
 /**
- * 训练页的后台：把干声变成她的音色模型。
+ * Training page backend: turn dry vocals into her timbre model.
  *
- * 走引擎目录里官方 DDSP-SVC 6.3 的两步：
- *   1) preprocess.py  切特征（内容向量、F0、音量）
- *   2) train_reflow.py 训练（RectifiedFlow）
+ * Uses the two steps of official DDSP-SVC 6.3 in the engine directory:
+ *   1) preprocess.py  extract features (content vectors, F0, volume)
+ *   2) train_reflow.py training (RectifiedFlow)
  *
- * 数据放在 <引擎>/data/train/audio 与 data/val/audio；配置和产物在 <引擎>/exp/<名字>/。
- * 一次只训一个（显卡就一块），排队。
+ * Data lives in <engine>/data/train/audio and data/val/audio; configs and outputs in <engine>/exp/<name>/.
+ * Only one at a time (there is only one GPU), queued.
  */
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -20,32 +20,32 @@ export interface TrainJob {
   name: string;
   dataset: string;
   state: TrainState;
-  /** 当前阶段说明（预处理中 / 训练到第几步 / 完成） */
+  /** current stage description (preprocessing / training step N / done) */
   label: string;
-  /** 训练日志最后几行 */
+  /** last few lines of the training log */
   tail: string[];
   dir: string;
   startedAt: number;
   updatedAt: number;
   reason?: string;
-  /** 开始训练时 exp 目录里已有的 model_*.pt（用来区分「这次练出来的」和旧模型） */
+  /** model_*.pt already in the exp directory when training starts (to tell "trained this time" from old models) */
   baseline?: string[];
 }
 
 interface TrainerOptions {
-  /** 跑训练的 python（学歌环境），动态取：手动模式用用户自己的，托管模式用插件的 */
+  /** the python that runs training (learning environment), chosen dynamically: manual mode uses the user's own, managed mode uses the plugin's */
   python: () => string;
-  /** 引擎目录：里面要有 preprocess.py、train_reflow.py、configs/reflow.yaml、pretrain/ */
+  /** engine directory: must contain preprocess.py, train_reflow.py, configs/reflow.yaml, pretrain/ */
   svcDir: string;
-  /** 训练用哪块设备：有显卡用 cuda（A 卡的 ROCm torch 也认这个），纯 CPU 机器用 cpu */
+  /** which device training uses: cuda when there is a GPU (AMD's ROCm torch accepts this too), cpu on CPU-only machines */
   device?: () => string;
-  /** 状态变了通知（让 studio 的 status 能反映） */
+  /** notify when status changes (so studio's status can reflect it) */
   onChange: () => void;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** 把一个目录里的 wav 收出来（不递归太深，两层够） */
+/** collect wav files from a directory (don't recurse too deep; two levels are enough) */
 function collectWav(dir: string, out: string[] = [], depth = 0): string[] {
   if (depth > 2 || !existsSync(dir)) return out;
   for (const n of readdirSync(dir)) {
@@ -58,7 +58,7 @@ function collectWav(dir: string, out: string[] = [], depth = 0): string[] {
   return out;
 }
 
-/** 把模板 yaml 里几个键改掉（只改我们关心的，其余原样） */
+/** change a few keys in the template yaml (only the ones we care about, leave the rest as-is) */
 function patchYaml(tpl: string, kv: Record<string, string>): string {
   let out = tpl;
   for (const [key, val] of Object.entries(kv)) {
@@ -69,13 +69,13 @@ function patchYaml(tpl: string, kv: Record<string, string>): string {
 }
 
 export class Trainer {
-  /** 练好了：把新模型交给宿主（一般用来把「她的声音」自动指过去） */
+  /** done: hand the new model to the host (usually used to point "her voice" at it automatically) */
   onDone?: (ckpt: string) => void;
   jobs: TrainJob[] = [];
   private running = false;
 
   constructor(private readonly opts: TrainerOptions) {
-    // 最后一次训练被重启打断：把卡在中间的任务标掉，别让页面永远显示「训练中」
+    // the last training was interrupted by a restart: mark the stuck task, so the page doesn't show "training" forever
     try {
       const raw = JSON.parse(readFileSync(join(opts.svcDir, 'train-jobs.json'), 'utf8')) as TrainJob[];
       if (Array.isArray(raw)) {
@@ -85,14 +85,14 @@ export class Trainer {
             : j,
         );
       }
-    } catch { /* 没有历史文件 */ }
+    } catch { /* no history file */ }
   }
 
   get active(): TrainJob | undefined {
     return this.jobs.find((j) => j.state === 'preparing' || j.state === 'training');
   }
 
-  /** 起一个训练任务。名字用来建 exp 目录，也当模型名。 */
+  /** start a training task. The name is used for the exp directory and also as the model name. */
   start(input: { datasetDir: string; name?: string; epochs?: number }): TrainJob {
     const dataset = String(input.datasetDir ?? '').trim();
     if (!dataset) throw new Error('没给干声目录');
@@ -116,13 +116,13 @@ export class Trainer {
     return job;
   }
 
-  /** 当前状态（给工具和页面看） */
+  /** current status (for the tools and the page) */
   snapshot(): { jobs: TrainJob[] } {
     return { jobs: this.jobs.slice(-10) };
   }
 
   private save(): void {
-    try { writeFileSync(join(this.opts.svcDir, 'train-jobs.json'), JSON.stringify(this.jobs, null, 1)); } catch { /* 存不了不影响训练 */ }
+    try { writeFileSync(join(this.opts.svcDir, 'train-jobs.json'), JSON.stringify(this.jobs, null, 1)); } catch { /* failing to save doesn't affect training */ }
   }
 
   private patch(job: TrainJob, p: Partial<TrainJob>): void {
@@ -131,7 +131,7 @@ export class Trainer {
     this.opts.onChange();
   }
 
-  /** 真的开始：备数据 → 写配置 → 预处理 → 训练 */
+  /** really start: prepare data → write config → preprocess → train */
   private async run(job: TrainJob, epochs: number): Promise<void> {
     try {
       while (this.running) await sleep(3000);
@@ -142,10 +142,10 @@ export class Trainer {
         for (const f of ['train_reflow.py', 'configs/reflow.yaml']) {
           if (!existsSync(join(svc, f))) throw new Error(`引擎里缺 ${f}（先在一键准备里装换声引擎）`);
         }
-        // 预处理优先用我们的单进程版（官方版在 Windows 上 spawn 会踩 DotDict pickle 的坑）
+        // use our single-process version of preprocessing first (the official one spawns on Windows and hits the DotDict pickle pit)
         const preScript = existsSync(join(svc, 'preprocess_one.py')) ? 'preprocess_one.py' : 'preprocess.py';
         if (!existsSync(join(svc, preScript))) throw new Error('引擎里缺 preprocess.py / preprocess_one.py');
-        // 1) 数据：train 90% / val 10%
+        // 1) data: train 90% / val 10%
         const wavs = collectWav(job.dataset);
         if (wavs.length < 3) throw new Error(`干声只有 ${wavs.length} 个 wav，至少要 3 个`);
         const trainDir = join(svc, 'data', 'train', 'audio');
@@ -159,15 +159,15 @@ export class Trainer {
           const src = wavs[i]!;
           const dst = join(i < cut ? trainDir : valDir, basename(src));
           try {
-            // 同盘用硬链接省空间；跨盘退回复制
+            // hard link on the same disk to save space; fall back to copying across disks
             await link(src, dst).catch(() => copyFile(src, dst));
-          } catch { /* 单个失败跳过 */ }
+          } catch { /* skip individual failures */ }
         }
-        // 2) 配置
+        // 2) config
         const cfgDir = job.dir;
         mkdirSync(cfgDir, { recursive: true });
         const tpl = readFileSync(join(svc, 'configs/reflow.yaml'), 'utf8');
-        // 数据、产物、设备、轮数都改掉；换声用学歌那套模型结构（与 svc 引擎一致）
+        // change data, outputs, device and epochs; voice conversion uses the same model structure as song learning (consistent with the svc engine)
         let cfg = patchYaml(tpl, {
           train_path: 'data/train',
           valid_path: 'data/val',
@@ -175,13 +175,13 @@ export class Trainer {
           device: `'${this.opts.device?.() ?? 'cuda'}'`,
           infer_step: '25',
         });
-        // 轮数：官方模板 epochs 是 100000（等于按步数跑），这里按用户给的轮数
+        // epochs: the official template's epochs is 100000 (meaning run by steps); here use the user-given epochs
         cfg = cfg.replace(/^(\s*)epochs:.*$/m, `$1epochs: ${epochs}`);
-        // 验证/保存间隔：短训练 5 步（保证能出模型），长训练按轮数放大（验证本身每一步要几十秒，太密就全是验证）
+        // validation/save interval: 5 steps for short training (guarantee a model comes out), scaled up for long training by epochs (validation itself takes tens of seconds per step; too dense and it's all validation)
         const iv = epochs >= 100 ? Math.max(50, Math.floor(epochs / 10)) : 5;
         cfg = cfg.replace(/^(\s*)interval_val:.*$/m, `$1interval_val: ${iv}`);
         writeFileSync(join(cfgDir, 'config.yaml'), cfg);
-        // 3) 预处理
+        // 3) preprocessing
         this.patch(job, { state: 'preparing', label: `预处理（${wavs.length} 段）` });
         const preLog = join(cfgDir, 'preprocess.log');
         const pre = await this.spawnLog(
@@ -190,7 +190,7 @@ export class Trainer {
           job,
         );
         if (pre !== 0) throw new Error(`预处理失败（退出码 ${pre}），看 ${preLog}`);
-        // 4) 训练
+        // 4) training
         this.patch(job, { state: 'training', label: '训练中' });
         const trainLog = join(cfgDir, 'train.log');
         const code = await this.spawnLog(
@@ -199,7 +199,7 @@ export class Trainer {
           job,
         );
         if (code !== 0) throw new Error(`训练进程退出（码 ${code}），看 ${trainLog}`);
-        // 5) 收尾：最新 model_*.pt
+        // 5) wrap up: the latest model_*.pt
         const ckpt = this.latestCkpt(cfgDir, job.baseline);
         this.patch(job, {
           state: 'done',
@@ -215,7 +215,7 @@ export class Trainer {
     }
   }
 
-  /** 跑一个 python 脚本，stdout/stderr 进日志文件，顺手更新进度尾巴 */
+  /** run a python script, stdout/stderr go to the log file, and update the progress tail along the way */
   private spawnLog(args: string[], logFile: string, job: TrainJob): Promise<number> {
     return new Promise((resolve) => {
       const out = createWriteStream(logFile, { flags: 'w' });
@@ -247,26 +247,26 @@ export class Trainer {
       };
       child.stdout?.on('data', feed);
       child.stderr?.on('data', feed);
-      // 日志文件写不进去（磁盘满/被占）不能把宿主带崩，训练也得停
+      // failing to write the log file (disk full/locked) must not crash the host, and training must stop
       out.on('error', (e) => {
         this.patch(job, { tail: ['日志写不进去：' + (e as Error).message] });
-        try { child.kill(); } catch { /* 已经退了 */ }
+        try { child.kill(); } catch { /* already exited */ }
         finish(-3);
       });
-      // 训练可以几十分钟，但别无限占着：6 小时没结束就停
+      // training can take tens of minutes, but not forever: stop after 6 hours
       timer = setTimeout(() => {
-        try { child.kill(); } catch { /* 已经退了 */ }
+        try { child.kill(); } catch { /* already exited */ }
         finish(-2);
       }, 6 * 3600_000);
       child.on('error', () => finish(-1));
       child.on('close', (code) => {
-        if (buffer.trim()) feed(Buffer.from(buffer + '\n')); // 最后半行别丢
+        if (buffer.trim()) feed(Buffer.from(buffer + '\n')); // don't lose the last half line
         finish(code ?? -1);
       });
     });
   }
 
-  /** 从一行日志里猜进度（训练时 logger 会打印 epoch/step） */
+  /** guess progress from a log line (the logger prints epoch/step during training) */
   private labelFromLog(line: string): string {
     const m = /(?:Epoch|epoch|step|Step)[^\d]*(\d+)/.exec(line);
     return m ? `训练中：${m[0].trim()}` : '训练中';

@@ -1,13 +1,13 @@
-"""歌词：按歌名在 QQ 音乐、网易云搜几版，先核对词是不是她唱的这首，再挑「行首最对得上这份干声起唱」的那一版，对齐到我们的音频，算出每个字的起唱时间。
+"""Lyrics: search QQ Music and NetEase by title, first verify the words are from the song she sang, then pick the version whose line starts best match this dry vocal, align it to our audio, and compute the start time of every character.
 
-规则（都只看这首歌自己的干声）：
-- 候选：歌名去掉括号里的说明去搜，取前 12 个，歌名对不上的不要，取不到逐行时间的不要；「歌名 - 歌手」这种标题行去掉。
-- 核对词：语音识别听干声前两分半，听出来的词（中日文相邻两字、英文相邻两词）在这版歌词里占不到 MIN_TEXT 的，是同名的别的歌，不要。
-- 对时间：整体平移歌词（±20 秒，步长 0.05 秒），看有多少行的行首落在人声起音 ±0.15 秒内；取最好的平移，这个比例就是分数。
-- 选用：词对上的版本里时间分数最高的那版；分数不到 MIN_HIT 就当没找到，宁可不出字幕也不出错位、错歌的字幕。
-- 每行：行首吸到 ±0.6 秒内最近的音节起音；行尾是下一行之前最后有人声的地方。
-- 每个字：行内有人声的时间排成一条轴，字均匀落在上面，再吸到 ±0.12 秒内最近的音节起音。中日文一字一个，英文一词一个。
-出任何错都返回空，学歌照常完成。
+Rules (all use only this song's dry vocal):
+- Candidates: search by title with bracketed notes removed, take the first 12, drop ones whose title does not match, drop ones without per-line times; drop title lines like "title - artist".
+- Verify words: ASR listens to the first two and a half minutes of the dry vocal; if the heard words (adjacent CJK characters, adjacent English words) cover less than MIN_TEXT of this lyric, it is a different song with the same title; drop it.
+- Timing: shift the whole lyric (+-20 s, step 0.05 s) and count how many line starts fall within +-0.15 s of a vocal onset; the best shift's ratio is the score.
+- Selection: among versions whose words match, take the one with the best timing score; below MIN_HIT treat it as not found: better no subtitles than misplaced or wrong-song subtitles.
+- Per line: snap the start to the nearest syllable onset within +-0.6 s; the end is the last voiced place before the next line.
+- Per character: spread voiced time in the line into an axis, place characters evenly, then snap each to the nearest syllable onset within +-0.12 s. One char per CJK character, one per English word.
+On any error return empty; learning still completes.
 """
 
 import json
@@ -27,10 +27,10 @@ import soundfile as sf
 API = "https://music.163.com/api"
 QQ_API = "https://c.y.qq.com"
 SR = 16000
-HOP = 160                  # 10 毫秒一帧
+HOP = 160                  # one frame per 10 ms
 CANDIDATES = 12
-MIN_HIT = 0.5              # 至少一半的行首对得上起音才用
-# 听出来的词至少有几成在这份歌词里：曲库实测，对的歌中日文 8%–83%、英文 24%–84%，同名别的歌中日文 ≤1%、英文 ≤6%
+MIN_HIT = 0.5              # require at least half the line starts to hit onsets
+# what fraction of heard words must be in this lyric: measured on the library, correct songs 8%-83% (CJK) and 24%-84% (English), same-name other songs <=1% (CJK) and <=6% (English)
 MIN_TEXT = {"cjk": 0.05, "latin": 0.15}
 
 
@@ -40,7 +40,7 @@ def get(url: str) -> dict:
 
 
 def bare(title: str) -> str:
-    """歌名去掉括号里的说明、首尾符号，用来搜和比"""
+    """Strip bracketed notes and leading/trailing symbols from the title, for searching and matching"""
     t = re.sub(r"[（(【\[《「『].*?[）)】\]》」』]", "", title)
     return re.sub(r"\s+", " ", t).strip(" -_~·").lower()
 
@@ -51,15 +51,15 @@ def same_name(want: str, got: str) -> bool:
 
 
 def _qq_get(url: str) -> dict:
-    """QQ 音乐要 y.qq.com 的 Referer，缺了会拿空"""
+    """QQ Music needs a y.qq.com Referer, otherwise it returns empty"""
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://y.qq.com/"})
     return json.loads(urllib.request.urlopen(req, timeout=10).read())
 
 
 def qq_search(q: str) -> list[dict]:
-    """QQ 音乐搜歌：返回和网易云一个形状的候选（id / name / artists / source）
+    """Search songs on QQ Music: return candidates shaped like NetEase's (id / name / artists / source)
 
-    网易云没版权时只有翻唱、Live 版，甚至搜不到原唱；QQ 音乐版权全得多，原唱通常就是第一条。
+    NetEase often has only covers or live versions, or no original at all; QQ Music has far more rights and the original is usually the first hit.
     """
     url = (f"{QQ_API}/soso/fcgi-bin/client_search_cp?w={urllib.parse.quote(q)}"
            f"&format=json&n={CANDIDATES}&cr=1&t=0")
@@ -71,7 +71,7 @@ def qq_search(q: str) -> list[dict]:
 
 
 def qq_lyric(mid: str) -> str:
-    """QQ 音乐的歌词，返回带换行的 LRC；有的接口用 <br> 分行，先统一成换行"""
+    """QQ Music lyrics, return LRC with newlines; some endpoints split lines with <br>, normalize that to newlines first"""
     if not mid:
         return ""
     url = (f"{QQ_API}/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid={urllib.parse.quote(str(mid))}"
@@ -81,7 +81,7 @@ def qq_lyric(mid: str) -> str:
 
 
 def net_search(q: str) -> list[dict]:
-    """网易云搜歌，候选补上 source 方便之后按来源取歌词"""
+    """Search songs on NetEase; add source to candidates so lyrics can be fetched by source later"""
     songs = get(f"{API}/search/get?s={urllib.parse.quote(q)}&type=1&limit={CANDIDATES}").get("result", {}).get("songs", [])
     return [dict(s, source="net") for s in songs]
 
@@ -91,16 +91,16 @@ def net_lyric(sid: str) -> str:
 
 
 def lyric_of(report: dict) -> str:
-    """按 pick() 报告里的来源取那一版歌词；prepare.py 的第二遍逐字对齐要用，别把 QQ 的 id 拼进网易云的 URL"""
+    """Fetch the lyric version indicated by the source in the pick() report; prepare.py's second word-level pass needs it, so do not append QQ ids to NetEase URLs"""
     sid = report.get("id")
     return qq_lyric(sid) if report.get("source") == "qq" else net_lyric(sid)
 
 
 def text_lines(report: dict) -> list[str]:
-    """选中那版的歌词正文行：去掉「慢慢喜欢你 - 莫文蔚 (Karen Mok)」这种标题行
+    """Body lines of the selected lyric: drop title lines like "Manman Xihuan Ni - Karen Mok (Karen Mok)"
 
-    QQ 音乐的 LRC 第一行常是「歌名 - 歌手」，它不是唱出来的词；第二遍逐字对齐拿它当第一句，
-    就会在干声开始前对出一行 -3 秒的歌词。pick() 里剔过一次，这里取正文要再剔一次。
+    QQ Music LRC's first line is often "title - artist"; it is not sung. The second word-level pass would take it as the first line,
+    producing a -3 s lyric line before the dry vocal starts. pick() drops it once; fetching body lines must drop it again.
     """
     name = bare(report.get("name") or "")
     return [w for _, w in parse_lrc(lyric_of(report))
@@ -108,21 +108,21 @@ def text_lines(report: dict) -> list[str]:
 
 
 def parse_lrc(text: str) -> list[list]:
-    """[[秒, 这一行]]，去掉作词、编曲这类署名行和空行"""
+    """[[seconds, line text]], dropping credit lines (lyricist, arranger, ...) and blank lines"""
     lines = []
     for raw in text.splitlines():
         stamps = re.findall(r"\[(\d+):(\d+(?:\.\d+)?)\]", raw)
         words = re.sub(r"\[[^\]]*\]", "", raw).strip()
         if not stamps or not words or re.match(r"^[^:：]{1,10}\s*[:：]", words):
             continue
-        for m, s in stamps:                       # 一行前面挂好几个时间的是重复段落
+        for m, s in stamps:                       # multiple timestamps in front of one line means a repeated section
             lines.append([int(m) * 60 + float(s), words])
     return sorted(lines)
 
 
 def tokens(text: str) -> list[str]:
-    """中日文一个字一个单位，英文、数字一个词一个单位（带着后面的空格，排版时好拼回去）"""
-    # 词：连着的字母（含带长音符号的拉丁字母）、数字；中日文和标点一个字一个
+    """One unit per CJK character; one unit per English word or number (including trailing space, easy to rejoin for layout)"""
+    # units: runs of Latin letters (including accented ones) and digits; one unit per CJK char or punctuation mark
     return re.findall(r"(?:[^\W_぀-ヿ㐀-鿿]|['’])+\s*|[^\s]\s*", text)
 
 
@@ -136,7 +136,7 @@ def features(dry: np.ndarray, sr: int) -> dict:
 
 
 def fit(lines: list[list], f: dict, span: float = 20) -> tuple[float, float]:
-    """最好的整体平移，和这时有几成行首落在起音 ±0.15 秒内。挑平移按离起音多近打软分，对得一样多时取最准的那个"""
+    """Best global shift, and what share of line starts fall within +-0.15 s of an onset at that shift. Shift scoring is soft by distance to onset; ties go to the most accurate one"""
     starts = np.array([s for s, _ in lines]) * 100; rises = f["rises"]
     if not len(rises):
         return 0.0, 0.0
@@ -164,7 +164,7 @@ def timed(lines: list[list], off: float, f: dict) -> list[dict]:
             s = max(float(near[np.argmin(np.abs(near - s))]), out[-1]["end"] if out else 0.0)
         v = np.where(voiced[fr(s):fr(nxt - .05)])[0]
         e = s + (v[-1] + 1) / 100 if len(v) else min(nxt, s + 2)
-        if e - s < .4 * (nxt - s):            # 干声里这句太轻（哼唱、和声），按歌词表的行长算
+        if e - s < .4 * (nxt - s):            # this line is too quiet in the dry vocal (humming, harmonies), so use the lyric line length
             e, v = nxt - .1, np.array([], int)
         axis = s + v / 100 if len(v) else np.linspace(s, e, 10)
         toks, at = tokens(text), []
@@ -178,15 +178,15 @@ def timed(lines: list[list], off: float, f: dict) -> list[dict]:
 
 
 def units(text: str) -> tuple[set, set]:
-    """（中日文相邻两个字，英文相邻两个词）：去标点、统一小写。常见单词谁都会撞上，所以英文看词对"""
+    """Adjacent two CJK characters / adjacent two English words: strip punctuation, lowercase. Common words collide for everyone, so English is scored by words"""
     t = text.lower()
-    words = re.findall(r"[^\W_぀-ヿ㐀-鿿]+", t)      # 拉丁、俄文、韩文……按词
+    words = re.findall(r"[^\W_぀-ヿ㐀-鿿]+", t)      # Latin, Cyrillic, Korean, ... counted by word
     cjk = re.sub(r"[^぀-ヿ㐀-鿿]", "", t)
     return {cjk[i:i + 2] for i in range(len(cjk) - 1)}, {" ".join(words[i:i + 2]) for i in range(len(words) - 1)}
 
 
 def text_score(heard: str, lyric: str) -> tuple[float, str]:
-    """听到的词里有几成出现在这份歌词里；按听到的是中日文还是英文分开算"""
+    """Share of heard words that appear in this lyric; computed separately for CJK and English"""
     hc, hl = units(heard)
     lc, ll = units(lyric)
     if len(hc) >= len(hl):
@@ -194,13 +194,13 @@ def text_score(heard: str, lyric: str) -> tuple[float, str]:
     return round(len(hl & ll) / max(1, len(hl)), 3), "latin"
 
 
-# ── 听写后端 ────────────────────────────────────────────────────────────────
-# 设了 DSH_SING_WHISPER_CLI（whisper-cli.exe）和 DSH_SING_WHISPER_GGML（ggml-large-v3.bin）就走 whisper.cpp，
-# Vulkan 版能吃 AMD 显卡（faster-whisper 底下的 CTranslate2 只认 NVIDIA，A 卡只能退回 CPU，慢十几倍）。
-# 没设、或文件不在，就用原来的 faster-whisper，行为完全不变。
+# -- dictation backends ---------------------------------------------------------
+# With DSH_SING_WHISPER_CLI (whisper-cli.exe) and DSH_SING_WHISPER_GGML (ggml-large-v3.bin) set, use whisper.cpp;
+# the Vulkan build can use AMD GPUs (CTranslate2 under faster-whisper only sees NVIDIA; AMD falls back to CPU, ten times slower).
+# If unset or the files are missing, keep using faster-whisper with identical behavior.
 
 def _lang(explicit: str | None = None) -> str:
-    """告诉 whisper 听的是哪种语言：调用方给的 > 环境变量 DSH_SING_WHISPER_LANG > zh（学歌绝大多数是中文歌）"""
+    """Language to tell whisper: caller's value > env DSH_SING_WHISPER_LANG > zh (nearly all learned songs are Chinese)"""
     return explicit or os.environ.get("DSH_SING_WHISPER_LANG", "").strip() or "zh"
 
 
@@ -213,7 +213,7 @@ def _cli() -> tuple[str, str] | None:
 
 
 def _cli_run(y16k: np.ndarray, cli: str, ggml: str, extra: list[str]) -> str:
-    """把 16k 单声道写成 wav 交给 whisper-cli，返回 stdout；失败抛异常，上层当「没字幕」处理"""
+    """Write 16k mono as wav and hand it to whisper-cli, return stdout; raise on failure, caller treats it as no subtitles."""
     with tempfile.TemporaryDirectory() as td:
         wav = Path(td) / "in.wav"
         sf.write(str(wav), np.asarray(y16k, dtype=np.float32), SR, subtype="PCM_16")
@@ -226,33 +226,33 @@ def _cli_run(y16k: np.ndarray, cli: str, ggml: str, extra: list[str]) -> str:
 
 
 def transcribe(y16k: np.ndarray, model_path: str, seconds: float = 60, language: str | None = None) -> str:
-    """听前 60 秒唱了什么（只用来核对是不是这首歌，不用它的时间）
+    """What was sung in the first 60 seconds (only to verify the song, not for timing)
 
-    走 whisper-cli 时必须给语言：auto 检测碰上纯人声/唱歌常判成英文，
-    中文歌会被转成拼音（"Shuli zong ai xie dao ..."），跟汉字歌词一个字都对不上。
+    With whisper-cli the language is mandatory: auto detection on pure vocals/singing often says English,
+    turning Chinese songs into pinyin ("Shuli zong ai xie dao ..."), which matches no Chinese character in the lyrics.
     """
     hit = _cli()
-    # 走显卡时整首听完（整首也只要十几秒），免得前奏太长认不出词；CPU 上仍只听前 seconds 秒
+    # On GPU listen to the whole song (only a few seconds anyway) so a long intro does not confuse recognition; on CPU still only the first seconds
     y = y16k.astype(np.float32) if hit else y16k[:int(seconds * SR)].astype(np.float32)
     if hit:
         return " ".join(_cli_run(y, hit[0], hit[1], ["-l", _lang(language), "-bs", "1"]).split())
-    # 2026-12-01：没下 whisper（听词走 Qwen 时它只是兜底）就直接让 Qwen3-ASR 听词核对，别去加载不存在的模型
+    # 2026-12-01: when whisper is not downloaded (it is only a fallback for Qwen dictation), let Qwen3-ASR verify the words directly instead of loading a missing model
     if not os.path.isfile(model_path):
         return asr_text(y)
     from faster_whisper import WhisperModel
-    model = WhisperModel(model_path, device="auto", compute_type="auto")  # 有 CUDA 用卡，没有（AMD/纯 CPU）自动退回 CPU
+    model = WhisperModel(model_path, device="auto", compute_type="auto")  # use GPU when CUDA is available, otherwise (AMD / CPU-only) fall back to CPU
     segs, _ = model.transcribe(y, vad_filter=True, beam_size=1,
                                language=language or (os.environ.get("DSH_SING_WHISPER_LANG", "").strip() or None))
     return " ".join(s.text for s in segs)
 
 
 def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str | None = None) -> tuple[list[dict], dict]:
-    """搜、核对、挑、对齐；返回 (lyrics, 报告)。heard 是这首歌里听出来的词。
+    """Search, verify, pick, align; return (lyrics, report). heard is the words heard in this song.
 
-    先 QQ 音乐、再网易云：同一首常是网易云没版权、只剩翻唱版或干脆搜不到原唱，QQ 音乐那边原唱通常就是第一条。
-    search / lyric 可替换成假的，测试用；给了就只用这一个源。
-    artist 给原唱名：同名有好几版时（录音室版、Live 版、翻唱版），行数常不一样，
-    用错版的时间轴会让整首歌词错位，所以原唱那版只要过了 MIN_HIT 就优先用它。"""
+    QQ Music first, then NetEase: the same song often has no NetEase license, leaving only covers or no original; QQ Music's first hit is usually the original.
+    search / lyric can be replaced with fakes for tests; when given, only that source is used.
+    artist is the original singer: when several versions share a title (studio, live, cover) their line counts often differ,
+    and the wrong timeline misplaces the whole lyric, so prefer the original's version whenever it passes MIN_HIT."""
     if search or lyric:
         providers = [("net", search or net_search, lyric or net_lyric)]
     else:
@@ -266,7 +266,7 @@ def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str |
     for src, find, words_of in providers:
         try:
             cands = (find(q) or [])[:CANDIDATES]
-        except Exception:                        # 一个源挂了不影响另一个源
+        except Exception:                        # one source failing does not affect the other
             continue
         for c in cands:
             if not same_name(title, c.get("name", "")):
@@ -306,13 +306,13 @@ def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str |
     return timed(lines, off, f), report
 
 
-# ── 给定歌词文本，对到她唱的干声上（翻唱改了节奏也能对） ──────────────────────────────
-# 网易云那版的行首时间对不上（翻唱改了节奏、换了编曲）、或者用户自己贴的歌词，走这条：
-# 语音识别把干声里每个字（拉丁文每个字母）的时间听出来，歌词按顺序逐字对上去（最长公共子序列），
-# 一句里对上的字定出这句的起止，对不上的字、整句没对上的句子按前后对上的时间插值。
+# -- align given lyric text to her dry vocal (works even if a cover changed the rhythm) --
+# NetEase line-start times do not match (a cover changed rhythm or arrangement), or the user pasted lyrics: take this path:
+# ASR times every character (every letter for Latin) in the dry vocal; align lyrics character by character in order (longest common subsequence);
+# characters matched within a line define its start and end; unmatched characters or lines are interpolated from neighbours.
 
 def _units(text: str) -> list[str]:
-    """比对单位：中日文一个字，拉丁字母一个字母（去掉长音符号、统一小写）；听错一两个字母也还能对上大半"""
+    """Comparison unit: one CJK character, one Latin letter (strip macrons, lowercase); a few misheard letters still match most of it"""
     import unicodedata
     t = unicodedata.normalize("NFKD", text.lower())
     t = "".join(c for c in t if not unicodedata.combining(c))
@@ -320,12 +320,12 @@ def _units(text: str) -> list[str]:
 
 
 def heard_units(y16k: np.ndarray, model_path: str, language: str | None = None) -> list[tuple[str, float, float]]:
-    """整首听一遍，带每个词的时间；一个词里的字平均分它的时间"""
+    """Listen to the whole song with a time per word; characters in a word share its time evenly"""
     hit = _cli()
     if hit:
         with tempfile.TemporaryDirectory() as td:
             pre = Path(td) / "out"
-            # -ojf：每个 token 自带毫秒级起止；不传语言就 auto
+            # -ojf: every token carries millisecond start/end; omit the language to use auto
             extra = ["-ojf", "-of", str(pre), "-bs", "5", "-l", language or "auto"]
             _cli_run(np.asarray(y16k, dtype=np.float32), hit[0], hit[1], extra)
             data = json.loads(Path(str(pre) + ".json").read_text(encoding="utf-8"))
@@ -339,8 +339,8 @@ def heard_units(y16k: np.ndarray, model_path: str, language: str | None = None) 
                     out += [(u, a + k * d, a + (k + 1) * d) for k, u in enumerate(us)]
             return out
     from faster_whisper import WhisperModel
-    model = WhisperModel(model_path, device="auto", compute_type="auto")  # 有 CUDA 用卡，没有（AMD/纯 CPU）自动退回 CPU
-    # 不开 VAD：它把唱歌当成不是在说话，会切掉一大半
+    model = WhisperModel(model_path, device="auto", compute_type="auto")  # use GPU when CUDA is available, otherwise (AMD / CPU-only) fall back to CPU
+    # disable VAD: it treats singing as non-speech and cuts off a large part
     segs, _ = model.transcribe(y16k.astype(np.float32), vad_filter=False, beam_size=5, word_timestamps=True,
                                language=language, condition_on_previous_text=False, no_speech_threshold=0.9)
     out = []
@@ -359,16 +359,16 @@ def guess_language(texts: list[str]) -> str | None:
     if re.search(r"[㐀-鿿]", t):
         return "zh"
     if re.search(r"[āēīōūȳ]", t.lower()) or re.search(r"(?:quoniam|sapientiam|dominus|deus)", t.lower()):
-        return "la"  # 拉丁文（长音符号、常见的词）：告诉它，不然会当成意大利语、英语去听
-    return None  # 英文等：让它自己听
+        return "la"  # Latin (macrons, common words): tell it, or it hears Italian or English
+    return None  # English etc.: let it detect by itself
 
 
 def align(texts: list[str], heard: list[tuple[str, float, float]]) -> tuple[list[dict], dict]:
-    """歌词（一行一句）逐字对到听出来的时间上，返回和 pick() 一样格式的歌词，和对上了多少"""
+    """Align a line-per-line lyric character by character to the heard timings; return lyrics shaped like pick()'s result, and how much matched"""
     from difflib import SequenceMatcher
-    h0 = min((h[1] for h in heard), default=0.0)   # 听出来的第一声、最后一声：整首都对不上时按这个范围铺开，别挤在开头
+    h0 = min((h[1] for h in heard), default=0.0)   # first and last heard sounds: spread over that range when the whole song fails to align, do not squeeze into the beginning
     h1 = max((h[2] for h in heard), default=3.0)
-    lyr = []   # (单位, 第几行, 这行第几个 token)
+    lyr = []   # (unit, line index, token index within the line)
     toks_per_line = [tokens(t) for t in texts]
     for li, toks in enumerate(toks_per_line):
         for ti, tok in enumerate(toks):
@@ -378,7 +378,7 @@ def align(texts: list[str], heard: list[tuple[str, float, float]]) -> tuple[list
     for m in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
         for k in range(m.size):
             when[m.a + k] = (heard[m.b + k][1], heard[m.b + k][2])
-    # 每个 token 的时间 = 它第一个对上的单位的时间；每行起止 = 对上的单位里最早、最晚
+    # each token's time = time of its first matched unit; each line's start/end = earliest/latest matched unit
     tok_t: dict[tuple[int, int], float] = {}
     line_se: dict[int, list[float]] = {}
     for idx, (_, li, ti) in enumerate(lyr):
@@ -388,7 +388,7 @@ def align(texts: list[str], heard: list[tuple[str, float, float]]) -> tuple[list
             se[0], se[1] = min(se[0], when[idx][0]), max(se[1], when[idx][1])
     units_per_line = [len([1 for _, li2, _ in lyr if li2 == li]) for li in range(len(texts))]
     matched_per_line = [len([i for i, (_, li2, _) in enumerate(lyr) if li2 == li and i in when]) for li in range(len(texts))]
-    # 对上不到三成的行不信它的时间（多半是零星撞上的字），按前后插值
+    # rows matching less than 30% are not trusted for timing (mostly accidental hits); interpolate from neighbours
     good = [li for li in range(len(texts)) if units_per_line[li] and matched_per_line[li] / units_per_line[li] >= 0.3 and li in line_se]
     starts = {li: line_se[li][0] for li in good}
     ends = {li: line_se[li][1] for li in good}
@@ -423,7 +423,7 @@ def align(texts: list[str], heard: list[tuple[str, float, float]]) -> tuple[list
             filled.append(t)
         filled = list(np.maximum.accumulate(filled)) if filled else []
         out.append({"start": round(float(s), 3), "end": round(float(max(e, s + 0.3)), 3), "text": text, "tokens": toks, "at": [round(float(x), 3) for x in filled]})
-    # 行与行按时间排好、不倒退
+    # sort lines by time, never go backwards
     for i in range(1, len(out)):
         if out[i]["start"] < out[i - 1]["start"]:
             out[i]["start"] = out[i - 1]["end"]
@@ -434,22 +434,22 @@ def align(texts: list[str], heard: list[tuple[str, float, float]]) -> tuple[list
     return out, report
 
 
-# ── 官方词都拿不到时，用本地 ASR 直接听词（2026-11-30）──────────────────────────────
-# 上游只认 QQ 音乐/网易云的官方词，英文歌、冷门歌、翻唱常常一句都没有。Qwen3-ASR 1.7B 听得出人话，
-# 时间再交给 whisper 的逐字对齐；对不齐就按前后插值。反正是舞台字 PV，不影响成品，也不挡交付。
-# 听词 / 对时间走 audio.cpp（Qwen3-ASR + ForcedAligner）。路径优先级：环境变量 > <数据目录>/asr/ 约定；
-# 三个文件缺任何一个就自动回落 whisper（whisper.cpp 或 faster-whisper），不影响别人用。
+# -- when official lyrics are unavailable, listen directly with local ASR (2026-11-30) --
+# upstream only knows official lyrics from QQ Music/NetEase; English, obscure and cover songs often have none. Qwen3-ASR 1.7B can hear words,
+# then whisper does word-level timing; if alignment fails, interpolate from neighbours. It is only a stage text PV, does not affect the product or delivery.
+# dictation / timing goes through audio.cpp (Qwen3-ASR + ForcedAligner). Path priority: env vars > <data dir>/asr/ convention;
+# if any of the three files is missing, fall back to whisper (whisper.cpp or faster-whisper) so nobody else is affected.
 HOME = Path(os.environ.get("DSH_SING_HOME") or (Path.home() / ".dsh" / "dsh-singinglab"))
 ASR_CLI = os.environ.get("DSH_SING_ASR_CLI") or str(HOME / "asr" / "audiocpp_cli.exe")
 ASR_MODEL = os.environ.get("DSH_SING_ASR_MODEL") or str(HOME / "asr" / "qwen3-asr-1.7b-q8_0.gguf")
 ASR_ALIGNER = os.environ.get("DSH_SING_ALIGNER") or str(HOME / "asr" / "qwen3-forced-aligner-0.6b-q8_0.gguf")
 
 
-ALIGN_MAX_SEC = 30.0   # Qwen3 音频编码器的上限：单次喂进去的音频再长就超 max_source_positions
+ALIGN_MAX_SEC = 30.0   # Qwen3 audio encoder limit: any longer audio exceeds max_source_positions
 
 
 def _align_one(text: str, y16k: np.ndarray, offset: float = 0.0, language: str | None = None) -> list[tuple[str, float, float]]:
-    """对齐一段音频；offset 是这段在整首歌里的起始秒（结果时间加上它）"""
+    """Align one audio chunk; offset is the chunk's start second within the whole song (added to result times)"""
     tmp = Path(tempfile.mkdtemp(prefix="align-"))
     wav = tmp / "sing.wav"
     try:
@@ -462,7 +462,7 @@ def _align_one(text: str, y16k: np.ndarray, offset: float = 0.0, language: str |
             return []
         out = []
         for w in json.loads(m.group(1)):
-            us = _units(w.get("word", ""))           # 和 whisper 的 heard_units 一样按字母拆开，align() 才对得上
+            us = _units(w.get("word", ""))           # split into letters like whisper's heard_units so align() matches
             if not us:
                 continue
             a, b = offset + w["start_sample"] / SR, offset + w["end_sample"] / SR
@@ -476,7 +476,7 @@ def _align_one(text: str, y16k: np.ndarray, offset: float = 0.0, language: str |
 
 
 def _voice_spans(y16k: np.ndarray, limit: float = 28.0) -> list[tuple[int, int]]:
-    """按静音把人声切成不超过 limit 秒的段（样本区间）；切不出来就整段"""
+    """Split the vocal at silence into chunks no longer than limit seconds (sample ranges); if impossible, use the whole thing"""
     try:
         import librosa
         raw = librosa.effects.split(np.asarray(y16k, dtype=np.float32), top_db=35)
@@ -484,20 +484,20 @@ def _voice_spans(y16k: np.ndarray, limit: float = 28.0) -> list[tuple[int, int]]
         return [(0, len(y16k))]
     spans: list[tuple[int, int]] = []
     for a, b in raw:
-        if (b - a) / SR > limit:                     # 一段都超长：硬切
+        if (b - a) / SR > limit:                     # a segment still too long: hard cut
             n = int(np.ceil((b - a) / SR / limit))
             step = (b - a) // n
             for i in range(n):
                 spans.append((a + i * step, b if i == n - 1 else a + (i + 1) * step))
         elif spans and (spans[-1][1] - spans[-1][0] + b - a) / SR <= limit:
-            spans[-1] = (spans[-1][0], b)            # 和上一段挨得近就并进去
+            spans[-1] = (spans[-1][0], b)            # merge into the previous segment when close
         else:
             spans.append((a, b))
     return spans or [(0, len(y16k))]
 
 
 def _locate(text: str, pos: int, heard: str) -> tuple[str, int] | None:
-    """在一首歌的文本里，从 pos 之后找出这段 ASR 听见的词对应哪一段；对不上返回 None"""
+    """In a song's text, starting after pos, find which stretch corresponds to the words ASR heard in this chunk; return None if no match"""
     from difflib import SequenceMatcher
     m = SequenceMatcher(None, text[pos:], heard, autojunk=False).find_longest_match(0, len(text) - pos, 0, len(heard))
     if m.size < max(4, int(len(heard) * 0.4)):
@@ -506,9 +506,9 @@ def _locate(text: str, pos: int, heard: str) -> tuple[str, int] | None:
 
 
 def aligner_units(text: str, y16k: np.ndarray, language: str | None = None) -> list[tuple[str, float, float]]:
-    """Qwen3-ForcedAligner：把已知文本强对齐到干声上，返回 [(词, 起, 止)]，和 whisper 的 heard_units 同形。
-    比 whisper 适合这个活：不用先「识别」，只要文本对得上音频；跑不了返回 []，上层回落 whisper。
-    整首超过 30 秒时按静音切段、每段先用 ASR 定位该段对应哪几句，再逐段对齐（一次喂整首会超编码器上限）。"""
+    """Qwen3-ForcedAligner: force-align known text to the dry vocal, return [(word, start, end)] shaped like whisper's heard_units.
+    Better than whisper here: no recognition first, only text-to-audio matching; return [] on failure so caller falls back to whisper.
+    Songs over 30 s are split at silence, each chunk is located with ASR to find which lyric lines it covers, then aligned chunk by chunk (feeding the whole song exceeds the encoder limit)."""
     if not (text.strip() and os.path.isfile(ASR_CLI) and os.path.isfile(ASR_ALIGNER)):
         return []
     if len(y16k) / SR <= ALIGN_MAX_SEC:
@@ -516,7 +516,7 @@ def aligner_units(text: str, y16k: np.ndarray, language: str | None = None) -> l
     out: list[tuple[str, float, float]] = []
     spans = _voice_spans(y16k)
     total_voice = sum(b - a for a, b in spans) or 1
-    raw = " ".join(text.split())         # 保留词间空格（英文别把词切碎），按长度比例分给每一段
+    raw = " ".join(text.split())         # keep spaces between words (do not break English words), distribute by length ratio
     pos = 0
     for i, (a, b) in enumerate(spans):
         frac = (b - a) / total_voice
@@ -530,7 +530,7 @@ def aligner_units(text: str, y16k: np.ndarray, language: str | None = None) -> l
 
 
 def asr_text(y16k: np.ndarray) -> str:
-    """用 Qwen3-ASR 听一遍干声，返回识别出的词；没装或跑挂了返回空串（没有字幕就算了，不耽误学歌）"""
+    """Listen to the dry vocal once with Qwen3-ASR, return recognized words; return an empty string if missing or broken (no subtitles is fine, learning proceeds)"""
     if not (os.path.isfile(ASR_CLI) and os.path.isfile(ASR_MODEL)):
         return ""
     tmp = Path(tempfile.mkdtemp(prefix="asr-"))
@@ -551,7 +551,7 @@ def asr_text(y16k: np.ndarray) -> str:
 
 
 def split_lines(text: str, max_len: int = 26) -> list[str]:
-    """ASR 的流水文切成一行一句：先按句末标点，再按逗号顿号，还太长就硬切"""
+    """Split ASR running text into one line per sentence: first at sentence punctuation, then at commas, hard-cut if still too long"""
     text = " ".join((text or "").split())
     if not text:
         return []
@@ -567,7 +567,7 @@ def split_lines(text: str, max_len: int = 26) -> list[str]:
         if len(pieces) > 1 and all(len(x) <= max_len for x in pieces):
             out.extend(pieces)
             continue
-        # 英文按词、中文按字硬切
+        # hard-cut English by word, Chinese by character
         if " " in piece and not re.search(r"[\u4e00-\u9fff]", piece):
             cur = ""
             for w in piece.split():

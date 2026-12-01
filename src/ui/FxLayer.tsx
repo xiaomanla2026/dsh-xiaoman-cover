@@ -1,10 +1,10 @@
 /**
- * 场景里额外会动的东西（scene-*.json 的 fx），叠在会动的插画上：
- *   glow        一团光（台灯、月亮）：慢慢起伏，偶尔轻轻闪一下；放歌时跟着低频亮一点
- *   lighthouse  灯塔：光束绕着转，转到正对我们时灯头亮一下，侧过去时一条长长的光扫过海面
- *   rainfall    窗外的雨丝（只在给的几块玻璃里）
- *   birds       白天偶尔飞过的海鸥
- * 坐标都是插画的比例坐标，按 Placement 换成像素。和插画在同一个会动的容器里。
+ * Extra animated things in the scene (fx in scene-*.json), layered over the animated illustration:
+ *   glow        a blob of light (lamp, moon): slowly pulses and occasionally twinkles; brightens with low frequencies while a song plays
+ *   lighthouse  lighthouse: the beam sweeps around, the lamp head flashes as it faces us, and a long streak of light sweeps the sea as it turns away
+ *   rainfall    rain streaks outside the window (only within the glass panes given)
+ *   birds       seagulls that occasionally fly by in daytime
+ * Coordinates are normalized to the illustration and converted to pixels via Placement. It lives in the same animated container as the illustration.
  */
 
 import React, { useEffect, useRef } from 'react';
@@ -30,7 +30,7 @@ export function FxLayer({ spec, p, w, h }: Props) {
     const py = (y: number) => p.top + y * H;
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
-    // 雨丝
+    // rain streaks
     type Drop = { x: number; y: number; len: number; v: number; a: number };
     const rains = fx.filter((f): f is Extract<Fx, { type: 'rainfall' }> => f.type === 'rainfall').map((f) => {
       const rects = f.rects.map((r) => ({ x: px(r.x), y: py(r.y), w: r.w * W, h: r.h * H }));
@@ -43,7 +43,7 @@ export function FxLayer({ spec, p, w, h }: Props) {
       const r = rects[Math.floor(Math.random() * rects.length)];
       return { x: r.x + Math.random() * r.w, y: anywhere ? r.y + Math.random() * r.h : r.y - 20, len: 8 + Math.random() * 16, v: 700 + Math.random() * 500, a: 0.12 + Math.random() * 0.22 };
     }
-    // 海鸥
+    // seagulls
     type Bird = { x: number; y: number; v: number; s: number; ph: number; dir: 1 | -1 };
     const flocks = fx.filter((f): f is Extract<Fx, { type: 'birds' }> => f.type === 'birds').map((f) => ({ f, birds: [] as Bird[], next: 3 + Math.random() * 6 }));
 
@@ -71,8 +71,8 @@ export function FxLayer({ spec, p, w, h }: Props) {
           g.fillRect(px(f.x) - R, py(f.y) - R, R * 2, R * 2);
         } else if (f.type === 'lighthouse') {
           const th = (t / f.period) * Math.PI * 2;
-          const side = Math.sin(th);                 // 光束朝左（-）还是朝右（+），长度跟着 |sin|
-          const face = Math.max(0, Math.cos(th));    // 正对我们
+          const side = Math.sin(th);                 // whether the beam points left (-) or right (+); its length follows |sin|
+          const face = Math.max(0, Math.cos(th));    // facing us
           const x0 = px(f.x), y0 = py(f.y);
           const L = f.len * W * Math.abs(side);
           if (L > 2) {
@@ -98,7 +98,7 @@ export function FxLayer({ spec, p, w, h }: Props) {
           g.fillRect(x0 - fr, y0 - fr, fr * 2, fr * 2);
         }
       }
-      // 雨丝：斜一点往下落
+      // rain streaks: fall down at a slight slant
       g.globalCompositeOperation = 'source-over';
       g.lineCap = 'round';
       for (const rain of rains) {
@@ -120,7 +120,7 @@ export function FxLayer({ spec, p, w, h }: Props) {
         }
         g.restore();
       }
-      // 海鸥：几只一起从一边慢慢飞到另一边，翅膀一扇一扇
+      // seagulls: a few fly slowly together from one side to the other, flapping their wings
       for (const flock of flocks) {
         const r = flock.f.rect;
         flock.next -= dt;

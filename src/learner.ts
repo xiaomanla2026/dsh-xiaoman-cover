@@ -1,10 +1,10 @@
 /**
- * 学歌：一次学一首（显卡只有一块），其余排队。
- * 一首 = 从 B 站取音频 → 跑 assets/sing/prepare.py（分离、拆主唱、去混响、对歌词、修音高、定调、质检、转成她的声音、混音）
- * → <歌库>/<BV号>-p<分P>/ 里出现 song.json 和 mix.mp3，歌库就有这首了。
- * prepare.py 每做完一步吐一行 JSON，进度和这一步的名字原样转给页面。学崩了（质检没过）prepare.py 会说原因，原样给人看。
+ * Song learning: one song at a time (there is only one GPU), the rest queue up.
+ * One song = fetch audio from Bilibili → run assets/sing/prepare.py (separation, vocal extraction, dereverb, lyrics alignment, pitch correction, key detection, quality check, voice conversion to her voice, mixing)
+ * → song.json and mix.mp3 appear in <library>/<BV>-p<part>/, and the song is in the library.
+ * prepare.py prints one JSON line per finished step; progress and the step name are forwarded to the page verbatim. If learning fails (quality check fails), prepare.py states the reason, shown to the user verbatim.
  *
- * 默认在本机学；设置里填了 remote（user@host:port）就把音频传过去在那台机器上学，再把歌曲包取回来。
+ * Learns locally by default; if remote (user@host:port) is filled in settings, send the audio over to learn on that machine, then fetch the song package back.
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -21,23 +21,23 @@ export interface Job {
   id: string;
   bvid: string;
   page: number;
-  /** 从本地文件学（绝对路径）；没有 = 从 B 站学 */
+  /** learn from a local file (absolute path); absent = learn from Bilibili */
   file?: string;
   title: string;
   artist: string;
   who: string;
   cover: string;
   state: JobState;
-  /** 正在做的那一步（给人看的名字） */
+  /** the step being done (display name) */
   label: string;
   /** 0..1 */
   progress: number;
   reason?: string;
-  /** 学会了就直接放 */
+  /** play it right away once learned */
   autoplay: boolean;
-  /** 哪个 DSH 会话让学的：学完（或没学成）告诉那个会话里的她 */
+  /** which DSH session asked for it: when done (or failed), tell her in that session */
   session?: string;
-  /** 已经会唱也重学一遍（修音页要的分轨以前没留） */
+  /** relearn even if already learned (older songs didn't keep the stems the pitch page needs) */
   relearn?: boolean;
   queuedAt: number;
   startedAt?: number;
@@ -45,9 +45,9 @@ export interface Job {
 }
 
 export interface LearnRequest {
-  /** 从 B 站学：BV 号 */
+  /** learn from Bilibili: BV number */
   bvid?: string;
-  /** 从本地文件学：绝对路径（wav/mp3/flac/m4a 都行，ffmpeg 会统一转） */
+  /** learn from a local file: absolute path (wav/mp3/flac/m4a all work; ffmpeg converts to one format) */
   file?: string;
   page?: number;
   title: string;
@@ -58,16 +58,16 @@ export interface LearnRequest {
 }
 
 export interface LearnerOptions {
-  /** 学好的歌放这里（歌库目录） */
+  /** learned songs go here (library directory) */
   songsDir: string;
-  /** 记最近的学歌记录 */
+  /** keep recent learning records */
   stateFile: string;
   /** assets/sing/prepare.py */
   script: string;
   maxSec(): number;
-  /** 学歌还缺什么（环境没装、模型没下、没有声音……）；null = 能学 */
+  /** what's still missing for learning (environment not installed, models not downloaded, no voice...); null = can learn */
   check(): Promise<string | null>;
-  /** 学这一首用什么跑：配方模式现生成配置写进 out；手动模式用设置里填的 Python 和 sing.json */
+  /** what to run to learn this one: recipe mode generates the config on the fly and writes it into out; manual mode uses the Python and sing.json from settings */
   plan(out: string): Promise<Plan>;
   onChange(): void;
 }
@@ -75,16 +75,16 @@ export interface LearnerOptions {
 export interface Plan {
   python: string;
   config: string;
-  /** null = 自动定调 */
+  /** null = auto key detection */
   key: number | null;
-  /** 在另一台机器上学：user@host:port；空 = 本机 */
+  /** learn on another machine: user@host:port; empty = local */
   remote: string;
   env: NodeJS.ProcessEnv;
-  /** 用的哪个配方（记进学歌记录） */
+  /** which recipe was used (recorded in the learning record) */
   recipe: string;
 }
 
-/** 每一步的名字和占的进度（按实测耗时：分离 15、拆主唱 30、去混响 13、歌词 36、修音高 30、转声音 13、分析 2、混音 6 秒） */
+/** name and progress share of each step (based on measured time: separation 15, vocal extraction 30, dereverb 13, lyrics 36, pitch correction 30, voice conversion 13, analysis 2, mixing 6 seconds) */
 const STEPS: Array<{ step: string; label: string; weight: number }> = [
   { step: 'download', label: '去 B 站取这首歌', weight: 3 },
   { step: 'separate', label: '把人声和伴奏分开', weight: 11 },
@@ -97,13 +97,13 @@ const STEPS: Array<{ step: string; label: string; weight: number }> = [
   { step: 'convert', label: '换成她的声音', weight: 9 },
   { step: 'analyze', label: '找节拍', weight: 1 },
   { step: 'mix', label: '混音', weight: 4 },
-  // 2026-11-30 21:30：对歌词挪到最后——混音出来成品就完整了，歌词只影响插件页面里的字 PV
+  // 2026-11-30 21:30: lyrics moved to the end — once mixing is done the result is complete; lyrics only affect the word PV inside the plugin page
   { step: 'lyrics', label: '对歌词（成品已出来）', weight: 4 },
 ];
 const TOTAL = STEPS.reduce((s, x) => s + x.weight, 0);
 const LEARN_TIMEOUT_MS = 25 * 60_000;
 
-/** 停一个学歌进程：Windows 上 child.kill() 只杀 python 本身，ffmpeg / msst 子进程会留在后台白吃显卡；taskkill /T 才连根拔。 */
+/** stop a learning process: on Windows child.kill() only kills python itself, and the ffmpeg / msst child processes stay in the background eating the GPU for nothing; only taskkill /T uproots them. */
 function killTree(child: ChildProcess): void {
   try {
     if (process.platform === 'win32' && child.pid) {
@@ -117,7 +117,7 @@ function killTree(child: ChildProcess): void {
 }
 const KEEP_FINISHED = 30;
 
-/** prepare.py 的一行 → 总进度和下一步的名字；不认识的行返回 null */
+/** one line of prepare.py → overall progress and the next step's name; unknown lines return null */
 export function stepProgress(line: { step?: string; state?: string }): { progress: number; label: string } | null {
   const at = STEPS.findIndex((s) => s.step === line.step);
   if (at < 0 || !line.state) return null;
@@ -141,7 +141,7 @@ function run(command: string, args: string[]): Promise<void> {
 
 export class Learner {
   jobs: Job[] = [];
-  /** 一首学完或没学成时通知（AI 工具用它告诉让学的那个会话） */
+  /** notification when one song finishes or fails (the AI tools use it to tell the session that asked) */
   readonly ended = new Set<(job: Job) => void>();
   private stopRunning: (() => void) | null = null;
   private busy = false;
@@ -150,20 +150,20 @@ export class Learner {
     mkdirSync(options.songsDir, { recursive: true });
     try {
       const saved = JSON.parse(readFileSync(options.stateFile, 'utf8')) as Job[];
-      // 上次没学完的（DSH 关了）重新排上
+      // re-queue ones that didn't finish last time (DSH was closed)
       this.jobs = saved.map((j) => (j.state === 'running' ? { ...j, state: 'queued' as const, label: '排队中', progress: 0 } : j));
-    } catch { /* 第一次用 */ }
+    } catch { /* first run */ }
     void this.next();
   }
 
 
   private save(): void {
-    try { writeFileSync(this.options.stateFile, JSON.stringify(this.jobs, null, 1)); } catch { /* 存不了不影响学 */ }
+    try { writeFileSync(this.options.stateFile, JSON.stringify(this.jobs, null, 1)); } catch { /* failing to save doesn't affect learning */ }
     this.options.onChange();
   }
 
   private patch(job: Job, p: Partial<Job>): void {
-    // 进度只进不退：歌词挪到最后后，mix 的 0.99 会被 lyrics 的 0.96 压回去
+    // progress only moves forward: after lyrics moved to the end, mix's 0.99 would be pushed back by lyrics' 0.96
     if (typeof p.progress === 'number' && typeof job.progress === 'number') {
       p = { ...p, progress: Math.max(job.progress, p.progress) };
     }
@@ -173,7 +173,7 @@ export class Learner {
 
   learn(req: LearnRequest): Job {
     const page = Math.max(1, Math.floor(req.page ?? 1));
-    // 2026-11-29 fork：支持从本地文件学（file 给绝对路径），id 用文件名做 slug
+    // 2026-11-29 fork: support learning from local files (file gives an absolute path), id slugged from the file name
     const file = req.file
       ? String(req.file).trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim()
       : '';
@@ -201,7 +201,7 @@ export class Learner {
     return job;
   }
 
-  /** 取消：排队的直接拿掉，正在学的停掉 */
+  /** cancel: remove queued ones directly, stop the one being learned */
   cancel(id: string): boolean {
     const job = this.jobs.find((j) => j.id === id);
     if (!job) return false;
@@ -236,7 +236,7 @@ export class Learner {
     } catch (err) {
       const e = err as Error & { skipped?: boolean };
       if (e.skipped) {
-        // 这首歌以前学过：不重学，但要说清楚，别让用户以为刚学了一遍
+        // this song was learned before: don't relearn, but say so clearly so the user doesn't think it was just learned
         this.patch(job, { state: 'done', progress: 1, label: e.message, reason: undefined, endedAt: Date.now() });
       } else {
         this.patch(job, { state: 'failed', reason: job.reason === '取消了' ? '取消了' : e.message, endedAt: Date.now() });
@@ -245,7 +245,7 @@ export class Learner {
       this.busy = false;
       this.stopRunning = null;
       for (const listener of this.ended) {
-        try { listener(job); } catch { /* 通知失败不影响学下一首 */ }
+        try { listener(job); } catch { /* a failed notification doesn't affect learning the next song */ }
       }
       void this.next();
     }
@@ -256,8 +256,8 @@ export class Learner {
     if (lack) throw new Error(lack);
     const final = join(this.options.songsDir, job.id);
     const learned = existsSync(join(final, 'song.json')) && existsSync(join(final, 'mix.mp3'));
-    if (learned && !job.relearn) throw Object.assign(new Error('这首以前学过，没重学（要重学就跟我说「重学」）'), { skipped: true }); // 已经学会了
-    // 重学：先学到旁边的 .relearn-<id>（歌库不列点开头的目录），学成了再换掉旧的；没学成旧的还在
+    if (learned && !job.relearn) throw Object.assign(new Error('这首以前学过，没重学（要重学就跟我说「重学」）'), { skipped: true }); // already learned
+    // relearn: learn into the adjacent .relearn-<id> first (the library doesn't list dot-prefixed directories), then swap out the old one; if learning fails the old one remains
     const out = learned ? join(this.options.songsDir, `.relearn-${job.id}`) : final;
     if (learned) rmSync(out, { recursive: true, force: true });
     const maxSec = this.options.maxSec();
@@ -265,7 +265,7 @@ export class Learner {
     const audio = join(out, 'source.m4a');
     let meta: { title: string; artist: string; source: string; who: string };
     if (job.file) {
-      // 2026-11-29 fork：本地文件（wav/mp3/flac/m4a 都行，后面 ffmpeg 统一转）
+      // 2026-11-29 fork: local files (wav/mp3/flac/m4a all work; ffmpeg converts later)
       if (!existsSync(job.file)) throw new Error(`找不到这个文件：${job.file}`);
       this.patch(job, { who: '本地', cover: '' });
       if (!existsSync(audio)) copyFileSync(job.file, audio);
@@ -306,7 +306,7 @@ export class Learner {
     }
   }
 
-  /** 传音频过去，在那台机器上跑 prepare.py（那台机器的 sing.json 旁边要有同一套 prepare.py），把歌曲包取回来 */
+  /** send the audio over, run prepare.py on that machine (the same prepare.py must sit next to sing.json on that machine), and fetch the song package back */
   private async prepareRemote(job: Job, out: string, audio: string, meta: object, s: Plan, maxSec: number): Promise<void> {
     const at = s.remote.lastIndexOf(':');
     const host = at > 0 ? s.remote.slice(0, at) : s.remote, port = at > 0 ? s.remote.slice(at + 1) : '22';
@@ -327,8 +327,8 @@ export class Learner {
   private runPrepare(job: Job, command: string, args: string[], env: NodeJS.ProcessEnv): Promise<void> {
     return new Promise((resolve, reject) => {
       const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env });
-      // 低优先级：别抢前台（播放、DSH 本身）
-      try { if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* 改不了就算了 */ }
+      // low priority: don't compete with foreground (playback, DSH itself)
+      try { if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* can't change it, never mind */ }
       let timedOut = false;
       const timer = setTimeout(() => { timedOut = true; killTree(child); }, LEARN_TIMEOUT_MS);
       this.stopRunning = () => killTree(child);
@@ -343,9 +343,9 @@ export class Learner {
             if (line.state === 'failed') reason = line.reason ?? '';
             const p = stepProgress(line);
             if (p) this.patch(job, p);
-            // 成品（mix）出来就和歌词没关系了：先把「学会了」的感知给出去，歌词只是补字 PV
+            // once the result (mix) is out, lyrics no longer matter: give out the "learned" perception first; lyrics only fill in the word PV
             if (line.step === 'mix' && line.state === 'done') this.patch(job, { label: '成品出来了，正在补歌词', progress: 0.99 });
-          } catch { /* 不是进度行 */ }
+          } catch { /* not a progress line */ }
         }
       });
       child.stderr.setEncoding('utf8').on('data', (c: string) => { tail = (tail + c).slice(-500); });

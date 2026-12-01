@@ -1,19 +1,19 @@
 /**
- * 修音页：一首歌她要唱的音高，叠在频谱图上。操作照着 Melodyne / OpenUTAU / 常见 DAW 的钢琴卷帘的习惯：
+ * Pitch editor: the pitches she should sing for a song, overlaid on a spectrogram. Interaction follows the Melodyne / OpenUTAU / common DAW piano-roll conventions:
  *
- *   看    滚轮 竖着滚 · Shift+滚轮 横着滚 · Ctrl+滚轮（触控板捏合）横向缩放 · Alt+滚轮 纵向缩放
- *         触控板两指随便推 · 中键拖 平移 · 底下的整首缩略图点 / 拖 跳过去 · F 缩放到选中（没选中就整首）
- *   选    点音符 选中 · Shift+点 加选 · 空白处拖 框一段 · Ctrl+A 全选 · Esc 取消
- *   改    拖音符 按半音（拖的时候就响这个音）· Alt+拖 不吸附 · ↑↓ 半音 · Shift+↑↓ 八度 · 双击音符 对准半音
- *         画笔（B）：按住画音高线 · Shift 画直线 · 右键拖 擦掉（恢复成自动修的）
- *         对准 / 拉直：选一段，中心往半音挪多少、音里的起伏压平多少，先听再「应用」
- *         剪刀（K）：点音符剪成两个 · 双击剪口合回去 · 选几个音符按 J「合并」成一个（拖、对准都当一个音）
- *         Delete 选中的恢复成自动修的 · Ctrl+Z 撤销 · Ctrl+Shift+Z / Ctrl+Y 重做
- *   听    空格 播放 / 停（停了播放头回到开始的地方）· L 循环（边循环边改，下一圈就是改过的）· 点时间尺 放播放头
- *         乐器音（长笛，马上就有）/ 她的声音（只渲染这一段，不到一秒）/ 原唱 / 歌库里的版本
+ *   Look    wheel scrolls vertically · Shift+wheel scrolls horizontally · Ctrl+wheel (trackpad pinch) zooms horizontally · Alt+wheel zooms vertically
+ *         two-finger swipe does whatever · middle-drag pans · click / drag the minimap at the bottom to jump · F zooms to the selection (whole song if none)
+ *   Select  click a note to select · Shift+click to add · drag on empty space to box a range · Ctrl+A select all · Esc clear
+ *   Edit    drag a note snaps by semitone (the pitch sounds while dragging) · Alt+drag disables snap · ↑↓ semitone · Shift+↑↓ octave · double-click a note to snap it to the nearest semitone
+ *         Pencil (B): hold to draw a pitch line · Shift draws a straight line · right-drag erases (restores the auto-tuned result)
+ *         Center / flatten: select a range, set how far the center moves toward the semitone and how much of the pitch wobble gets flattened, listen first then "Apply"
+ *         Scissors (K): click a note to split it in two · double-click the split point to rejoin · select several notes and press J to "merge" them into one (drag and center treat it as one note)
+ *         Delete restores the selection to the auto-tuned result · Ctrl+Z undo · Ctrl+Shift+Z / Ctrl+Y redo
+ *   Listen  Space plays / stops (stopping returns the playhead to where it started) · L loops (edit while looping; the next pass is the edited one) · click the time ruler to place the playhead
+ *         instrument tone (flute, coming soon) / her voice (renders just this range, under a second) / original / the library version
  *
- * 白线是她要唱的音高线，音符块对齐半音格；橙色虚线是原来测到的音（和现在不一样的地方才画）；
- * 带子是她唱着不哑的音域（大肥鱼默认声音实测 A#3–E5，跟着移调走），出了带子的音符是红的。
+ * The white line is the pitch line she should sing, note blocks align to the semitone grid; orange dashed lines are the originally measured pitches (drawn only where they differ from the current ones);
+ * the band is the range she sings without going hoarse (大肥鱼's default voice measures A#3–E5, follows transposition); notes outside the band are red.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -22,9 +22,9 @@ import { getEngine } from './engine';
 import { Icon } from './icons';
 import { FPS, HER_HIGH, HER_LOW, compose, hzOf, marksOf, midiOf, noteName, notesOf, type Note, type Range } from '../pitch';
 
-const MIDI_LO = 36, MIDI_HI = 96; // 频谱图的纵轴范围（C2–C7），每半音 3 格
-const KEYW = 46;               // 左边琴键宽
-const RULER = 34;              // 上面时间尺 + 歌词
+const MIDI_LO = 36, MIDI_HI = 96; // spectrogram vertical range (C2–C7), 3 rows per semitone
+const KEYW = 46;               // width of the piano keys on the left
+const RULER = 34;              // time ruler + lyrics on top
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 const keyText = (k: number) => (k === 0 ? '原调' : k > 0 ? `升 ${k}` : `降 ${-k}`);
@@ -48,7 +48,7 @@ function encode(a: Float32Array): string {
 
 type Mode = 'synth' | 'her' | 'stem' | 'mix';
 
-/** 分轨的名字和它是学歌的哪一步（按钮的说明） */
+/** Stem names and which learn step each one is (button tooltips) */
 const STEMS: Record<Stem, [string, string]> = {
   orig: ['原曲', '从 B 站取下来的原曲'],
   inst: ['伴奏', '第 1 步分出来的伴奏'],
@@ -59,9 +59,9 @@ const STEMS: Record<Stem, [string, string]> = {
 };
 type Tool = 'select' | 'draw' | 'cut';
 
-const PARTIALS = [0, 1, 0.32, 0.1, 0.04]; // 长笛一样：基音为主，一点点二三次谐波
+const PARTIALS = [0, 1, 0.32, 0.1, 0.04]; // like a flute: fundamental-dominant with a touch of 2nd/3rd harmonics
 
-/** 试听：都用 WebAudio 放，播放头的时间才准 */
+/** Preview: everything plays through WebAudio so the playhead time stays accurate */
 class Preview {
   ctx = new AudioContext();
   private nodes: AudioScheduledSourceNode[] = [];
@@ -71,11 +71,11 @@ class Preview {
   offset = 0;
   end = 0;
   playing: Mode | null = null;
-  /** 一段放完了（音频节点自己报的，切到后台也照样报）：Editor 决定循环还是停 */
+  /** A segment finished (reported by the audio node itself, even in the background): the Editor decides whether to loop or stop */
   onEnd: (() => void) | null = null;
   private run = 0;
 
-  /** 这一段的「主」节点放完时报一次；中途被 stop() 打断的不报 */
+  /** Fires once when this segment's "main" node finishes; an interrupt by stop() does not report */
   private watch(node: AudioScheduledSourceNode): void {
     const run = ++this.run;
     node.onended = () => {
@@ -101,7 +101,7 @@ class Preview {
 
   stop(): void {
     this.run++;
-    for (const n of this.nodes) { try { n.stop(); } catch { /* 已经停了 */ } }
+    for (const n of this.nodes) { try { n.stop(); } catch { /* already stopped */ } }
     this.nodes = [];
     this.playing = null;
   }
@@ -124,10 +124,10 @@ class Preview {
     this.end = Math.min(to ?? Infinity, bufStart + buf.duration);
     if (to !== undefined && to < bufStart + buf.duration) src.stop(at + (to - from));
     this.playing = mode;
-    if (mode !== 'synth') this.watch(src); // 乐器音的伴奏只是垫底，结束看长笛那一路
+    if (mode !== 'synth') this.watch(src); // the instrument backing is just a bed; the ending follows the flute track
   }
 
-  /** 长笛一样的音色按音高线吹出来；acc 是移好调的伴奏 */
+  /** A flute-like tone blown along the pitch line; acc is the transposed backing track */
   playSynth(f: Float32Array, key: number, from: number, to: number, acc: AudioBuffer | null): void {
     this.stop();
     const at = this.ctx.currentTime + 0.05;
@@ -160,7 +160,7 @@ class Preview {
     this.watch(osc);
   }
 
-  /** 拖音符时一直响着这个音，跟着手走 */
+  /** While dragging a note this tone keeps sounding and follows the hand */
   holdTone(hz: number): void {
     this.releaseTone();
     void this.ctx.resume();
@@ -228,15 +228,15 @@ export function Editor({ id, onClose }: Props) {
   const [note, setNote] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>('synth');
   const [playing, setPlaying] = useState(false);
-  /** 上次保存（或打开时）的状态：现在的改动和调跟它一样就算没改 */
+  /** State at the last save (or when opened): considered unmodified while changes and key match it */
   const [saved, setSaved] = useState<{ ops: string; key: number }>({ ops: '[]', key: 0 });
   const [tool, setTool] = useState<Tool>('select');
   const [loop, setLoop] = useState(false);
   const loopRef = useRef(false);
   loopRef.current = loop;
-  /** 上一次放的是哪一段（循环、改完重听都用它） */
+  /** Which range was played last (used by looping and re-listening after an edit) */
   const lastPlay = useRef<{ from: number; to?: number } | null>(null);
-  /** 她的声音：同一段、同一条音高线、同一个调就不再渲染（循环时只在改过之后重新唱） */
+  /** Her voice: not re-rendered for the same range, same pitch line and same key (while looping it only re-sings after an edit) */
   const phraseCache = useRef<{ f0: Float32Array; key: number; a: number; b: number; buf: AudioBuffer; start: number } | null>(null);
   const [tune, setTune] = useState<{ center: number; flatten: number } | null>(null);
   const [help, setHelp] = useState(false);
@@ -246,7 +246,7 @@ export function Editor({ id, onClose }: Props) {
   const roll = useRef<RollApi | null>(null);
 
   useEffect(() => {
-    window.getSelection()?.removeAllRanges(); // 打开时页面上要是选着字，先清掉
+    window.getSelection()?.removeAllRanges(); // if text is selected on the page when opening, clear it first
     let alive = true;
     api.edit(id).then((d) => {
       if (!alive) return;
@@ -260,7 +260,7 @@ export function Editor({ id, onClose }: Props) {
   const dirtyRef = useRef(false);
   const dirty = useMemo(() => key !== saved.key || JSON.stringify(ops) !== saved.ops, [ops, key, saved]);
   dirtyRef.current = dirty;
-  // 大肥鱼在对话里改了这首：没有没保存的改动就直接刷新成她改完的；有的话提醒一下（保存会盖掉她的）
+  // 大肥鱼 edited this song in the chat: with no unsaved changes refresh straight to her result; otherwise warn (saving would overwrite hers)
   const edited = useSyncExternalStore(getEngine().subscribe, () => getEngine().state.edited);
   useEffect(() => {
     if (!edited || edited.songId !== id || !data) return;
@@ -274,12 +274,12 @@ export function Editor({ id, onClose }: Props) {
 
   const raw = useMemo(() => (data ? decode(data.raw) : null), [data]);
   const plan = useMemo(() => (data?.plan ? decode(data.plan) : null), [data]);
-  // 对准 / 拉直 面板开着时：先按滑杆的值画出来、听，点「应用」才记成一步
+  // while the center / flatten panel is open: draw and listen with the slider values first, and only record a step on "Apply"
   const pending: EditOp | null = tune && sel ? { ...sel, kind: 'tune', center: tune.center / 100, flatten: tune.flatten / 100 } : null;
   const f0 = useMemo(() => (raw ? compose(raw, plan, pending ? [...ops, pending] : ops) : null), [raw, plan, ops, pending?.a, pending?.b, tune?.center, tune?.flatten]); // eslint-disable-line react-hooks/exhaustive-deps
   const notes = useMemo(() => (f0 ? notesOf(f0, marksOf(ops)) : []), [f0, ops]);
   const selNotes = useMemo(() => (sel ? notes.filter((n) => n.a < sel.b && n.b > sel.a) : []), [notes, sel]);
-  // 调试用：控制台里 __dshsingEditor.notes / .ops 能直接看
+  // for debugging: inspect __dshsingEditor.notes / .ops in the console
   (window as unknown as { __dshsingEditor: unknown }).__dshsingEditor = { notes, ops, sel, playing, loop };
 
   const apply = useCallback((op: EditOp) => { setOps((o) => [...o, op]); setRedo([]); }, []);
@@ -299,7 +299,7 @@ export function Editor({ id, onClose }: Props) {
   }, []);
 
   const stop = useCallback(() => {
-    if (preview.current?.playing) head.current = playFrom.current; // 停了回到开始的地方，方便一遍遍听同一段
+    if (preview.current?.playing) head.current = playFrom.current; // stopping returns to where it started, making it easy to listen to the same range over and over
     preview.current?.stop();
     setPlaying(false);
   }, []);
@@ -321,7 +321,7 @@ export function Editor({ id, onClose }: Props) {
         setBusy(null);
         p.playSynth(f0, key, from, end, acc);
       } else if (m === 'her') {
-        // 给了终点就渲染这一段（选中的、刚改的）；没给就从这里往后 8 秒
+        // with an end, render that range (the selection, the just-edited part); without one, the next 8 s from here
         const a = to !== undefined ? from : Math.max(0, from - 0.5);
         const b = to !== undefined ? to : Math.min(data.durationSec, from + 8);
         let hit = phraseCache.current;
@@ -355,13 +355,13 @@ export function Editor({ id, onClose }: Props) {
     }
   }, [data, f0, id, key]);
 
-  // 改完马上试听：等这次改动进了音高线再放（setTimeout 时已经是新的 play）
+  // preview right after an edit: wait for the edit to reach the pitch line before playing (by setTimeout time it is already the new play)
   const playRef = useRef(play);
   playRef.current = play;
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const playSoon = useCallback((from: number, to?: number) => { setTimeout(() => void playRef.current(modeRef.current, from, to), 0); }, []);
-  /** 放完了（音频自己报的）：开着循环就再放一遍同一段（用最新的音高线，改过的下一圈就听得到）；不然停下、播放头回到开始 */
+  /** Finished (reported by the audio itself): if looping, play the same range again (with the latest pitch line, so edits are heard on the next pass); otherwise stop and return the playhead to the start */
   useEffect(() => {
     const p = preview.current;
     if (!p) return;
@@ -382,7 +382,7 @@ export function Editor({ id, onClose }: Props) {
   const resetSel = useCallback(() => { if (sel) apply({ ...sel, kind: 'source', source: 'plan' }); }, [sel, apply]);
   const joinSel = useCallback(() => { if (sel && selNotes.length >= 2) apply({ ...sel, kind: 'join' }); }, [sel, selNotes, apply]);
 
-  // ── 快捷键 ──
+  // ── Shortcuts ──
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
@@ -420,7 +420,7 @@ export function Editor({ id, onClose }: Props) {
 
   const saving = useRef(false);
   const save = async () => {
-    if (saving.current) return; // 连点只发一次：重唱整首要 20 秒
+    if (saving.current) return; // repeated clicks send only once: re-singing the whole song takes 20 s
     if (!f0 || !data) return;
     saving.current = true;
     stop();
@@ -581,7 +581,7 @@ function Roll(props: RollProps) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 900, h: 480 });
-  const view = useRef({ t0: 0, pps: 90, top: 80, spx: 14 }); // 左边是第几秒、每秒几像素、最上面是哪个音、每半音几像素
+  const view = useRef({ t0: 0, pps: 90, top: 80, spx: 14 }); // left is the time in seconds, pixels per second, topmost note, pixels per semitone
   const [, setTick] = useState(0);
   const drawRef = useRef<() => void>(() => {});
   const redraw = useCallback(() => setTick((t) => t + 1), []);
@@ -592,7 +592,7 @@ function Roll(props: RollProps) {
 
   const v = view.current;
   const W = size.w, H = size.h;
-  (window as unknown as { __dshsingRoll: unknown }).__dshsingRoll = { view: v, keyw: KEYW, ruler: RULER }; // 调试用
+  (window as unknown as { __dshsingRoll: unknown }).__dshsingRoll = { view: v, keyw: KEYW, ruler: RULER }; // for debugging
   const span = () => (W - KEYW) / v.pps;
   const rows = () => (H - RULER) / v.spx;
   const tidy = () => {
@@ -606,7 +606,7 @@ function Roll(props: RollProps) {
   const y = (m: number) => RULER + (v.top - m) * v.spx;
   const mAt = (py: number) => v.top - (py - RULER) / v.spx;
 
-  // 一打开先把视野放在第一句、她唱的音附近
+  // on open, put the view around the first line and the pitches she sings
   useEffect(() => {
     const ms = notes.map((n) => n.midi).sort((a, b) => a - b);
     if (ms.length) {
@@ -655,7 +655,7 @@ function Roll(props: RollProps) {
     return () => ro.disconnect();
   }, []);
 
-  // 播放头跟着走，走出画面就翻页；放完回到开始的地方
+  // the playhead follows along and scrolls when it leaves the view; when done it returns to the start
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
@@ -663,16 +663,16 @@ function Roll(props: RollProps) {
       const p = preview.current;
       if (!p?.playing) { onPlaying(false); redraw(); return; }
       head.current = p.time;
-      // 放完由音频节点自己报（Preview.onEnd），这里只画播放头
+      // finishing is reported by the audio node (Preview.onEnd); this only draws the playhead
       if (!drag.current && (head.current > v.t0 + span() * 0.92 || head.current < v.t0)) { v.t0 = head.current - span() * 0.1; tidy(); }
-      drawRef.current(); // 直接重画，不走 setState：播放时每帧重渲染整页太费
+      drawRef.current(); // repaint directly instead of going through setState: re-rendering the whole page every frame during playback is too expensive
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
   }, [playing]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 滚轮：要拦住浏览器自己的缩放、翻页，所以用不被动的监听
+  // wheel: must block the browser's own zoom and scroll, so use a non-passive listener
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
@@ -682,17 +682,17 @@ function Roll(props: RollProps) {
       const px = e.clientX - r.left, py = e.clientY - r.top;
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
       const dx = e.deltaX * unit, dy = e.deltaY * unit;
-      if (e.ctrlKey || e.metaKey) {           // 横向缩放（触控板捏合也是 ctrl+wheel）
+      if (e.ctrlKey || e.metaKey) {           // horizontal zoom (trackpad pinch also arrives as ctrl+wheel)
         const t = tAt(px);
         v.pps *= Math.exp(-dy * 0.0025);
         v.t0 = t - (px - KEYW) / v.pps;
-      } else if (e.altKey) {                  // 纵向缩放
+      } else if (e.altKey) {                  // vertical zoom
         const m = mAt(py);
         v.spx *= Math.exp(-(dy || dx) * 0.0025);
         v.top = m + (py - RULER) / v.spx;
-      } else if (e.shiftKey) {                // 横着滚（有的系统 Shift+滚轮给的是 deltaX）
+      } else if (e.shiftKey) {                // scroll horizontally (some systems report Shift+wheel as deltaX)
         v.t0 += (dx || dy) / v.pps;
-      } else {                                // 触控板两指：两个方向都走；鼠标滚轮：竖着滚
+      } else {                                // trackpad two-finger: moves both ways; mouse wheel: scrolls vertically
         v.t0 += dx / v.pps;
         v.top -= dy / v.spx / 3;
       }
@@ -707,7 +707,7 @@ function Roll(props: RollProps) {
     return notes.find((n) => t >= n.a && t <= n.b && (Math.abs(Math.round(n.midi) - m) < 0.55 || Math.abs(n.midi - m) < 0.6)) ?? null;
   };
 
-  // ── 画 ──
+  // ── Draw ──
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;
@@ -719,36 +719,36 @@ function Roll(props: RollProps) {
     g.fillStyle = '#0c1222'; g.fillRect(0, 0, W, H);
     const t1 = tAt(W);
     const mLow = Math.floor(mAt(H)), mTop = Math.ceil(v.top);
-    // 半音格：黑键那一行深一点，C 那条线亮一点
+    // semitone grid: black-key rows slightly darker, the C line slightly brighter
     for (let m = mLow; m <= mTop; m++) {
       const black = [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
       g.fillStyle = black ? '#0a0f1d' : '#0e1528';
       g.fillRect(KEYW, y(m + 0.5), W - KEYW, v.spx);
       if (m % 12 === 0) { g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(KEYW, y(m - 0.5), W - KEYW, 1); }
     }
-    // 她唱着不哑的音域（按现在的调换算回原调的位置）
+    // the range she sings without going hoarse (converted back to original-key positions for the current key)
     g.fillStyle = 'rgba(120,190,255,.12)';
     g.fillRect(KEYW, y(HER_HIGH - keyShift + 0.5), W - KEYW, (HER_HIGH - HER_LOW + 1) * v.spx);
     g.strokeStyle = 'rgba(140,205,255,.6)'; g.setLineDash([4, 4]); g.lineWidth = 1;
     for (const m of [HER_HIGH + 0.5, HER_LOW - 0.5]) { g.beginPath(); g.moveTo(KEYW, y(m - keyShift)); g.lineTo(W, y(m - keyShift)); g.stroke(); }
     g.setLineDash([]);
-    // 频谱（第 r 行像素的中心是 MIDI 95.67 - r/3：CQT 从 MIDI 36 起每半音 3 格，图上下翻过）
+    // spectrogram (the center of pixel row r is MIDI 95.67 - r/3: CQT starts at MIDI 36 with 3 rows per semitone, image flipped vertically)
     const img = spec.current;
     if (img && glow !== 'off') {
       g.save(); g.globalAlpha = glow === 'strong' ? 0.9 : 0.42; g.imageSmoothingEnabled = true;
       g.drawImage(img, v.t0 * FPS, (MIDI_HI - v.top) * 3 - 0.5, (t1 - v.t0) * FPS, (v.top - mAt(H)) * 3, KEYW, RULER, W - KEYW, H - RULER);
       g.restore();
     }
-    // 拍子线没有，用秒的竖线帮眼睛对齐
+    // no beat lines; vertical second lines help the eye align
     const step = v.pps > 160 ? 0.5 : v.pps > 60 ? 1 : v.pps > 20 ? 5 : 15;
     g.fillStyle = 'rgba(255,255,255,.035)';
     for (let s = Math.ceil(v.t0 / step) * step; s < t1; s += step) g.fillRect(x(s), RULER, 1, H - RULER);
-    // 选中的一段
+    // the selected range
     if (sel) { g.fillStyle = 'rgba(140,200,255,.08)'; g.fillRect(x(sel.a / FPS), RULER, (sel.b - sel.a) / FPS * v.pps, H - RULER); }
     const d0 = drag.current;
     if (d0?.kind === 'erase') { g.fillStyle = 'rgba(255,200,120,.1)'; g.fillRect(x(d0.a / FPS), RULER, (d0.b - d0.a + 1) / FPS * v.pps, H - RULER); }
     const a0 = Math.max(0, Math.floor(v.t0 * FPS) - 1), a1 = Math.min(f0.length, Math.ceil(t1 * FPS) + 1);
-    // 原来测到的（和现在差一个半音以上的地方）：橙色虚线
+    // the originally measured pitches (where they differ from the current ones by more than a semitone): orange dashed lines
     g.strokeStyle = 'rgba(255,170,90,.85)'; g.lineWidth = 1.5; g.setLineDash([3, 3]);
     g.beginPath();
     let pen = false;
@@ -760,7 +760,7 @@ function Roll(props: RollProps) {
       pen = true;
     }
     g.stroke(); g.setLineDash([]);
-    // 音符块：对齐到最近的半音格；块上写她实际唱的音（带上移调）
+    // note blocks: align to the nearest semitone slot; each block shows the pitch she actually sings (including transposition)
     const moving = d0?.kind === 'note' ? d0 : null;
     const hov = hover.current?.note ?? null;
     g.font = '600 10px system-ui, sans-serif'; g.textBaseline = 'middle';
@@ -778,7 +778,7 @@ function Roll(props: RollProps) {
       g.stroke();
       if (nw > 30 && v.spx >= 10) { g.fillStyle = 'rgba(255,255,255,.95)'; g.fillText(noteName(row + keyShift), nx + 4, y(row) + 0.5); }
     }
-    // 她要唱的音高线
+    // the pitch line she should sing
     g.strokeStyle = '#ffffff'; g.lineWidth = 1.6;
     g.beginPath();
     pen = false;
@@ -790,7 +790,7 @@ function Roll(props: RollProps) {
       pen = true;
     }
     g.stroke();
-    // 剪刀：音符之间挨着的地方（剪口）画一道细缝；指着音符时画出要剪的位置
+    // scissors: draw a thin seam where adjacent notes touch (split points); when hovering a note, show where the cut would be
     g.fillStyle = '#0c1222';
     for (let k = 1; k < notes.length; k++) {
       const n = notes[k], prev = notes[k - 1];
@@ -802,7 +802,7 @@ function Roll(props: RollProps) {
       g.strokeStyle = '#ffd866'; g.lineWidth = 1.5; g.setLineDash([3, 2]);
       g.beginPath(); g.moveTo(cx, y(Math.round(n.midi)) - v.spx * 1.2); g.lineTo(cx, y(Math.round(n.midi)) + v.spx * 1.2); g.stroke(); g.setLineDash([]);
     }
-    // 正在画的那一笔：黄色
+    // the stroke being drawn: yellow
     if (d0?.kind === 'draw' && d0.hz.size) {
       g.strokeStyle = '#ffd866'; g.lineWidth = 2.2; g.beginPath();
       let prev = -2;
@@ -813,7 +813,7 @@ function Roll(props: RollProps) {
       }
       g.stroke();
     }
-    // 琴键：C 标音名；鼠标所在的那个音亮一下
+    // piano keys: label C notes with names; the note under the mouse lights up
     g.fillStyle = '#0a0e1a'; g.fillRect(0, RULER, KEYW, H - RULER);
     const hm = hover.current ? Math.round(mAt(hover.current.y)) : null;
     for (let m = mLow; m <= mTop; m++) {
@@ -822,7 +822,7 @@ function Roll(props: RollProps) {
       g.fillRect(0, y(m + 0.5) + 0.5, black ? KEYW * 0.62 : KEYW - 1, v.spx - 1);
       if (m % 12 === 0 && v.spx >= 8) { g.fillStyle = '#1b2236'; g.font = '10px system-ui, sans-serif'; g.fillText(noteName(m), 4, y(m)); }
     }
-    // 时间尺和歌词
+    // time ruler and lyrics
     g.fillStyle = '#0a0e1a'; g.fillRect(0, 0, W, RULER);
     g.fillStyle = 'rgba(220,230,250,.55)'; g.font = '10px system-ui, sans-serif'; g.textBaseline = 'top';
     const label = step * (v.pps > 60 ? 5 : 2);
@@ -835,9 +835,9 @@ function Roll(props: RollProps) {
       if (l.end < v.t0 || l.start > t1) continue;
       g.fillText(l.text, Math.max(KEYW + 2, x(l.start)), 15);
     }
-    // 播放头
+    // playhead
     if (head.current >= v.t0 && head.current <= t1) { g.fillStyle = '#7fd0ff'; g.fillRect(x(head.current) - 0.75, 0, 1.5, H); }
-    // 提示：拖的时候说改成了什么；指着音符时说它是什么音、偏多少
+    // hint: while dragging, say what it changed to; when hovering a note, say which pitch it is and how far off
     const tip = moving
       ? `${moving.d > 0 ? '+' : ''}${Number.isInteger(moving.d) ? moving.d : moving.d.toFixed(1)} 半音 → ${noteName(moving.note.midi + moving.d + keyShift)}`
       : hov && hover.current && !d0
@@ -855,13 +855,13 @@ function Roll(props: RollProps) {
     draw();
   });
 
-  // ── 指针 ──
+  // ── Pointer ──
   const pos = (e: { clientX: number; clientY: number }) => {
     const r = canvas.current!.getBoundingClientRect();
     return { px: e.clientX - r.left, py: e.clientY - r.top };
   };
 
-  /** 画笔：从上一点到这一点之间每一帧按直线插值；只画原来有声音的帧（气声、辅音不硬塞音高） */
+  /** Pencil: interpolate each frame in a straight line from the previous point to this one; only draw frames that originally had sound (no forcing pitches onto breath or consonants) */
   const paint = (d: Extract<Drag, { kind: 'draw' }>, i0: number, m0: number, i1: number, m1: number) => {
     const [a, b] = i0 <= i1 ? [i0, i1] : [i1, i0];
     for (let i = Math.max(0, a); i <= Math.min(f0.length - 1, b); i++) {
@@ -872,10 +872,10 @@ function Roll(props: RollProps) {
   };
 
   const onDown = (e: React.PointerEvent) => {
-    // 不让浏览器开始选字、拖东西：不然拖着拖着就把页面上的字当成要拖走的文字（Edge 会拿去开搜索）
+    // keep the browser from starting a text selection or drag: otherwise mid-drag the page text gets treated as dragged text (Edge starts a search with it)
     e.preventDefault();
     const { px, py } = pos(e);
-    try { (e.target as HTMLElement).setPointerCapture(e.pointerId); } catch { /* 拿不到也能拖，只是拖出画布就停 */ }
+    try { (e.target as HTMLElement).setPointerCapture(e.pointerId); } catch { /* dragging still works when it can't be captured, it just stops at the canvas edge */ }
     if (e.button === 1) { e.preventDefault(); drag.current = { kind: 'pan', x0: px, y0: py, t0: v.t0, top: v.top }; return; }
     if (px < KEYW) return;
     if (py < RULER) { head.current = clamp(tAt(px), 0, dur); drag.current = { kind: 'scrub' }; redraw(); return; }
@@ -937,7 +937,7 @@ function Roll(props: RollProps) {
       }
     } else if (d.kind === 'draw') {
       const m = mAt(py);
-      if (e.shiftKey) { d.hz.clear(); paint(d, d.start.i, d.start.m, i, m); } // Shift：从按下的点拉一条直线
+      if (e.shiftKey) { d.hz.clear(); paint(d, d.start.i, d.start.m, i, m); } // Shift: pull a straight line from the press point
       else paint(d, d.last.i, d.last.m, i, m);
       d.last = { i, m };
     } else if (d.kind === 'erase') {
@@ -954,7 +954,7 @@ function Roll(props: RollProps) {
       preview.current?.releaseTone();
       if (d.d) {
         onOp({ ...d.range, kind: 'shift', semitones: d.d });
-        playSoon(Math.max(0, d.range.a / FPS - 0.3), d.range.b / FPS + 0.3); // 松手后用选的试听方式听一下改好的这段
+        playSoon(Math.max(0, d.range.a / FPS - 0.3), d.range.b / FPS + 0.3); // after releasing, play the edited range with the selected preview mode
       }
     } else if (d.kind === 'sel') {
       if (!d.moved) { onSel(d.base); if (!d.base) head.current = d.a / FPS; }
@@ -962,7 +962,7 @@ function Roll(props: RollProps) {
       if (d.hz.size) {
         const idx = [...d.hz.keys()];
         const a = Math.min(...idx), b = Math.max(...idx) + 1;
-        // 轻轻抹平手抖（3 帧滑动平均），取整到 0.1 Hz 存起来；直线不用抹
+        // gently smooth out hand jitter (3-frame moving average), round to 0.1 Hz before storing; straight lines skip the smoothing
         const hz = Array.from({ length: b - a }, (_, k) => {
           let sum = 0, n = 0;
           for (let j = -1; j <= 1; j++) { const v0 = d.hz.get(a + k + j); if (v0) { sum += v0; n++; } }
@@ -982,7 +982,7 @@ function Roll(props: RollProps) {
   const onDouble = (e: React.MouseEvent) => {
     const { px, py } = pos(e);
     if (tool === 'cut') {
-      // 双击剪口（两个挨着的音符中间）：合回去
+      // double-click a split point (between two adjacent notes): rejoin them
       const i = Math.round(tAt(px) * FPS);
       const k = notes.findIndex((n, j) => j > 0 && notes[j - 1].b === n.a && Math.abs(n.a - i) <= Math.max(3, 6 / v.pps * FPS));
       if (k > 0) onOp({ a: notes[k - 1].a, b: notes[k].b, kind: 'join' });
@@ -991,7 +991,7 @@ function Roll(props: RollProps) {
     if (tool !== 'select') return;
     const n = hitNote(px, py);
     if (!n) return;
-    onOp({ a: n.a, b: n.b, kind: 'snap' }); // 和 Melodyne 一样：双击音符对准最近的半音
+    onOp({ a: n.a, b: n.b, kind: 'snap' }); // like Melodyne: double-click a note to snap it to the nearest semitone
     onSel({ a: n.a, b: n.b });
     playSoon(Math.max(0, n.a / FPS - 0.3), n.b / FPS + 0.3);
   };
@@ -1019,7 +1019,7 @@ function Roll(props: RollProps) {
   );
 }
 
-/** 整首的缩略图：所有音符、选中的一段、播放头、现在看着的那一块。点 / 拖 跳过去 */
+/** Whole-song minimap: all notes, the selection, the playhead, and the currently viewed area. Click / drag to jump */
 function Overview({ notes, dur, view, span, head, sel, keyShift, onJump }: {
   notes: Note[]; dur: number; view: { t0: number }; span: number; head: number; sel: Range | null; keyShift: number; onJump: (t: number) => void;
 }) {
@@ -1063,7 +1063,7 @@ function Overview({ notes, dur, view, span, head, sel, keyShift, onJump }: {
   return (
     <div className="sl-ed-overview" title="整首：点 / 拖 跳过去">
       <canvas ref={canvas} style={{ width: w, height: H }}
-        onPointerDown={(e) => { e.preventDefault(); try { (e.target as HTMLElement).setPointerCapture(e.pointerId); } catch { /* 无所谓 */ } jump(e); }}
+        onPointerDown={(e) => { e.preventDefault(); try { (e.target as HTMLElement).setPointerCapture(e.pointerId); } catch { /* doesn't matter */ } jump(e); }}
         onPointerMove={(e) => { if (e.buttons & 1) jump(e); }} />
     </div>
   );

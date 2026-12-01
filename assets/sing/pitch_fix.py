@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""修干声的音高，给换声用。只修一种错：几个人差一个八度一起唱时，音高会被拉到低八度，她就跟着唱低、听着哑。
-只升不降，每一帧最多比原始测量高一个八度。单独成进程；2026-11-30 起音高改由换声桥的 fcpe 测（和修音页同一个提取器），不再依赖 Applio RMVPE。
+"""Fix the pitch of the dry vocal for voice conversion. Only one kind of error: when several people sing an octave apart, the pitch gets pulled down an octave, she follows and sounds hoarse.
+Only up, never down; each frame is at most one octave above the raw measurement. Runs as its own process; since 2026-11-30 pitch comes from the bridge's fcpe (same extractor as the pitch page), no longer Applio RMVPE.
 
     python pitch_fix.py --dry dry.wav --vocals vocals.wav --back back.wav --out plan.npy
 
-plan.npy：10 ms 一帧的音高（Hz，0 = 没音高），对齐干声；换声桥自己听 F0，这里只修「被和声拉低一个八度」的那些帧。
-最后一行 JSON 写到 stdout：每一层改了多少。
+plan.npy: pitch per 10 ms frame (Hz, 0 = unvoiced), aligned to the dry vocal; the bridge detects F0 itself, here we only fix frames pulled down an octave by harmonies.
+Write the JSON summary of per-layer changes to stdout as the last line.
 
-几层按顺序：
-  第二声部  和声轨比整条人声低多少 dB。八度错误只出在有第二个声部的地方：低 45 dB 以上 = 只有一个人在唱，三层都不升。
-            （蜂与你：真错误处 4–31 dB；主人确认是对的地方 61–75 dB）
-            而且干声里得是高八度的人占上风：低八度的人自己唱主唱、和声在他上面时（对唱、Don't Cry 的高八度伴唱），
-            干声的奇数次谐波是满的，这些音也算没有第二声部（low_is_lead）。
-  窗口规则  音符内乱跳：0.5 秒里八度跳 ≥2 次、窗口里出现过高一个八度的帧 → 这个音下面那层升上去（一个音要么整个升，要么不动）。
-  重复对照  整个音落错八度：整首按 2.5 秒的窗口找重复（整条人声的音级特征，subsequence DTW），
-            这一段比最像的几处（代价不超过最像那处的 2 倍）对应位置低一个八度左右、持续 ≥150 ms → 升。
-  末层填平  前面几层修完还剩的短时掉八度（≤150 ms、比前后都低 9–15 个半音）→ 升。
-  不拆断    总检查：升上去的一片，紧挨着的帧没升、而原始测量在交界处是连着的（差不到 2 个半音）→ 这一升凭空造出八度跳，整片恢复。
+Layers in order:
+  second voice   how many dB the harmony track is below the whole vocal. Octave errors only happen where a second voice exists: 45 dB below or more = only one person singing, no layer raises.
+            (Feng Yu Ni: real error spots 4-31 dB; owner-confirmed correct spots 61-75 dB)
+            Also, the higher-octave voice must dominate in the dry vocal: when the lower voice leads and the harmony sits above it (duets, the high backing on Don't Cry),
+            the dry vocal's odd harmonics are full, so those notes count as having no second voice (low_is_lead).
+  window rule  notes jumping around: >=2 octave jumps within 0.5 s, or a frame an octave up appears in the window -> raise the layer below that note (a note is raised entirely or not at all).
+  repeat match  a whole note off by an octave: find repeats across the song in 2.5 s windows (chroma of the whole vocal, subsequence DTW),
+            and if this stretch sits about an octave below its counterparts in the most similar places (cost within 2x of the best) for >=150 ms -> raise.
+  final fill    short octave drops left after the layers above (<=150 ms, 9-15 semitones below both neighbours) -> raise.
+  no seams      final check: for a raised stretch, if the adjacent frame is not raised and the raw measurement is continuous at the seam (<2 semitones apart) -> the raise created a fake octave jump; restore the whole stretch.
 """
 
 import argparse
@@ -29,13 +29,13 @@ import numpy as np
 from scipy.ndimage import minimum_filter1d
 
 BACK_DB = 45.0
-ODD_DB = 0.0  # 奇/偶谐波 ≥ 0 dB = 低八度的人就是主唱。蜂与你修对的片 -29…-1 dB；我想要占据你、Don't Cry 跟着上方和声升错的片 +2…+16
+ODD_DB = 0.0  # odd/even harmonics >= 0 dB = the lower-octave person is the lead. Feng Yu Ni: fixed spots -29...-1 dB; I Want to Occupy You and Don't Cry: spots wrongly raised with the upper harmony +2...+16
 st = lambda x: np.where(x > 0, 69 + 12 * np.log2(np.where(x > 0, x, 1) / 440), np.nan)
 
 
 def bridge_f0(x: np.ndarray, url: str = "") -> np.ndarray:
-    """向换声桥 POST /f0 要一份 fcpe 测量（和修音页同一个提取器），转成 10 ms 一帧。
-    2026-11-30 之前这里是 Applio 的 RMVPE，engine/venv 的 torch 是 CPU 版会直接报错跳掉修音。"""
+    """POST /f0 to the voice-conversion bridge for an fcpe measurement (same extractor as the pitch page), convert to 10 ms frames.
+    Before 2026-11-30 this was Applio RMVPE, whose CPU torch in engine/venv made pitch fix fail outright."""
     import base64, io, urllib.request, uuid  # noqa: E402
     import soundfile as sf  # noqa: E402
     base = (url or os.environ.get("DSH_SING_SVC") or "http://127.0.0.1:9881").rstrip("/")
@@ -70,9 +70,9 @@ def back_level(vocals: np.ndarray, back: np.ndarray, n: int) -> np.ndarray:
 
 
 def low_is_lead(dry: np.ndarray, raw: np.ndarray) -> np.ndarray:
-    """干声里低八度那个人是不是本来就是主唱：按 RMVPE 测到的音高 f 算奇数次谐波（f,3f,5f,7f）比偶数次（2f,4f,6f,8f）强多少 dB，
-    每个音（音高连着的一串帧，相邻差不到 7 个半音）取中位数，≥ ODD_DB 的整个音标出来。
-    干声里只有高八度的人时奇数次几乎没能量；低八度的人自己唱主唱时奇数次是满的。"""
+    """Whether the lower-octave voice in the dry vocal is actually the lead: from RMVPE pitch f, how many dB stronger are odd harmonics (f,3f,5f,7f) than even ones (2f,4f,6f,8f),
+    take the median per note (a run of frames with pitch within 7 semitones) and mark whole notes >= ODD_DB.
+    With only the higher voice present, odd harmonics have almost no energy; when the lower voice leads, they are full."""
     n = len(raw)
     S = np.abs(librosa.stft(dry, n_fft=2048, hop_length=160)) ** 2
     m = min(n, S.shape[1])
@@ -107,7 +107,7 @@ def window_rule(raw: np.ndarray, back_rel: np.ndarray) -> np.ndarray:
         a, b = max(0, t - W), min(n, t + W + 1)
         if cj[b] - cj[a] >= 2 and np.any((s[a:b] - s[t] >= 9) & (s[a:b] - s[t] <= 15)):
             up[t] = True
-    # 按音名切音（八度不算）：一个音要么升、要么不升。标记过、上面那层占 ≥5%、有第二个声部 → 下面那层全升
+    # Split notes by pitch name (octave ignored): a note is either raised or not. Marked, upper layer >=5%, second voice present -> the whole lower layer is raised
     fold = lambda x: (x + 6) % 12 - 6
     j = 0
     while j < n:
@@ -129,7 +129,7 @@ def window_rule(raw: np.ndarray, back_rel: np.ndarray) -> np.ndarray:
 def find_repeats(C: np.ndarray, raw: np.ndarray, win=250, hop=125, max_cost=0.12) -> list[dict]:
     n = min(C.shape[1], len(raw))
     C, raw = C[:, :n], raw[:n]
-    steps = np.array([[1, 1], [1, 2], [2, 1]])  # 两遍快慢最多差一倍
+    steps = np.array([[1, 1], [1, 2], [2, 1]])  # fast and slow passes differ by at most 2x
     res = []
     for a in range(0, n - win, hop):
         if (raw[a:a + win] > 0).mean() < 0.5:
@@ -160,7 +160,7 @@ def repeat_rule(C: np.ndarray, src: np.ndarray, raw: np.ndarray, table: list[dic
         best = min(c for _, _, c in r["refs"])
         refs = []
         for c0, c1, c in r["refs"]:
-            if c > refx * max(best, 0.005):  # 只信最像的几处
+            if c > refx * max(best, 0.005):  # trust only the most similar places
                 continue
             a, b = max(0, A.start - pad), min(n, A.stop + pad)
             c, d_ = max(0, c0 - pad), min(n, c1 + pad)
@@ -172,7 +172,7 @@ def repeat_rule(C: np.ndarray, src: np.ndarray, raw: np.ndarray, table: list[dic
         ref = np.nanmedian(np.vstack(refs), axis=0) if len(refs) > 1 else refs[0]
         seg = st(src[A])
         low = ((ref - seg) >= 9) & ((ref - seg) <= 15)
-        region = np.convolve(low.astype(float), np.ones(31) / 31, "same") > 0.5  # 0.3 秒里过半的帧都低一个八度
+        region = np.convolve(low.astype(float), np.ones(31) / 31, "same") > 0.5  # in 0.3 s, over half the frames are an octave down
         k = 0
         while k < len(seg):
             if not region[k]:
@@ -184,7 +184,7 @@ def repeat_rule(C: np.ndarray, src: np.ndarray, raw: np.ndarray, table: list[dic
                 idx = A.start + k + np.flatnonzero(low[k:e + 1])
                 f[idx] = src[idx] * 2
             k = e + 1
-    # 一个音里升了的超过三分之一 → 整个音都升
+    # more than a third of a note raised -> raise the whole note
     raised = f > src * 1.5
     j = 0
     while j < n:
@@ -224,7 +224,7 @@ def blip_rule(f: np.ndarray, raw: np.ndarray, back_rel: np.ndarray, short=15, ne
             e += 1
         if e - j + 1 <= short:
             left, right = side(j - 1, -1), side(e + 1, 1)
-            lower = np.min([left, right])  # 两边都得有：缺一边是 NaN，这里就不填
+            lower = np.min([left, right])  # both sides required: a missing side is NaN, do not fill here
             d = lower - np.max(s[j:e + 1])
             if not np.isnan(d) and 9 <= lower - np.median(s[j:e + 1]) <= 15 and d >= 7 and np.median(back_rel[j:e + 1]) >= -BACK_DB:
                 g[j:e + 1] = np.minimum(f[j:e + 1] * 2, np.where(raw[j:e + 1] > 0, raw[j:e + 1] * 2, f[j:e + 1] * 2))
@@ -243,7 +243,7 @@ def edge_rule(f: np.ndarray, raw: np.ndarray, gapf=3, edge=2.0) -> tuple[np.ndar
         if not raised[j]:
             j += 1; continue
         e = j
-        while True:  # 一片：中间可以隔着不超过 gapf 帧没音高的
+        while True:  # one stretch: may skip up to gapf unvoiced frames in the middle
             k = e + 1
             while k < n and raw[k] <= 0 and k - e <= gapf:
                 k += 1
@@ -269,8 +269,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry", required=True); ap.add_argument("--vocals", required=True)
     ap.add_argument("--back", required=True); ap.add_argument("--out", required=True)
-    ap.add_argument("--svc", default="")  # 换声桥地址，默认 http://127.0.0.1:9881
-    ap.add_argument("--raw-out", default="")  # 也存下原始测量（修音页拿它当「测到的」那条线）
+    ap.add_argument("--svc", default="")  # voice-conversion bridge address, default http://127.0.0.1:9881
+    ap.add_argument("--raw-out", default="")  # also save raw measurements (the pitch page uses them as the "measured" line)
     a = ap.parse_args()
     dry = librosa.load(a.dry, sr=16000, mono=True)[0].astype(np.float32)
     raw = bridge_f0(dry, a.svc)
@@ -278,10 +278,10 @@ def main() -> None:
     vocals = librosa.load(a.vocals, sr=16000, mono=True)[0]
     back_rel = back_level(vocals, librosa.load(a.back, sr=16000, mono=True)[0], n)
     lead = low_is_lead(dry, raw)
-    back_rel[lead] = -99.0  # 低八度那个人自己就是主唱：和声在他上面，不是把他拉低的那种错，这里不算有第二声部
+    back_rel[lead] = -99.0  # the lower-octave person is the lead himself: the harmony is above him, not a pull-down, so this does not count as a second voice
     leadSec = round(float(lead.sum()) / 100, 2)
     C = librosa.feature.chroma_cqt(y=vocals, sr=16000, hop_length=160)
-    C[:, C.sum(0) == 0] = 1 / 12  # 完全静音的帧音级特征全是 0，余弦距离算出 NaN，DTW 会报错（恋のうた、カワキヲアメク）
+    C[:, C.sum(0) == 0] = 1 / 12  # fully silent frames have all-zero chroma, cosine distance becomes NaN and DTW errors (Koi no Uta, Kawaki wo Ameku)
     win = window_rule(raw, back_rel)
     rep = repeat_rule(C, win, raw, find_repeats(C, raw), back_rel)
     blip, blips = blip_rule(rep, raw, back_rel)

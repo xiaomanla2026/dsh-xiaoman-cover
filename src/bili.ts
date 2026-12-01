@@ -1,9 +1,9 @@
 /**
- * B 站：搜视频、看分 P、取音频地址。不登录（游客 buvid3 + WBI 签名），学歌只要能搜、能取音频。
- * 实测（dsh-livestream 2026-10）：请求要一个接一个发，同时发几个会被限流 412。
- *   搜视频     x/web-interface/wbi/search/type?search_type=video
- *   详情       x/web-interface/view（分 P 和 cid）
- *   音频       x/player/wbi/playurl fnval=16 → dash.audio，挑码率最高的
+ * Bilibili: search videos, read parts, get audio URLs. No login (guest buvid3 + WBI signing); for song learning we only need to search and fetch audio.
+ * Measured (dsh-livestream 2026-10): requests must be sent one at a time; sending several at once gets rate-limited with 412.
+ *   search videos  x/web-interface/wbi/search/type?search_type=video
+ *   detail         x/web-interface/view (parts and cid)
+ *   audio          x/player/wbi/playurl fnval=16 → dash.audio, pick the highest bitrate
  */
 
 import crypto from 'node:crypto';
@@ -59,7 +59,7 @@ export function signWbi(params: Record<string, string | number>, mixinKey: strin
   return `${query}&w_rid=${crypto.createHash('md5').update(query + mixinKey).digest('hex')}`;
 }
 
-/** BV 号或视频链接里的 BV 号和分 P */
+/** parse the BV number and page index from a BV number or video link */
 export function parseVideoRef(text: string): { bvid: string; page?: number } | null {
   const bvid = /BV[0-9A-Za-z]{10}/.exec(text)?.[0];
   if (!bvid) return null;
@@ -92,7 +92,7 @@ export class Bili {
     return this.session;
   }
 
-  /** 一个接一个发 */
+  /** send one at a time */
   private get<T>(url: string | (() => Promise<string>)): Promise<{ code: number; message?: string; data?: T } | null> {
     const run = async () => {
       try {
@@ -118,7 +118,7 @@ export class Bili {
     const body = await this.get<{ result?: any[] }>(this.signed('https://api.bilibili.com/x/web-interface/wbi/search/type', {
       search_type: 'video', keyword: query, page,
     }));
-    // 不登录时连着搜，B 站会风控：返回空结果或报错。换个游客身份、隔一秒再搜一次
+    // Without login, repeated searches trigger Bilibili's risk control: empty results or errors. Switch guest identity and search again after a one-second delay
     if (retry && (body?.code !== 0 || !body.data?.result?.length)) {
       this.session = null;
       await new Promise((r) => setTimeout(r, 1200));
@@ -149,7 +149,7 @@ export class Bili {
     };
   }
 
-  /** 码率最高的那条音频和读它要带的请求头 */
+  /** the highest-bitrate audio stream and the request headers needed to read it */
   async audio(bvid: string, cid: number): Promise<{ url: string; headers: Record<string, string> } | null> {
     const body = await this.get<{ dash?: { audio?: Array<{ bandwidth?: number; baseUrl?: string; base_url?: string }> } }>(
       this.signed('https://api.bilibili.com/x/player/wbi/playurl', { bvid, cid, fnval: 16, fourk: 0 }));
@@ -160,7 +160,7 @@ export class Bili {
   }
 }
 
-/** 视频标题 → 像歌名的样子：去掉【】里的、去掉「MV」「官方」「高音质」这类词。搜的词出现在标题里就直接用搜的词 */
+/** video title → something like a song name: drop what's inside 【】, drop words like「MV」「官方」「高音质」. If the searched word appears in the title, just use the searched word */
 export function guessTitle(videoTitle: string, query = ''): string {
   const q = query.trim();
   if (q && q.length <= 20 && videoTitle.toLowerCase().includes(q.toLowerCase())) return q;

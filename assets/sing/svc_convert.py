@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""把一条干声换成小满的音色 —— 走我们自己的换声桥（DDSP-SVC 6.3），不走上游的 Applio/RVC。
+"""Convert a dry vocal to Xiaoman's timbre through our own voice-conversion bridge (DDSP-SVC 6.3), not upstream Applio/RVC.
 
-为什么这么改：上游第 8 步写死了 Applio/RVC，而这里现役的是 DDSP-SVC 6.3
-(exp/xiaoman63/model_3000.pt)。svc-bridge(127.0.0.1:9881) 已经把它包成
-Applio/RVC 兼容的 HTTP 接口，所以这一层只做"转成 multipart 发过去、收回 wav"。
+Why: upstream step 8 hard-codes Applio/RVC, while the active model here is DDSP-SVC 6.3
+(exp/xiaoman63/model_3000.pt). svc-bridge (127.0.0.1:9881) already wraps it in an
+Applio/RVC-compatible HTTP API, so this layer only turns it into multipart, sends it, and gets a wav back.
 
-只收桥真正要的 --input/--output/--key；换声模型由桥自己管，这里不传。
+Only --input/--output/--key that the bridge really needs are sent; the bridge manages the voice model.
 """
 
 import argparse
@@ -15,7 +15,7 @@ import sys
 import urllib.request
 import uuid
 
-# 桥地址：默认本机 9881；设置里填了「换声桥地址」就会通过 DSH_SING_SVC 覆盖
+# Bridge address: localhost 9881 by default; a configured "voice bridge address" overrides it via DSH_SING_SVC
 SVC = (os.environ.get("DSH_SING_SVC") or "http://127.0.0.1:9881").rstrip("/") + "/convert"
 
 ap = argparse.ArgumentParser()
@@ -41,12 +41,12 @@ def post_multipart(url, fields, file_field, filename, payload, timeout=1800):
 with open(args.input, "rb") as fh:
     raw = fh.read()
 
-# 桥要的字段名是 file / pitch（见 bridge/server.mjs /convert），不是 Applio 那套 sample/fPitchChange
+# The bridge expects fields file / pitch (see bridge/server.mjs /convert), not Applio's sample/fPitchChange
 engine = "dsvc"
 try:
     audio = post_multipart(SVC, {"pitch": str(int(args.key))}, "file", "input.wav", raw)
-except Exception as exc:  # 桥没起 / 超时 / 5xx：降级成不换声
-    # 零配置可用：没有桥就直接用分离出的主唱，学歌照常完成，只是唱的是原唱音色
+except Exception as exc:  # Bridge down / timeout / 5xx: degrade to no voice conversion
+    # Zero-config works: without a bridge use the separated lead; learning still completes, just in the original singer's timbre
     sys.stderr.write("换声桥不可用（" + str(exc) + "），本次不换声，直接用分离出的主唱\n")
     audio = raw
     engine = "passthrough"

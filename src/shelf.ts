@@ -1,7 +1,7 @@
 /**
- * 模型货架：assets/catalog.json 里的每个模型，下到 <数据目录>/models/<id>/。
- * 下载：sources 按顺序试（{mirror} 没配就跳过），断点续传（.part），边下边算 sha256，大小和 sha256 都对才算下好。
- * 也可以从电脑里已有的文件导入：在给的目录里按「文件名 + 大小」找，sha256 对上就拷过来（同一块盘就建硬链接，不占空间）。
+ * Model shelf: every model in assets/catalog.json, downloaded to <data dir>/models/<id>/.
+ * Download: try sources in order (skip {mirror} if not configured), resume (.part), compute sha256 while downloading, and only count as done when both size and sha256 match.
+ * Can also import from files already on the computer: look in the given directories by "filename + size", and if the sha256 matches, copy it over (use a hard link when on the same disk, taking no extra space).
  */
 
 import { createHash } from 'node:crypto';
@@ -17,7 +17,7 @@ export interface CatalogModel {
   license: string;
   note: string;
   msst?: { type: string; config: string; checkpoint: string; stem?: string };
-  /** 下载后要额外放一份到哪里（可选；catalog 里目前没有条目用它） */
+  /** where to put an extra copy after download (optional; no catalog entry uses it yet) */
   place?: Record<string, string>;
   files: CatalogFile[];
 }
@@ -35,8 +35,8 @@ export interface RecipeUse {
   pitch: boolean;
   key: 'auto' | 'none' | number;
   /**
-   * 自定义链路：按顺序跑的步骤（id 见 assets/steps.json）。
-   * 不给就按上面几个开关推默认链路；给了就以它为准（少了某一步就不跑那一步）。
+   * Custom pipeline: steps to run in order (ids in assets/steps.json).
+   * If omitted, infer the default pipeline from the switches above; if given, use it as-is (a missing step simply doesn't run).
    */
   steps?: Array<{ id: string; params?: Record<string, unknown> }>;
 }
@@ -45,7 +45,7 @@ export interface ModelStatus {
   id: string;
   installed: boolean;
   bytes: number;
-  /** 正在下：下了多少 */
+  /** currently downloading: how much is done */
   downloading?: { done: number; total: number; file: string };
   error?: string;
 }
@@ -59,7 +59,7 @@ export class Shelf {
 
   constructor(readonly catalog: Catalog, readonly dir: string, private readonly onChange: () => void, private readonly pretrain: () => string = () => '') {}
 
-  /** 分离类模型的权重和 MSST 放一起（<数据目录>/msst/pretrain），别的模型在 <数据目录>/models/<id>/ */
+  /** weights of separation models live together with MSST (<data dir>/msst/pretrain); other models go to <data dir>/models/<id>/ */
   private target(m: CatalogModel, file?: string): string {
     if (m.msst && this.pretrain()) {
       const base = this.pretrain();
@@ -84,9 +84,9 @@ export class Shelf {
     const m = this.model(id);
     if (!m) return false;
     for (const f of m.files) {
-      // 分离模型的 config yaml 由插件自带（assets/msst/configs），只看权重
+      // the config yaml for separation models ships with the plugin (assets/msst/configs); only the weights are checked
       if (m.msst && /\.ya?ml$/i.test(f.name)) continue;
-      // 分离类权重优先看 pretrain，老版本放在 models/<id>/ 的也认
+      // for separation weights prefer pretrain, but also accept older versions under models/<id>/
       const cands = m.msst && this.pretrain()
         ? [join(this.pretrain(), f.name), join(this.dir, id, f.name)]
         : [join(this.dir, id, f.name)];
@@ -108,7 +108,7 @@ export class Shelf {
     })));
   }
 
-  /** 下一个模型（排队，一次下一个）；已经下好的直接返回 */
+  /** next model (queued, one at a time); already-downloaded ones return immediately */
   download(id: string, mirror: string): Promise<void> {
     const job = this.queue.then(() => this.downloadNow(id, mirror));
     this.queue = job.catch(() => {});
@@ -152,17 +152,17 @@ export class Shelf {
     }
   }
 
-  /** 断点续传下一个文件，边下边算 sha256；不对就删掉重来 */
+  /** resume the next file, computing sha256 while downloading; delete and retry if it doesn't match */
   private async fetchFile(url: string, target: string, f: CatalogFile, progress: (done: number) => void): Promise<void> {
     const part = `${target}.part`;
     const hash = createHash('sha256');
     let have = (await stat(part).catch(() => null))?.size ?? 0;
     if (have > f.size) { await unlink(part).catch(() => {}); have = 0; }
     if (have > 0) {
-      // 续传：先把已经下的那部分算进 sha256
+      // resume: first fold the already-downloaded part into sha256
       await new Promise<void>((resolve, reject) => createReadStream(part).on('data', (c) => hash.update(c)).on('end', resolve).on('error', reject));
     }
-    // 超时只管「连上」这一段：挂在 fetch 上会把 body 一起中断，1.7GB 的模型下到一半就断
+    // the timeout only covers "connecting": attaching it to fetch would abort the body too, and a 1.7GB model would die halfway
     const ctl = new AbortController();
     const connectTimer = setTimeout(() => ctl.abort(), 30_000);
     let res: Response;
@@ -173,20 +173,20 @@ export class Shelf {
     }
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
     if (have && res.status !== 206) {
-      // 这个源不支持续传：扔掉已下的，从头下
+      // this source doesn't support resuming: throw away the partial download and start over
       await res.body.cancel().catch(() => {});
       await unlink(part).catch(() => {});
       return this.fetchFile(url, target, f, progress);
     }
     const out = createWriteStream(part, { flags: have ? 'a' : 'w' });
-    // 磁盘满 / 文件被占时写盘会抛 'error'；没人接就会把整个 DSH 带崩
+    // writing to disk throws 'error' when the disk is full / the file is locked; with no handler it would crash the whole DSH
     const outErr = new Promise<never>((_, reject) => out.once('error', reject));
     let done = have;
     let last = 0;
     const reader = res.body.getReader();
     try {
       for (;;) {
-        // 下载中途卡住 60 秒就算失败（换下一个源或下次续传）
+        // stuck for 60 seconds mid-download counts as failure (switch to the next source or resume next time)
         let timer: ReturnType<typeof setTimeout> | undefined;
         const chunk = await Promise.race([
           reader.read(),
@@ -205,7 +205,7 @@ export class Shelf {
     progress(done);
     if (done !== f.size) throw new Error(`大小不对（${done} / ${f.size}）`);
     const sha = hash.digest('hex');
-    // sha256 留空 = 只校验大小（新模型还没算好指纹时用，老模型都有）
+    // empty sha256 = only verify the size (used for new models whose fingerprint isn't computed yet; older models all have one)
     if (f.sha256 && sha !== f.sha256) {
       await unlink(part).catch(() => {});
       throw new Error('校验不对（文件内容和预期的不一样）');
@@ -213,9 +213,9 @@ export class Shelf {
     await rename(part, target);
   }
 
-  /** 从电脑里已有的文件导入：在这些目录里（往下找三层）按文件名和大小找，sha256 对上就链接/拷贝过来。返回导入了哪些模型 */
+  /** import from files already on the computer: look in these directories (three levels deep) by filename and size; link/copy over when sha256 matches. Returns which models were imported */
   async importFrom(dirs: string[]): Promise<string[]> {
-    const found = new Map<string, string>(); // "名字|大小" → 路径
+    const found = new Map<string, string>(); // "name|size" → path
     const walk = async (dir: string, depth: number) => {
       const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
       for (const e of entries) {
@@ -254,7 +254,7 @@ export function sha256(file: string): Promise<string> {
   });
 }
 
-/** 同一块盘建硬链接（不占空间），不行就拷贝 */
+/** hard link when on the same disk (taking no extra space), otherwise copy */
 export async function linkOrCopy(from: string, to: string): Promise<void> {
   if (existsSync(to)) await unlink(to).catch(() => {});
   try {

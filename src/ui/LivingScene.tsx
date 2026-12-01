@@ -1,11 +1,11 @@
 /**
- * 会动的插画（WebGL）：像 Wallpaper Engine 的做法，不重画动画，而是按一张特效遮罩逐像素加动效。
- * 遮罩的四个通道（assets 里的 mask-*.png，和插画同比例）：
- *   R 随风摆   窗帘、藤叶、发梢：按位置错开相位的轻微横向摆动
- *   G 水面     两组波叠加去折射底图，越近波越大；太阳照到的亮处闪烁高光，声音大、打拍子时闪得更多
- *   B 窗玻璃   夜里的雨：玻璃上的水珠（折射窗外）、往下滑的雨滴和水痕，水珠以外是起雾的玻璃（模糊图）
- *   A 热气     茶杯上方往上飘的扭动
- * WebGL 不能用时退回一张静态图。
+ * Animated illustration (WebGL): like Wallpaper Engine, instead of redrawing the animation it adds per-pixel motion driven by an effect mask.
+ * The mask's four channels (mask-*.png in assets, same aspect ratio as the illustration):
+ *   R sway      curtains, vines, hair tips: a slight horizontal sway with phase offset by position
+ *   G water     two wave sets refract the base image, bigger waves closer up; highlights twinkle where sunlight hits, more when it is loud or on the beat
+ *   B glass     rain at night: droplets on the glass (refracting the outside), drops sliding down with trails, frosted glass (blurred image) elsewhere
+ *   A steam     wobbling heat rising above the teacup
+ * Falls back to a static image when WebGL is unavailable.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -34,13 +34,13 @@ varying vec2 vUv;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec2 hash2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
 
-// 玻璃上的雨：返回折射偏移（xy）和「这里是水」的程度（z）
+// rain on the glass: returns the refraction offset (xy) and how "wet" this spot is (z)
 vec3 rain(vec2 uv, float t) {
   float aspect = uRes.x / uRes.y;
   vec2 p = vec2(uv.x * aspect, uv.y);
   vec2 off = vec2(0.0);
   float wet = 0.0;
-  // 静止的小水珠
+  // still droplets
   for (int layer = 0; layer < 2; layer++) {
     float scale = layer == 0 ? 38.0 : 22.0;
     vec2 g = p * scale;
@@ -49,13 +49,13 @@ vec3 rain(vec2 uv, float t) {
     vec2 h = hash2(id + float(layer) * 17.0);
     vec2 c = (h - 0.5) * 0.7;
     float r = (0.1 + 0.18 * hash(id + 3.1)) * (layer == 0 ? 0.8 : 1.0);
-    float life = step(0.35, hash(id + floor(t * 0.05 + h.x)));   // 有的格子没有水珠，隔一阵换一批
+    float life = step(0.35, hash(id + floor(t * 0.05 + h.x)));   // some cells have no droplet; a fresh batch is picked every so often
     vec2 d = f - c;
     float inside = smoothstep(r, r * 0.6, length(d)) * life;
     off += d * inside * 0.9 / scale;
     wet = max(wet, inside);
   }
-  // 往下滑的雨滴：一列一列，各自速度不同，后面拖一条水痕
+  // sliding drops: column by column, each at its own speed, each dragging a trail behind it
   float cols = 26.0;
   float cx = floor(p.x * cols);
   float colSeed = hash(vec2(cx, 7.3));
@@ -92,7 +92,7 @@ void main() {
     off += vec2(0.0011 * h, 0.0009 * w2) * m.g;
     vec3 base = texture2D(uImg, uv + off).rgb;
     float bright = dot(base, vec3(0.299, 0.587, 0.114));
-    // 闪光：稀疏的圆点，只在画里本来就亮的水面（太阳、月亮照到的地方），一闪一闪
+    // sparkles: sparse dots only on already bright water in the art (where sun or moon hits), twinkling
     vec2 gp = uv * uRes / vec2(7.0, 4.0);
     vec2 cell = floor(gp);
     vec2 f = fract(gp) - 0.5;
@@ -117,7 +117,7 @@ void main() {
     vec3 fog = texture2D(uBlur, uv + off).rgb;
     vec3 clear = texture2D(uImg, uv + off).rgb;
     color = mix(clear, mix(mix(clear, fog, 0.6), sharp, r.z), m.b);
-    color += vec3(0.08, 0.1, 0.13) * r.z * m.b;   // 水珠边上一点反光
+    color += vec3(0.08, 0.1, 0.13) * r.z * m.b;   // a bit of reflection at the droplet edge
   } else {
     color = texture2D(uImg, uv + off).rgb;
   }
@@ -152,7 +152,7 @@ export function LivingScene({ image, mask, blur, rain, horizon, style }: Props) 
     if (!canvas) return;
     const gl = canvas.getContext('webgl', { antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: false });
     if (!gl) { setFailed(true); return; }
-    if (gl.isContextLost()) { setFailed(true); return; } // 复用到已经丢掉的上下文时别硬画
+    if (gl.isContextLost()) { setFailed(true); return; } // don't force drawing when reusing a context that has already been lost
     let raf = 0, alive = true;
     const compile = (type: number, src: string) => {
       const s = gl.createShader(type)!;
@@ -236,7 +236,7 @@ export function LivingScene({ image, mask, blur, rain, horizon, style }: Props) 
     return () => {
       alive = false;
       cancelAnimationFrame(raf);
-      // 别把上下文丢掉：同一个 canvas 再 getContext 会拿回一个已丢失的上下文，整块黑屏
+      // don't lose the context: calling getContext again on the same canvas returns an already-lost context and the whole thing goes black
     };
   }, [image, mask, blur, rain, horizon]);
 

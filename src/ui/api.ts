@@ -8,17 +8,17 @@ export interface Hit { bvid: string; page: number; title: string; up: string; du
 export type { LyricLine, Section, SongDetail, SongSummary } from '../library';
 export type { EditOp } from '../editor';
 
-/** 学歌每一步的分轨：原曲 → 伴奏 / 人声（含和声）→ 主唱 / 和声 → 干声（去混响） */
+/** Stems produced at each learning step: original → instrumental / vocals (with harmony) → lead / harmony → dry vocals (de-reverbed) */
 export type Stem = 'orig' | 'inst' | 'vocals' | 'lead' | 'back' | 'dry';
 
-/** 修音页要的：音高（base64 float32，10 ms 一帧）、调、做过的改动、歌词、有哪几轨 */
+/** What the pitch editor needs: pitch (base64 float32, one frame per 10 ms), key, edits made, lyrics, available tracks */
 export interface EditData {
   id: string; title: string; artist: string; durationSec: number; frames: number;
   raw: string; plan: string | null;
   state: { autoKey: number; key: number; ops: import('../editor').EditOp[] };
   lyrics: import('../library').LyricLine[];
   layers: Stem[];
-  /** 这次打开后保存过：歌库里的版本换了，试听要绕过缓存 */
+  /** Saved after this open: the library version changed, so previews must bypass the cache */
   savedAt?: number;
 }
 

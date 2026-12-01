@@ -1,5 +1,5 @@
 /**
- * 技能 singinglab-pitch：大肥鱼用对话修音时读的经验。写成事实和例子（她自己判断），用到才加载。
+ * Skill singinglab-pitch: the experience 大肥鱼 reads when editing pitch through conversation. Written as facts and examples (she judges for herself), loaded only when needed.
  */
 
 export const PITCH_SKILL = {

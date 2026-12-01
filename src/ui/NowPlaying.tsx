@@ -1,7 +1,7 @@
 /**
- * 正在播放：整页是场景（SceneView：大肥鱼坐在窗台听歌，歌词映在窗玻璃上），
- * 角落一张磨砂玻璃小卡片放控制：转着的小唱片、歌名、频谱、进度、按钮、音量。
- * 放歌时鼠标 4 秒不动，卡片和返回键淡出，整页就是一张会动的壁纸；一动鼠标又回来。
+ * Now playing: the whole page is the scene (SceneView: 大肥鱼 sits by the window sill listening, lyrics mirrored on the window glass),
+ * with a small frosted-glass card in the corner for controls: spinning little record, song title, spectrum, progress, buttons, volume.
+ * While playing, if the mouse stays still for 4 seconds the card and back button fade out and the page becomes a living wallpaper; moving the mouse brings them back.
  */
 
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -55,7 +55,7 @@ export function NowPlaying({ spec, onBack, theme, onTheme }: Props) {
   );
 }
 
-/** 放歌时鼠标、键盘一段时间没动 → true */
+/** true when the mouse and keyboard have been idle for a while during playback */
 function useIdle(playing: boolean): boolean {
   const [idle, setIdle] = useState(false);
   useEffect(() => {
@@ -95,7 +95,7 @@ function MiniDisc({ id }: { id: string | null }) {
   );
 }
 
-/** 歌名下面一排细细的频谱 */
+/** A row of thin spectrum bars under the song title */
 function Spectrum() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -146,7 +146,7 @@ function Progress() {
   const now = useRef<HTMLSpanElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [drag, setDragState] = useState<number | null>(null);
-  // 拖动位置先同步记在 ref 里：快速点一下时按下和松开之间可能还没重新渲染
+  // record the drag position in a ref synchronously: on a quick click no re-render may happen between press and release
   const dragRef = useRef<number | null>(null);
   const setDrag = (v: number | null) => {
     dragRef.current = v;
@@ -173,7 +173,7 @@ function Progress() {
   };
   const onDown = (e: React.PointerEvent) => {
     setDrag(at(e.clientX));
-    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* 拿不到捕获也照样能点 */ }
+    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* clicking still works even without pointer capture */ }
   };
   const onMove = (e: React.PointerEvent) => { if (dragRef.current !== null) setDrag(at(e.clientX)); };
   const onUp = (e: React.PointerEvent) => {
@@ -192,7 +192,7 @@ function Progress() {
   );
 }
 
-/** 歌单抽屉：不用回歌库也能换歌。默认列的是播放队列，搜索时搜整个歌库 */
+/** Playlist drawer: switch songs without going back to the library. By default it lists the play queue; searching searches the whole library */
 function Playlist({ open, side, onClose }: { open: boolean; side: 'left' | 'right'; onClose: () => void }) {
   const engine = getEngine();
   const s = useSyncExternalStore(engine.subscribe, engine.getState);
@@ -207,7 +207,7 @@ function Playlist({ open, side, onClose }: { open: boolean; side: 'left' | 'righ
   }, [q, s.queue, s.songs, byId]);
   const currentId = s.current?.id ?? s.queue[s.index];
 
-  // 打开时把正在放的那首滚到视线里
+  // scroll the currently playing song into view when opened
   useEffect(() => {
     if (!open || q) return;
     const el = listRef.current?.querySelector('.is-current') as HTMLElement | null;

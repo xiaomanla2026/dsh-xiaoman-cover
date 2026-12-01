@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""ROCm torch 的 torch.distributed 是残缺的，补上 MSST 需要的几个属性后跑 inference.py"""
+"""ROCm torch has a broken torch.distributed; patch the few attributes MSST needs, then run inference.py"""
 import os, sys, runpy
 import torch
 import torch.distributed as dist

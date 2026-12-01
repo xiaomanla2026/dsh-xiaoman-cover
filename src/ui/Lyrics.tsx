@@ -1,8 +1,8 @@
 /**
- * 歌词：当前行在视线上方三分之一处，逐字填亮；前后行变淡、越远越糊。
- * 换行时每一行依次滑过去（后面的行晚一点出发），像一串有弹性的珠子。
- * 两句之间空了 5 秒以上，中间放三个呼吸的点，按间奏的进度一个个亮起来。
- * 每帧只改样式，不让 React 重新渲染。
+ * Lyrics: the current line sits one third above the sight line and fills in character by character; neighboring lines fade and blur with distance.
+ * On a line change every line slides over in turn (later lines start a little later), like a string of elastic beads.
+ * When two lines are more than 5 seconds apart, three breathing dots sit between them and light up one by one with the interlude's progress.
+ * Each frame only tweaks styles, never makes React re-render.
  */
 
 import React, { useEffect, useMemo, useRef } from 'react';
@@ -32,7 +32,7 @@ function buildItems(lines: LyricLine[]): Item[] {
   return items;
 }
 
-/** 当前该亮的一项：最后一个已经开始的 */
+/** The item that should be lit now: the last one that has started */
 function currentIndex(items: Item[], t: number): number {
   let lo = 0, hi = items.length;
   while (lo < hi) {
@@ -66,7 +66,7 @@ export function Lyrics({ song, variant = 'stage' }: Props) {
     const measure = () => {
       tops = rows.current.map((r) => r?.offsetTop ?? 0);
       heights = rows.current.map((r) => r?.offsetHeight ?? 0);
-      cur = -2; // 下一帧重新排位置
+      cur = -2; // re-position on the next frame
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -112,7 +112,7 @@ export function Lyrics({ song, variant = 'stage' }: Props) {
         cur = index;
         place(index, jump && engine.state.playing === false);
       }
-      // 当前一行逐字填色
+      // fill the current line character by character
       const item = items[index];
       if (!item) return;
       if (item.kind === 'gap') {

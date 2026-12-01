@@ -1,34 +1,34 @@
 /**
- * dsh-xiaoman-sing 宿主端：歌库、音频、封面的路由。网页端（client.tsx）是播放器。
+ * dsh-xiaoman-sing host side: routes for library, audio and covers. The web side (client.tsx) is the player.
  *
- *   GET  /api/dsh-xiaoman-sing/library          歌库列表（摘要，新学的在前）
- *   GET  /api/dsh-xiaoman-sing/song?id=…        一首歌：歌词（逐字时间）、节拍、段落
- *   GET  /api/dsh-xiaoman-sing/audio?id=…       她唱的混音 mix.mp3，支持 Range（拖进度条）
- *   GET  /api/dsh-xiaoman-sing/cover?id=…       封面（B 站视频封面，第一次取时缓存到本地）
- *   GET  /api/dsh-xiaoman-sing/settings         设置；POST 同路径改设置
- *   POST /api/dsh-xiaoman-sing/search  {q}      在 B 站搜视频（q 是 BV 号或链接时直接给那个视频）
- *   POST /api/dsh-xiaoman-sing/learn   {bvid, page?, title, artist?, autoplay?, relearn?}   学一首（排队）；relearn = 会唱也重学
- *   GET  /api/dsh-xiaoman-sing/jobs             学歌进度：正在学的、排队的、最近学完的
- *   POST /api/dsh-xiaoman-sing/cancel  {id}     取消一首
- *   GET  /api/dsh-xiaoman-sing/studio           学歌准备好了没有、缺什么、环境/模型/声音/配方的状态
- *   POST /api/dsh-xiaoman-sing/prepare          一键准备：装环境、下当前配方要的模型（后台做，进度看 studio）
- *   GET  /api/dsh-xiaoman-sing/train            训练音色模型的状态（排队/预处理/训练/完成）
- *   POST /api/dsh-xiaoman-sing/train-start      开始训练：{datasetDir, name?, epochs?}（干声目录）
- *   POST /api/dsh-xiaoman-sing/recipe  {id, custom?}   换配方
- *   POST /api/dsh-xiaoman-sing/model   {id}     下一个模型
- *   POST /api/dsh-xiaoman-sing/import  {dirs}   从电脑里已有的文件导入模型
- *   POST /api/dsh-xiaoman-sing/voice?kind=model|index&name=…&id=…   上传声音文件（请求体就是文件）
- *   POST /api/dsh-xiaoman-sing/voice-import {path, name?}   从电脑上的路径导入声音
+ *   GET  /api/dsh-xiaoman-sing/library          library list (summaries, newest first)
+ *   GET  /api/dsh-xiaoman-sing/song?id=…        one song: lyrics (per-character timing), beats, sections
+ *   GET  /api/dsh-xiaoman-sing/audio?id=…       her mixed mix.mp3, supports Range (seek bar)
+ *   GET  /api/dsh-xiaoman-sing/cover?id=…       cover (Bilibili video cover, cached locally on first fetch)
+ *   GET  /api/dsh-xiaoman-sing/settings         settings; POST the same path to change settings
+ *   POST /api/dsh-xiaoman-sing/search  {q}      search videos on Bilibili (if q is a BV number or link, return that video directly)
+ *   POST /api/dsh-xiaoman-sing/learn   {bvid, page?, title, artist?, autoplay?, relearn?}   learn one (queued); relearn = relearn even if already known
+ *   GET  /api/dsh-xiaoman-sing/jobs             learning progress: learning now, queued, recently finished
+ *   POST /api/dsh-xiaoman-sing/cancel  {id}     cancel one
+ *   GET  /api/dsh-xiaoman-sing/studio           whether learning is ready, what's missing, status of environment/models/voices/recipe
+ *   POST /api/dsh-xiaoman-sing/prepare          one-click prepare: install environment, download models the current recipe needs (done in background, progress via studio)
+ *   GET  /api/dsh-xiaoman-sing/train            timbre model training status (queued/preprocessing/training/done)
+ *   POST /api/dsh-xiaoman-sing/train-start      start training: {datasetDir, name?, epochs?} (clean vocal directory)
+ *   POST /api/dsh-xiaoman-sing/recipe  {id, custom?}   switch recipe
+ *   POST /api/dsh-xiaoman-sing/model   {id}     download a model
+ *   POST /api/dsh-xiaoman-sing/import  {dirs}   import models from files already on the computer
+ *   POST /api/dsh-xiaoman-sing/voice?kind=model|index&name=…&id=…   upload a voice file (the request body is the file)
+ *   POST /api/dsh-xiaoman-sing/voice-import {path, name?}   import a voice from a path on the computer
  *   POST /api/dsh-xiaoman-sing/voice-use {id} / voice-remove {id} / voice-rename {id, name}
  *
- * 修音页（一首歌学的时候留下了 edit/ 才能修，见 editor.ts）：
- *   GET  /api/dsh-xiaoman-sing/edit?id=…                 音高（测到的 raw、自动修过的 plan，base64 float32，10 ms 一帧）、调、做过的改动、歌词
- *   GET  /api/dsh-xiaoman-sing/edit-spec?id=…&layer=…    频谱图 PNG，学歌每一步的分轨：orig 原曲 / inst 伴奏 / vocals 人声（含和声）/ lead 主唱 / back 和声 / dry 干声
- *   GET  /api/dsh-xiaoman-sing/edit-audio?id=…&name=…    上面这些分轨的音频；accomp 伴奏 + 和声（&key= 移到这个调）；phrase 刚渲染的那一句
- *   POST /api/dsh-xiaoman-sing/edit-phrase {id, start, end, f0, key}   用她的声音渲染这一句（和伴奏混好）
- *   POST /api/dsh-xiaoman-sing/edit-save   {id, f0, key, ops}           整首重新转、重新混音，换掉 mix.mp3
+ * Pitch page (only songs that left an edit/ when learned can be edited, see editor.ts):
+ *   GET  /api/dsh-xiaoman-sing/edit?id=…                 pitch (measured raw, auto-corrected plan, base64 float32, 10 ms per frame), key, edits made, lyrics
+ *   GET  /api/dsh-xiaoman-sing/edit-spec?id=…&layer=…    spectrogram PNG, stems from each learning step: orig original / inst accompaniment / vocals vocals (with harmony) / lead main vocal / back harmony / dry dry vocal
+ *   GET  /api/dsh-xiaoman-sing/edit-audio?id=…&name=…    audio of the stems above; accomp accompaniment + harmony (&key= shift to this key); phrase the just-rendered line
+ *   POST /api/dsh-xiaoman-sing/edit-phrase {id, start, end, f0, key}   render this line with her voice (mixed with the accompaniment)
+ *   POST /api/dsh-xiaoman-sing/edit-save   {id, f0, key, ops}           re-convert and re-mix the whole song, replacing mix.mp3
  *
- * 数据目录：DSH_HOME/dsh-xiaoman-sing。歌库目录默认是其中的 songs，设置里可以再加别的目录（只读）。
+ * Data directory: DSH_HOME/dsh-xiaoman-sing. The library directory defaults to songs inside it; more directories can be added in settings (read-only).
  */
 
 import { createReadStream, existsSync } from 'node:fs';
@@ -54,16 +54,16 @@ export const inject = ['connection'];
 
 export interface HostConnection {
   fetch: { register(route: { path: string; methods: string[]; requestBody: 'buffered'; fetch: (request: Request) => Response | Promise<Response> }): () => void };
-  /** 0.2.2 及以前：返回 403/401 或 undefined（放行） */
+  /** 0.2.2 and earlier: returns 403/401 or undefined (allow) */
   requestRejection?: (request: Request) => number | undefined;
-  /** 0.2.3 起：返回 { peer } 或 { rejection } */
+  /** since 0.2.3: returns { peer } or { rejection } */
   admit?: (request: Request) => { rejection?: number } | undefined;
 }
 
 /**
- * 宿主准入：和宿主自己的 API 走同一道门（Host/Origin 围栏 + 浏览器登录）。
- * 0.2.2 及以前用 requestRejection（403/401/undefined），0.2.3 起改用 admit（{ rejection } / { peer }）。
- * 拿不到连接、接口缺失或抛错都直接拒绝，不退回只看 Host、Origin 或回环地址。
+ * Host admission: goes through the same gate as the host's own API (Host/Origin fence + browser login).
+ * 0.2.2 and earlier used requestRejection (403/401/undefined); since 0.2.3 it uses admit ({ rejection } / { peer }).
+ * No connection, a missing API or a throw all reject directly — never fall back to checking only Host, Origin or the loopback address.
  */
 export function hostDenied(connection: HostConnection | undefined, request: Request): number | undefined {
   if (!connection) return 403;
@@ -84,49 +84,49 @@ interface HostContext {
   effect(effect: () => () => void, label?: string): unknown;
   get(name: string): unknown;
   connection: HostConnection;
-  /** 给别的插件用的服务：别的插件 ctx.get('dsh-xiaoman-sing') 就能拿到 */
+  /** service for other plugins: another plugin gets it with ctx.get('dsh-xiaoman-sing') */
   provide(name: string, value: unknown): unknown;
 }
 
 /**
- * 本机工具链路径。这套链路默认按作者的机器写死了几处绝对路径，换机器只改设置里的这几项，代码不用动。
- * 留空 = 用包内 / 本机默认值：留空时插件会明确告诉你缺哪一项，而不是直接崩。
+ * Local toolchain paths. This pipeline hard-codes several absolute paths for the author's machine by default; on another machine only change these settings, no code changes needed.
+ * Empty = use bundled / local defaults: when empty the plugin tells you exactly which item is missing instead of crashing.
  */
 export interface ToolPaths {
-  /** MSST-GUI 的 python（分离、拆主唱、去混响都用它跑） */
+  /** MSST-GUI's python (used for separation, vocal extraction and dereverb) */
   msstPython: string;
-  /** MSST-GUI 根目录（inference.py 所在） */
+  /** MSST-GUI root directory (where inference.py lives) */
   msstHome: string;
-  /** 启动脚本，空 = 包里自带的 assets/sing/run_msst.py */
+  /** launcher script; empty = the bundled assets/sing/run_msst.py */
   msstEntry: string;
-  /** 六轨分离的配置与权重 */
+  /** six-stem separation config and weights */
   logicCfg: string;
   logicCkpt: string;
-  /** 拆主唱的配置与权重 */
+  /** vocal extraction config and weights */
   karaCfg: string;
   karaCkpt: string;
-  /** 去混响的配置与权重 */
+  /** dereverb config and weights */
   dereverbCfg: string;
   dereverbCkpt: string;
-  /** Diffusion-SVC 桥地址，空 = http://127.0.0.1:9881 */
+  /** Diffusion-SVC bridge address; empty = http://127.0.0.1:9881 */
   svcUrl: string;
-  /** 桥用的音色模型（自己训出来的 .pt），空 = 桥自己默认 */
+  /** timbre model used by the bridge (a .pt trained by ourselves); empty = the bridge's own default */
   svcCkpt: string;
-  /** Vulkan 版 whisper.cpp 的 whisper-cli.exe：AMD 显卡靠它认歌词，空 = 用 faster-whisper（只吃 N 卡） */
+  /** Vulkan build of whisper.cpp's whisper-cli.exe: AMD cards rely on it for lyrics; empty = use faster-whisper (NVIDIA only) */
   whisperCli: string;
-  /** whisper.cpp 的模型（ggml-large-v3.bin 之类），要跟 whisperCli 一起填 */
+  /** whisper.cpp model (ggml-large-v3.bin etc.), must be filled together with whisperCli */
   whisperGgml: string;
-  /** audio.cpp 的 audiocpp_cli.exe（Qwen3-ASR 听词 + Qwen3-ForcedAligner 对时间，比 whisper 快）；空 = <数据目录>/asr/audiocpp_cli.exe */
+  /** audio.cpp's audiocpp_cli.exe (Qwen3-ASR for lyrics + Qwen3-ForcedAligner for timing, faster than whisper); empty = <data dir>/asr/audiocpp_cli.exe */
   asrCli: string;
-  /** Qwen3-ASR 的 gguf（听词）；空 = <数据目录>/asr/qwen3-asr-1.7b-q8_0.gguf */
+  /** Qwen3-ASR gguf (lyrics); empty = <data dir>/asr/qwen3-asr-1.7b-q8_0.gguf */
   asrModel: string;
-  /** Qwen3-ForcedAligner 的 gguf（对时间）；空 = <数据目录>/asr/qwen3-forced-aligner-0.6b-q8_0.gguf */
+  /** Qwen3-ForcedAligner gguf (timing); empty = <data dir>/asr/qwen3-forced-aligner-0.6b-q8_0.gguf */
   asrAligner: string;
 }
 
-/** lib/index.js 旁边的 ../assets */
+/** ../assets next to lib/index.js */
 const assetsDir = fileURLToPath(new URL('../assets/', import.meta.url));
-/** 学歌引擎（MSST / Applio 的推理代码，开源版给外人的）：lib/index.js 旁边的 ../engine */
+/** song-learning engine (inference code for MSST / Applio, the open-source part given to outsiders): ../engine next to lib/index.js */
 const engineDir = fileURLToPath(new URL('../engine/', import.meta.url));
 
 const EMPTY_PATHS: ToolPaths = {
@@ -134,31 +134,31 @@ const EMPTY_PATHS: ToolPaths = {
 };
 
 export interface Settings {
-  /** 额外的歌库目录（只读），排在自己的 songs 后面 */
+  /** extra library directories (read-only), listed after its own songs */
   libraries: string[];
-  /** 学歌：装好 librosa、torch 的 Python */
+  /** song learning: a Python with librosa and torch installed */
   python: string;
-  /** 学歌：sing.json（分离、拆主唱、去混响、换声桥、whisper 模型的路径） */
+  /** song learning: sing.json (paths for separation, vocal extraction, dereverb, the voice-conversion bridge and the whisper model) */
   config: string;
-  /** 学歌放到另一台机器：user@host:port；空 = 在本机学 */
+  /** learn on another machine: user@host:port; empty = learn locally */
   remote: string;
-  /** 最长学几秒的歌 */
+  /** longest song to learn, in seconds */
   maxSec: number;
-  /** 学好的歌放哪（空 = <数据目录>/songs）。学歌程序在 Windows、DSH 在 WSL 时要放在两边都读得到的盘上 */
+  /** where learned songs go (empty = <data dir>/songs). When the learning program runs on Windows and DSH on WSL, put it on a disk readable from both sides */
   songsDir: string;
-  /** 学歌配方（默认「推荐」） */
+  /** learning recipe (default "recommended") */
   recipe: RecipeChoice;
-  /** 用哪个声音（空 = 最新导入的那个） */
+  /** which voice to use (empty = the most recently imported one) */
   voice: string | null;
-  /** 模型镜像（我们在 ModelScope 上的），空 = 用目录里写的 */
+  /** model mirror (ours on ModelScope); empty = use the one written in the catalog */
   mirror: string;
-  /** 本机工具链路径（空 = 包内默认） */
+  /** local toolchain path (empty = bundled default) */
   paths: ToolPaths;
 }
 
 const DEFAULTS: Settings = { libraries: [], python: '', config: '', remote: '', maxSec: 600, songsDir: '', recipe: { id: 'recommended' }, voice: null, mirror: '', paths: EMPTY_PATHS };
 
-// 2026-11-29 fork 自 dsh-singinglab：沿用旧家目录（歌库/声音/模型都在里面），DSH_SING_HOME 可覆盖
+// 2026-11-29 forked from dsh-singinglab: reuse the old home directory (library/voices/models all live there); DSH_SING_HOME can override
 const dataDir = process.env.DSH_SING_HOME ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-singinglab');
 const ASSET_TYPES: Record<string, string> = {
   '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
@@ -182,7 +182,7 @@ function normalize(raw: any): Settings {
     paths: {
       msstPython: str(raw?.paths?.msstPython, EMPTY_PATHS.msstPython),
       msstHome: str(raw?.paths?.msstHome, EMPTY_PATHS.msstHome),
-      // 没填就用包里自带的启动脚本：它只负责找到 inference.py，路径可移植
+      // if empty, use the bundled launcher script: it only has to locate inference.py, so the path stays portable
       msstEntry: str(raw?.paths?.msstEntry, '') || join(assetsDir, 'sing', 'run_msst.py'),
       logicCfg: str(raw?.paths?.logicCfg, EMPTY_PATHS.logicCfg),
       logicCkpt: str(raw?.paths?.logicCkpt, EMPTY_PATHS.logicCkpt),
@@ -203,7 +203,7 @@ function normalize(raw: any): Settings {
 
 async function readSettings(): Promise<Settings> {
   try {
-    // Windows PowerShell 写的文件常带 BOM
+    // files written by Windows PowerShell often carry a BOM
     return normalize(JSON.parse((await readFile(settingsFile, 'utf8')).replace(/^\uFEFF/, '')));
   } catch {
     return { ...DEFAULTS };
@@ -213,7 +213,7 @@ async function readSettings(): Promise<Settings> {
 const songsDirOf = (s: Settings) => s.songsDir || join(dataDir, 'songs');
 const libraryDirs = (s: Settings) => [songsDirOf(s), ...s.libraries];
 
-/** 音频按 Range 回一段；浏览器拖进度条、边下边放都靠它 */
+/** serve a chunk of audio according to Range; the browser's seek bar and progressive playback rely on it */
 async function serveFile(request: Request, file: string, type: string, cache = 'private, max-age=3600'): Promise<Response> {
   const size = (await stat(file)).size;
   const range = request.headers.get('range')?.match(/^bytes=(\d*)-(\d*)$/);
@@ -238,7 +238,7 @@ export function apply(ctx: HostContext): void {
   const bili = new Bili();
   let learner: Learner | null = null;
   let studio: Studio | null = null;
-  // 写设置：串成队列（两个请求交错会互相覆盖），先写临时文件再改名（写一半崩了不会丢配置）
+  // writing settings: chain into a queue (interleaved requests would overwrite each other), write a temp file first then rename (a crash mid-write won't lose the config)
   let saveChain: Promise<void> = Promise.resolve();
   const save = (): Promise<void> => {
     saveChain = saveChain.catch(() => undefined).then(async () => {
@@ -273,8 +273,8 @@ export function apply(ctx: HostContext): void {
   })();
   runtime.ready = ready;
 
-  // 给别的插件用：QQ 点歌这类插件通过 ctx.get('dsh-xiaoman-sing') 直接搜歌、学歌、看进度、取成品。
-  // 不走 HTTP：DSH 每次重启端口都会变，进程内拿服务才不会因为端口变了就断。
+  // for other plugins: plugins like QQ song request use ctx.get('dsh-xiaoman-sing') to search, learn, check progress and fetch results directly.
+  // no HTTP: the DSH port changes on every restart, so taking the service in-process never breaks when the port changes.
   ctx.provide('dsh-xiaoman-sing', {
     ready,
     async search(query: string) {
@@ -294,7 +294,7 @@ export function apply(ctx: HostContext): void {
       await ready;
       return { jobs: learner?.jobs ?? [], missing: await studio!.check() };
     },
-    /** 学完的成品在哪：<歌库>/<id>/mix.mp3；没有就 null */
+    /** where a finished song is: <library>/<id>/mix.mp3; null if absent */
     async songFile(id: string) {
       await ready;
       for (const dir of libraryDirs(settings)) {
@@ -350,12 +350,12 @@ export function apply(ctx: HostContext): void {
     const id = idOf(request);
     if (!validId(id)) return json({ ok: false, error: 'bad id' }, 400);
     const file = await library.audioPath(id);
-    // 修音保存后 mix.mp3 会换：不让浏览器拿旧的缓存
+    // after a pitch save mix.mp3 changes: don't let the browser serve the old cache
     return file ? serveFile(request, file, 'audio/mpeg', 'no-cache') : json({ ok: false, error: '没有音频' }, 404);
   });
 
-  // ── 修音页 ──
-  /** 能修的歌：在自己的歌库目录里（别的目录只读），学的时候留下了 edit/ */
+  // ── pitch page ──
+  /** songs that can be edited: in its own library directory (others are read-only), with an edit/ left from learning */
   const editable = async (id: string | null) => {
     if (!validId(id)) throw new Error('bad id');
     const dir = await library.dirOf(id);
@@ -366,14 +366,14 @@ export function apply(ctx: HostContext): void {
     return { dir, edit: editDir(dir), rt: await studio!.editRuntime(dir) };
   };
   const f0In = (s: unknown) => (typeof s === 'string' && s.length < 4_000_000 ? s : null);
-  /** 学歌每一步的分轨（按流水线的顺序）；以前学的歌可能只有其中几轨 */
+  /** stems from each learning step (in pipeline order); songs learned earlier may have only some of them */
   const STEMS: Array<[string, string, string]> = [
     ['orig', 'orig.mp3', 'audio/mpeg'], ['inst', 'inst.mp3', 'audio/mpeg'], ['vocals', 'vocals.mp3', 'audio/mpeg'],
     ['lead', 'lead.mp3', 'audio/mpeg'], ['back', 'back.mp3', 'audio/mpeg'], ['dry', 'dry.flac', 'audio/flac'],
   ];
   const stemsIn = async (edit: string) => (await Promise.all(STEMS.map(async ([k, f]) => ((await stat(join(edit, f)).then(() => true, () => false)) ? k : null)))).filter((k): k is string => !!k);
 
-  // 大肥鱼修音用：和修音页同一份数据、同一个常驻进程
+  // for 大肥鱼's pitch editing: same data and same resident process as the pitch page
   runtime.pitch = {
     async open(id) {
       const { dir, edit } = await editable(id);
@@ -400,7 +400,7 @@ export function apply(ctx: HostContext): void {
       const info = await worker.call(rt, { cmd: 'info', dir: edit, cfg: rt.cfg });
       const [raw, plan, state, song] = await Promise.all([readNpy(join(edit, 'raw.npy')), readNpy(join(edit, 'plan.npy')), readEditState(dir), library.detail(id!)]);
       if (!raw) return json({ ok: false, error: '没有测到的音高' }, 500);
-      // 后台先把声音模型、移好调的伴奏准备好（排在队里，第一句试听会等它）
+      // prepare the voice model and the transposed accompaniment in the background first (queued; the first phrase preview waits for it)
       void worker.call(rt, { cmd: 'warm', dir: edit, cfg: rt.cfg, key: state.key }).catch(() => {});
       return json({
         ok: true, id, title: song?.title ?? id, artist: song?.artist ?? '', durationSec: info.durationSec, frames: info.frames,
@@ -459,19 +459,19 @@ export function apply(ctx: HostContext): void {
     const id = idOf(request);
     if (!validId(id)) return json({ ok: false, error: 'bad id' }, 400);
     const song = await library.detail(id);
-    // 还在学的歌（歌库里还没有）也给封面：id 就是 <BV号>-p<分P>
+    // songs still learning (not yet in the library) also get a cover: id is <BV>-p<part>
     const bvid = song?.bvid ?? /^(BV[0-9A-Za-z]{10})-p\d+$/.exec(id)?.[1] ?? null;
     const bytes = bvid ? await covers.get(bvid) : null;
     if (bytes) return new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
-    // 本地文件学的歌（没有 B 站封面）：先用学歌时从音频里抽出来的专辑封面
+    // songs learned from local files (no Bilibili cover): first use the album cover extracted from the audio during learning
     const coverDir = join(songsDirOf(settings), id);
     const coverFile = join(coverDir, 'cover.jpg');
     const localCover = await readFile(coverFile).catch(() => null);
     if (localCover) return new Response(localCover as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
-    // 没有专辑封面就按歌名生成一张（深蓝底 + 歌名，PIL），缓存成 cover.jpg，只生成一次
+    // with no album cover, generate one from the song title (dark blue background + title, PIL), cache as cover.jpg, generated only once
     if (song && existsSync(coverDir)) {
-      // 网上找：QQ 音乐优先，网易云兜底（下载的音乐内嵌封面常被换成广告，不用它）
-      // 没有歌手名就别搜：同名歌太多（搜「轻轻」会拿到别人的版本），找不到歌手就老实生成背景图
+      // search the web: QQ Music first, NetEase Cloud Music fallback (embedded covers in downloaded music are often replaced by ads, don't use them)
+      // without an artist name don't search: too many songs share titles (searching "轻轻" gets someone else's version); if no artist is found, honestly generate a background image
       const online = song.artist ? await covers.search(song.title, song.artist).catch(() => null) : null;
       if (online) {
         await writeFile(coverFile, online).catch(() => {});
@@ -496,7 +496,7 @@ export function apply(ctx: HostContext): void {
     return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
   });
 
-  // 插件自带的美术（场景插画、scene.json），在包里的 assets 目录
+  // artwork bundled with the plugin (scene illustrations, scene.json), in the assets directory inside the package
   route('/api/dsh-xiaoman-sing/asset', ['GET'], async (request) => {
     const name = new URL(request.url).searchParams.get('name');
     if (!name || !/^[\w.-]{1,80}$/.test(name) || name.startsWith('.')) return json({ ok: false, error: 'bad name' }, 400);
@@ -516,7 +516,7 @@ export function apply(ctx: HostContext): void {
     return json({ ok: true, settings, dataDir, missing: await studio!.check() });
   });
 
-  // B 站搜索结果的封面：由这边去取（只认 B 站图床），浏览器直连图床时常拿不到
+  // covers for Bilibili search results: fetched here (only Bilibili's image CDN is accepted); the browser often can't reach the CDN directly
   route('/api/dsh-xiaoman-sing/img', ['GET'], async (request) => {
     const u = new URL(request.url).searchParams.get('u') ?? '';
     if (!/^https:\/\/i\d\.hdslb\.com\/bfs\/[\w/.-]+\.(?:jpe?g|png|webp)$/i.test(u)) return json({ ok: false, error: 'bad url' }, 400);
@@ -562,15 +562,15 @@ export function apply(ctx: HostContext): void {
   });
 
   route('/api/dsh-xiaoman-sing/jobs', ['GET'], async (request) => {
-    // 网页带上它已经执行过的最后一条指令编号，这里只给新的（她说「放这首」）
+    // the page sends the last command id it has executed; only new ones are returned here (she says "play this song")
     const after = Number(new URL(request.url).searchParams.get('after') ?? 0);
     return json({ ok: true, jobs: learner?.jobs ?? [], missing: await studio!.check(), commands: runtime.commands.filter((c) => c.id > after) });
   });
 
-  // ── 学歌准备 ──
+  // ── song-learning setup ──
   route('/api/dsh-xiaoman-sing/studio', ['GET'], async () => json({ ok: true, ...(await studio!.status()) }));
 
-  // 换声模型：把训练出来的 .pt 交给桥。桥收到后重启引擎、用新模型起，下一次学歌就是这个音色
+  // voice-conversion model: hand the trained .pt to the bridge. The bridge restarts the engine with the new model, and the next song learned uses this timbre
   route('/api/dsh-xiaoman-sing/svc-model', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { path?: string };
     const ckpt = (body.path ?? '').trim();
@@ -598,7 +598,7 @@ export function apply(ctx: HostContext): void {
     return json({ ok: true, started: true });
   });
 
-  // ── 训练音色模型（官方 6.3：proprocess → train_reflow）──
+  // ── train timbre model (official 6.3: proprocess → train_reflow) ──
   route('/api/dsh-xiaoman-sing/train', ['GET'], async () => json({ ok: true, ...studio!.trainer.snapshot() }));
   route('/api/dsh-xiaoman-sing/train-start', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { datasetDir?: string; name?: string; epochs?: number };

@@ -1,11 +1,11 @@
 /**
- * 播放页的场景：插画铺满，整幅画极慢地呼吸、跟着鼠标轻轻错动（视差）。叠在画上的层：
- *   光束   窗外照进来的斜光，打拍子时亮一点
- *   微尘   光束里飘的小亮点
- *   海面   海上一闪一闪的反光，副歌、声音大时多一些
- *   唱片   窗台唱片机上那张唱片在转（scene.json 里写了位置才有）
- *   歌词   映在窗玻璃上
- * 这些层和插画在同一个会动的容器里，所以呼吸、视差时一起动，对得上画。
+ * Scene for the playing page: the illustration fills the screen, breathing very slowly and shifting gently with the mouse (parallax). Layers on top of it:
+ *   beam    slanted light coming in through the window, brighter on the beat
+ *   dust    tiny bright specks floating in the beam
+ *   sea     shimmering reflections on the sea, more of them in the chorus and when it is loud
+ *   record  the record spinning on the window-sill turntable (only if scene.json gives its position)
+ *   lyrics  mirrored on the window glass
+ * These layers live in the same animated container as the illustration, so they breathe and parallax together and stay aligned with the art.
  */
 
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -30,7 +30,7 @@ export function SceneView({ spec, song }: Props) {
     const measure = () => {
       const w = el.clientWidth, h = el.clientHeight;
       setSize({ w, h });
-      // 多放大 8%，给呼吸、漂移和视差留边，不露底
+      // scale up 8% extra to leave margin for breathing, drift and parallax without revealing the edges
       const pl = place(spec, w * 1.08, h * 1.08);
       setP({ scale: pl.scale, left: pl.left - w * 0.04, top: pl.top - h * 0.04 });
     };
@@ -40,7 +40,7 @@ export function SceneView({ spec, song }: Props) {
     return () => ro.disconnect();
   }, [spec]);
 
-  // 呼吸 + 视差：直接改 transform，不走 React
+  // breathing + parallax: tweak transform directly, bypassing React
   useEffect(() => {
     const el = box.current, w = world.current;
     if (!el || !w) return;
@@ -57,7 +57,7 @@ export function SceneView({ spec, song }: Props) {
       if (reduce) return;
       cx += (mx - cx) * 0.04;
       cy += (my - cy) * 0.04;
-      // 呼吸：约 9 秒一吸一呼，放大 0～3%；再加一点慢慢的漂移，鼠标不动时画面也是活的
+      // breathing: one inhale/exhale every ~9 s, zoom 0-3%; plus a slow drift so the frame stays alive even when the mouse is still
       const breath = 0.5 - 0.5 * Math.cos((now / 9000) * Math.PI * 2);
       const s = 1.004 + 0.026 * breath;
       const dx = 14 * Math.sin(now / 13000) - cx * 9;
@@ -99,7 +99,7 @@ export function SceneView({ spec, song }: Props) {
   );
 }
 
-/** 微尘（光束里）和海面闪光，一张画布 */
+/** Dust (in the beam) and sea shimmer, one canvas */
 function Sparkles({ spec, p, w, h }: { spec: SceneSpec; p: Placement; w: number; h: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -136,7 +136,7 @@ function Sparkles({ spec, p, w, h }: { spec: SceneSpec; p: Placement; w: number;
       const chorus = song?.sections.some((s) => s.kind === 'chorus' && t >= s.startSec && t < s.endSec) ?? false;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, w, h);
-      // 微尘
+      // dust
       if (beam) {
         for (const m of motes) {
           m.x += m.vx * dt * 6; m.y += m.vy * dt * 6;
@@ -150,11 +150,11 @@ function Sparkles({ spec, p, w, h }: { spec: SceneSpec; p: Placement; w: number;
           g.fill();
         }
       }
-      // 海面闪光
+      // sea shimmer
       if (sea) {
         const rate = (playing ? 5 : 2) + energy * 14 + (chorus ? 6 : 0) + pulse * 10;
         if (Math.random() < rate * dt) {
-          // 越靠近海平线越小
+          // smaller closer to the horizon
           const yy = Math.random();
           glints.push({ x: Math.random(), y: yy, life: 1, size: 1.2 + yy * 3.2 });
         }
@@ -181,7 +181,7 @@ function Sparkles({ spec, p, w, h }: { spec: SceneSpec; p: Placement; w: number;
   return <canvas className="sl-sparkles" ref={ref} />;
 }
 
-/** 窗台唱片机上那张唱片：画里的唱片和唱臂不动，放歌时在上面叠一层转着的反光；俯视有透视，所以是压扁的圆 */
+/** The record on the window-sill turntable: the record and tonearm in the art stay still; while playing, a rotating sheen is overlaid on it; seen from above with perspective, so it is a flattened ellipse */
 function Turntable({ spec, p }: { spec: SceneSpec; p: Placement }) {
   const engine = getEngine();
   const playing = useSyncExternalStore(engine.subscribe, () => engine.state.playing);

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""把一首歌做成歌曲包：分离、拆主唱、去混响、修音高、定调、换声、节拍分析、混音。
+"""Turn a song into a song package: separate, split lead, dereverb, pitch-fix, key detection, voice conversion, beat analysis, mix.
 
-一次处理一首，每步做完写一行 JSON 到 stdout，身体或人都能看进度：
+Process one song at a time; after each step write one JSON line to stdout so the body or a human can follow progress:
     {"step": "separate", "state": "done", "sec": 22.1}
 
-    python prepare.py --config sing.json --audio song.wav --out songs/<id> --title 歌名
+    python prepare.py --config sing.json --audio song.wav --out songs/<id> --title <title>
 
-中间文件留在 <out>/work，同一步已有结果就跳过；成功后删掉 work，只留 song.json、mix.mp3，
-和修音页要用的 <out>/edit（干声、原人声、和声、伴奏、测到的和修过的音高；配置 keepEdit: false 就不留）。
-配置见 sing.example.json。没配 karaoke、dereverb 就跳过这一步。
+Intermediate files stay in <out>/work; a step with an existing result is skipped. On success delete work and keep only
+song.json, mix.mp3, and <out>/edit for the pitch page (dry vocal, original vocals, harmonies, accompaniment,
+measured and fixed pitch; keepEdit: false keeps nothing). See sing.example.json for config. Skip karaoke/dereverb when not configured.
 """
 
 import argparse
@@ -26,18 +26,18 @@ import numpy as np
 import soundfile as sf
 
 SR = 44100
-TARGET_HZ = 351.0          # 她说话的中位音高
-MOUTH_HZ = 25              # 张嘴曲线每秒多少个点
-MIN_BARS = 4               # 段落最短多少小节
-KEYS = range(-12, 20)      # 候选调，升降都试
-# 她（plain200）唱每个音有多沙：沙帧（Praat HNR < 10 dB）占比，从 F#2（MIDI 42）起每个半音一格。
-# 11-18 实测：Don't Cry、安眠药、24/7、我想要占据你等五首歌每首转 4–7 个调合起来；同一个音不管哪首歌哪个调都差不多沙。
-# A#3–E5 干净，往下越低越沙，F5 往上崩。比表低按第一格、比表高按最后一格。换声音模型要重测。
+TARGET_HZ = 351.0          # Median pitch of her speaking voice
+MOUTH_HZ = 25              # Samples per second in the mouth-open curve
+MIN_BARS = 4               # Minimum section length, in bars
+KEYS = range(-12, 20)      # Candidate keys; try both up and down
+# How hoarse she (plain200) is on each note: share of hoarse frames (Praat HNR < 10 dB), one bin per semitone from F#2 (MIDI 42).
+# Measured on 11-18: five songs (Don't Cry, Sleeping Pill, 24/7, I Want to Occupy You, ...) shifted by 4-7 keys each; the same note is about equally hoarse in any song and key.
+# A#3-E5 is clean; lower gets hoarser; F5 and above breaks down. Below the table use the first bin, above it the last. Re-measure when the voice model changes.
 HOARSE_FROM = 42
 HOARSE = (.68, .73, .68, .74, .57, .56, .39, .34, .24, .19, .24, .14, .16, .14, .14, .17, .10, .08, .07, .08, .05, .05,
           .05, .05, .04, .04, .04, .05, .03, .03, .04, .03, .04, .07, .06, .28, .56, .83, .97, .98, 1.0, .99, 1.0, 1.0)
-EDGE = 5                   # 调只看主体：最高、最低各 5% 的音不算。个别极高极低的音不该把整首歌拖进沙的音区
-NEAR = 0.01               # 和最好的分数差不到 1 个百分点的调算一样好，选离原调最近的
+EDGE = 5                   # Only look at the main body: drop the top and bottom 5% of notes. A few extreme notes should not drag the whole song into the hoarse range.
+NEAR = 0.01               # Keys within 1 percentage point of the best score count as equally good; pick the one closest to the original key.
 
 
 def emit(**event) -> None:
@@ -53,12 +53,12 @@ def run(cmd: list, cwd: str | None = None, env: dict | None = None) -> str:
 
 
 def msst(cfg: dict, model: dict, source: Path, out: Path) -> Path:
-    """跑一个 MSST 分离模型：入目录只放 source，返回出目录。"""
+    """Run one MSST separation model: the input dir holds only source; return the output dir."""
     inbox = out.with_name(out.name + "_in")
     shutil.rmtree(inbox, ignore_errors=True); shutil.rmtree(out, ignore_errors=True)
     inbox.mkdir(parents=True); out.mkdir(parents=True)
     shutil.copy(source, inbox / "a.wav")
-    # 2026-11-28: 允许换外部 MSST 入口。ROCm 版 torch.distributed 残缺，得用 run_msst.py 垫一层。
+    # 2026-11-28: allow an external MSST entry point. The ROCm build of torch has a broken torch.distributed, so run_msst.py shims it.
     entry = cfg.get("msstEntry") or "inference.py"
     run([cfg["msstPython"], "-u", entry, "--model_type", model["type"], "--config_path", model["config"], "--start_check_point", model["checkpoint"],
          "--input_folder", str(inbox), "--store_dir", str(out)], cwd=cfg["msstDir"],
@@ -74,7 +74,7 @@ def pick(folder: Path, *names: str) -> Path:
 
 
 def analyze_singing(vocal: np.ndarray) -> dict:
-    """唱得稳不稳：稳定音占浊音的比例。只记录：快歌、电音人声分数也低，是不是歌由模型看标题判断。"""
+    """How steady the singing is: share of stable notes among voiced notes. Recorded only: fast songs and EDM vocals also score low; the model decides from the title whether it is a song."""
     y = librosa.resample(vocal, orig_sr=SR, target_sr=16000)
     hop = 320
     f0 = librosa.yin(y, fmin=90, fmax=1000, sr=16000, frame_length=1024, hop_length=hop)
@@ -84,7 +84,7 @@ def analyze_singing(vocal: np.ndarray) -> dict:
     stable = np.abs(np.diff(midi, prepend=midi[0])) < 0.5
     run_len = 0
     held = np.zeros(len(f0), dtype=bool)
-    for i in range(len(f0)):                              # 同一个音连续 200ms 以上才算“唱住了”
+    for i in range(len(f0)):                              # A note counts as "held" only when it lasts over 200 ms
         run_len = run_len + 1 if voiced[i] and stable[i] else 0
         if run_len >= 10:
             held[i - run_len + 1: i + 1] = True
@@ -93,17 +93,17 @@ def analyze_singing(vocal: np.ndarray) -> dict:
 
 
 def sung_f0(vocal: np.ndarray) -> np.ndarray:
-    """没有修好的音高（没拆和声、修音高出错）时自己测：pyin，20 ms 一帧"""
+    """Measure pitch ourselves when there is no fixed pitch (harmonies not split, pitch fix failed): pyin, one frame per 20 ms"""
     y = librosa.resample(vocal, orig_sr=SR, target_sr=16000)
     f0, voiced, _ = librosa.pyin(y, fmin=70, fmax=1100, sr=16000, frame_length=1024, hop_length=320, fill_na=0.0)
-    # 不按把握筛：低沉粗糙的低音把握普遍很低（升本后醒来：200 Hz 以下平均 0.12），筛掉就只剩高音
+    # No confidence filter: low, rough bass notes generally have low confidence (after moving up an octave: 0.12 below 200 Hz); filtering would leave only the highs
     rms = librosa.feature.rms(y=y, frame_length=1024, hop_length=320)[0][: len(f0)]
     return f0[voiced & (rms > max(float(np.percentile(rms, 95)) * 0.1, 1e-4))]
 
 
 def choose_key(f0: np.ndarray) -> tuple[int, float, dict]:
-    """每个候选调：主体（去掉最高最低各 EDGE%）的每个音查 HOARSE 表，分数 = 平均沙，越低越好。
-    差不到 NEAR 的算一样好，选离原调最近的。返回 调、原唱中位音高、每个调的分数。"""
+    """For each candidate key: look up every main-body note (top and bottom EDGE% dropped) in the HOARSE table; score = mean hoarseness, lower is better.
+    Keys within NEAR count as equally good; pick the one closest to the original key. Returns key, original median pitch, and per-key scores."""
     sung = f0[f0 > 0]
     if not len(sung):
         return 0, TARGET_HZ, {}
@@ -118,19 +118,19 @@ def choose_key(f0: np.ndarray) -> tuple[int, float, dict]:
 
 
 def backing_shift(key: int) -> int:
-    """伴奏只移不到八度的那部分，挑移得少的方向（+17 → +5，+19 → -5，-3 → -3）：差整八度她照样在调上"""
+    """Only transpose the accompaniment by less than an octave, choosing the smaller shift (+17 -> +5, +19 -> -5, -3 -> -3): she stays in key across a full octave anyway"""
     return (key + 6) % 12 - 6
 
 
 def shift_backing(path: Path, key: int) -> None:
-    """不是八度时伴奏跟着移：Rubber Band，听感比原版薄一点，所以排在八度后面"""
+    """When it is not an octave, transpose the accompaniment too: Rubber Band sounds a bit thinner than the original, so it comes after the octave option"""
     from pedalboard import Pedalboard, PitchShift
     y, sr = sf.read(path, dtype="float32", always_2d=True)
     sf.write(path, Pedalboard([PitchShift(semitones=key)])(y.T, sr).T, sr, subtype="PCM_16")
 
 
 def enginePython(cfg: dict) -> str:
-    """跑换声/修音脚本的解释器。旧配置里叫 rvcPython，新配置叫 python（两种都认）"""
+    """Interpreter for the SVC/pitch-fix scripts. Old config calls it rvcPython, new config calls it python (both accepted)"""
     py = cfg.get("python") or cfg.get("rvcPython")
     if not py:
         raise SystemExit("配方里没有 python（学歌用的解释器），重新学一遍这首歌生成新的 recipe.json")
@@ -138,7 +138,7 @@ def enginePython(cfg: dict) -> str:
 
 
 def convert(cfg: dict, source: Path, out: Path, key: int) -> dict:
-    """换声。返回 svc_convert.py 的 JSON（engine=dsvc 表示真换了；passthrough 表示桥超时/没起，出的是原唱）"""
+    """Voice conversion. Returns svc_convert.py's JSON (engine=dsvc means converted; passthrough means the bridge timed out or was down, so the original singer is used)"""
     text = run([enginePython(cfg), str(Path(__file__).with_name("svc_convert.py")),
                 "--input", str(source), "--output", str(out), "--key", str(key)])
     report = [line for line in text.splitlines() if line.strip().startswith("{")]
@@ -146,7 +146,7 @@ def convert(cfg: dict, source: Path, out: Path, key: int) -> dict:
 
 
 def pitch_fix(cfg: dict, dry: Path, vocals: Path, back: Path, out: Path) -> dict:
-    """干声音高里被和声拉低一个八度的地方升回去（pitch_fix.py），返回每一层改了多少。原始测量存在 out 旁边的 raw.npy"""
+    """Raise the dry-vocal pitch back up where harmonies pulled it down an octave (pitch_fix.py); returns how much each layer changed. Raw measurements are saved as raw.npy next to out"""
     text = run([enginePython(cfg), str(Path(__file__).with_name("pitch_fix.py")),
                 "--dry", str(dry), "--vocals", str(vocals), "--back", str(back), "--out", str(out), "--raw-out", str(out.with_name("raw.npy"))])
     return json.loads([line for line in text.splitlines() if line.startswith("{")][-1])
@@ -160,7 +160,7 @@ def beats_of(inst: np.ndarray) -> dict:
 
 
 def sections_of(mix: np.ndarray, downbeats: list[float]) -> list[dict]:
-    """按小节算响度分三档：响度先按 4 小节平滑，短于 MIN_BARS 的段并进前一段，舞台不会一直闪。"""
+    """Bucket loudness in bars into three levels: smooth loudness over 4 bars first, merge segments shorter than MIN_BARS into the previous one so the stage does not flash."""
     if len(downbeats) < 2:
         return []
     edges = [0.0, *downbeats, len(mix) / SR]
@@ -184,7 +184,7 @@ def sections_of(mix: np.ndarray, downbeats: list[float]) -> list[dict]:
 
 
 def mix_song(cover: Path, inst: Path, back: Path | None, out: Path) -> None:
-    """她的声音 + 伴奏 + 和声 → mix.mp3（伴奏、和声要已经移好调）"""
+    """Her voice + accompaniment + harmonies -> mix.mp3 (accompaniment and harmonies must already be transposed)"""
     inputs = ["-i", str(cover), "-i", str(inst)]
     graph = "[0:a]aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo[v];[1:a]volume=0.6[b];"
     if back and back.exists():
@@ -196,15 +196,15 @@ def mix_song(cover: Path, inst: Path, back: Path | None, out: Path) -> None:
 
 
 def keep_edit(work: Path, out: Path, key: int, scores: dict) -> None:
-    """修音页要用的：学歌每一步的分轨（原曲、伴奏、人声、主唱、和声、干声，看频谱、对比着听）、没移调的伴奏、测到的和修过的音高。干声无损（重新转她的声音用）"""
+    """What the pitch page needs: the stems of every learning step (original, accompaniment, vocals, lead, harmony, dry vocal, for spectrograms and A/B listening), the untransposed accompaniment, measured and fixed pitch. Dry vocal is lossless (used to re-convert her voice)"""
     edit = out / "edit"; edit.mkdir(parents=True, exist_ok=True)
     mp3 = lambda src, dst: run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-c:a", "libmp3lame", "-q:a", "2", str(dst)])
     run(["ffmpeg", "-v", "error", "-y", "-i", str(work / "dry.wav"), "-ac", "1", "-c:a", "flac", str(edit / "dry.flac")])
-    mp3(work / "mix.wav", edit / "orig.mp3")        # 原曲（B 站取下来的，截到最长时长）
-    mp3(work / "vocals.wav", edit / "vocals.mp3")    # 去掉伴奏：人声（含和声）
-    mp3(work / "inst.wav", edit / "inst.mp3")        # 伴奏
+    mp3(work / "mix.wav", edit / "orig.mp3")        # Original track (from Bilibili, cut to the longest duration)
+    mp3(work / "vocals.wav", edit / "vocals.mp3")    # Remove accompaniment: vocals (with harmonies)
+    mp3(work / "inst.wav", edit / "inst.mp3")        # Accompaniment
     if (work / "lead.wav").exists():
-        mp3(work / "lead.wav", edit / "lead.mp3")    # 去掉和声：主唱（还没去混响）
+        mp3(work / "lead.wav", edit / "lead.mp3")    # Remove harmonies: lead vocal (reverb still there)
     if (work / "back.wav").exists():
         mp3(work / "back.wav", edit / "back.mp3")
     for name in ("raw.npy", "pitch.npy"):
@@ -224,8 +224,8 @@ STEP_IDS = {"load", "separate", "karaoke", "dereverb", "lyrics", "pitch", "key",
 
 
 def default_chain(cfg: dict) -> list:
-    """没给 steps 时的默认链路（推荐）：和原来写死的顺序一样，按配置开关开哪几步。
-    2026-11-30 21:30：对歌词挪到最后——混音出来成品就完整了，歌词只是插件页面里的字 PV，不该挡在换声前面。"""
+    """Default pipeline when steps are not given (recommended): same order as the old hard-coded one, with steps enabled by config switches.
+    2026-11-30 21:30: move lyric alignment to the end; the mix is already complete, the lyrics are only a text PV in the plugin page and must not block voice conversion."""
     ch = ["load", "separate"]
     if cfg.get("karaoke"):
         ch.append("karaoke")
@@ -250,7 +250,7 @@ def main() -> None:
     cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
     out = Path(a.out); work = out / "work"; work.mkdir(parents=True, exist_ok=True)
     times: dict[str, float] = {}
-    # 链路：配置给了 steps 就按它跑（只认 steps.json 里登记过的步骤）；没给就按默认推荐
+    # Pipeline: if the config gives steps, follow them (only steps registered in steps.json); otherwise use the default recommendation
     chain = [s["id"] for s in cfg["steps"]] if cfg.get("steps") else default_chain(cfg)
     unknown = [x for x in chain if x not in STEP_IDS]
     if unknown:
@@ -258,7 +258,7 @@ def main() -> None:
     for need, req in (("load", True), ("separate", True), ("key", True), ("convert", True), ("mix", True)):
         if req and need not in chain:
             raise SystemExit(f"链路缺少必选步骤「{need}」——后面的步骤要用它的结果")
-    # 少一个可选步骤时，用上一个步骤的产物顶替（比如不去混响就拿拆出来的主唱当干声）
+    # When an optional step is missing, substitute the previous step's output (e.g. use the separated lead as dry vocal when skipping dereverb)
     def on(sid: str) -> bool:
         return sid in chain
     for s in cfg.get("steps") or []:
@@ -268,7 +268,7 @@ def main() -> None:
     emit(step="chain", state="start", steps=chain)
 
     def step(name: str, target: Path, fn) -> Path:
-        # 只认「像样的」产物：空文件或写了一半的 wav 不算缓存，重做
+        # Only accept "real" outputs: empty or half-written wav files are not cached; redo them
         if target.exists() and target.stat().st_size > 1000:
             emit(step=name, state="cached"); return target
         emit(step=name, state="start")
@@ -302,20 +302,20 @@ def main() -> None:
         shutil.copy(lead_path, dry_path)
 
     dry = librosa.load(dry_path, sr=SR, mono=True)[0]
-    # 修音高要和声轨判断有没有第二个声部，没拆主唱和声就不修
+    # Pitch fix needs the harmony track to detect a second voice; skip it when lead/harmony were not separated
     plan_path, fixed = work / "pitch.npy", {}
     if on("pitch") and not back_path.exists():
         emit(step="pitch", state="skipped", reason="没拆主唱/和声，没有第二个声部可对照，这步跳过")
     if on("pitch") and back_path.exists() and cfg.get("pitchFix", True):
         try:
             step("pitch", plan_path, lambda: fixed.update(pitch_fix(cfg, dry_path, voc_path, back_path, plan_path)))
-        except Exception as err:  # 修音高出错（环境没装、缺 RMVPE 权重等）就按测到的音高唱，不能让整首歌学不成
+        except Exception as err:  # If pitch fix fails (environment missing, no RMVPE weights, ...), sing the measured pitch instead; the whole song must not fail
             plan_path.unlink(missing_ok=True)
             fixed = {"error": str(err)[-300:]}
             emit(step="pitch", state="skipped", reason=fixed["error"])
         if fixed and "error" not in fixed:
             emit(step="pitch", state="report", **fixed)
-    # 定调放在修音高后面：用修好的音高算她每个调要唱的音；没有就自己测
+    # Key detection comes after pitch fix: use the fixed pitches to compute what she sings in each key; if unavailable, measure them
     if a.key is not None:
         key, median, scores = a.key, 0.0, {}
     elif plan_path.exists():
@@ -323,7 +323,7 @@ def main() -> None:
     else:
         key, median, scores = choose_key(sung_f0(dry))
     emit(step="key", state="done", key=key, medianHz=round(median), score=scores.get(str(key)))
-    # 学崩了就不往下做：报一句原因（插件原样交给她），非 0 退出，不写 song.json
+    # Once learning fails, stop: report a reason (the plugin passes it through), exit non-zero, do not write song.json
     import quality
     checked = quality.measure(work, np.load(plan_path) if plan_path.exists() else None)
     broken = quality.verdict(checked, sf.info(str(mix_path)).duration)
@@ -343,7 +343,7 @@ def main() -> None:
     n = min(len(mix), len(voc))
     inst_path = work / "inst.wav"
     sf.write(inst_path, mix[:n] - voc[:n], SR, subtype="PCM_16")
-    # 移调之前把修音页要的存下来（伴奏、和声都是原调的）
+    # Before transposing, save what the pitch page needs (accompaniment and harmonies stay in the original key)
     if cfg.get("keepEdit", True):
         keep_edit(work, out, key, scores)
     if backing_shift(key):
@@ -358,14 +358,14 @@ def main() -> None:
         mouth = mouth_of(librosa.load(cv_path, sr=SR, mono=True)[0])
         times["analyze"] = round(time.time() - t, 1); emit(step="analyze", state="done", sec=times["analyze"], bpm=rhythm["bpm"])
     else:
-        # 链路里没有分析这一步：给舞台空的节拍/段落/口型，不影响出歌
+        # No analysis step in this pipeline: give the stage empty beats/sections/lip-sync data; playback is unaffected
         rhythm, sections, mouth = {"bpm": 0, "beats": [], "downbeats": []}, [], []
 
     t = time.time()
     mix_song(cv_path, inst_path, back_path, out / "mix.mp3")
     times["mix"] = round(time.time() - t, 1); emit(step="mix", state="done", sec=times["mix"])
 
-    # 歌词：QQ 音乐（网易云没版权时只剩翻唱版）按歌名找，语音识别核对是不是这首，对齐到干声，给舞台的文字 PV 用。找不到、对不上都只是没字幕，不影响学歌
+    # Lyrics: search QQ Music (NetEase often has only covers) by title, verify by ASR that it is the right song, align to the dry vocal, for the stage text PV. Missing/mismatched lyrics just mean no subtitles; learning continues
     if on("lyrics"):
         t = time.time()
         try:
@@ -374,7 +374,7 @@ def main() -> None:
                 raise RuntimeError("sing.json 没配 whisperModel，核对不了是不是这首歌的词")
             y16 = librosa.resample(dry, orig_sr=SR, target_sr=lyric_finder.SR)
             lines, found = lyric_finder.pick(a.title, lyric_finder.features(y16, lyric_finder.SR), lyric_finder.transcribe(y16, cfg["whisperModel"]), artist=getattr(a, "artist", None) or None)
-            # 2026-11-30：官方词拿不到（英文歌、冷门歌、只有翻唱版）就用本地 Qwen3-ASR 直接听词，时间交给 whisper 逐字对齐
+            # 2026-11-30: when official lyrics are unavailable (English or obscure songs, cover-only), listen directly with local Qwen3-ASR, then let whisper do word-level alignment
             if not found.get("found"):
                 texts = lyric_finder.split_lines(lyric_finder.asr_text(y16))
                 if len(texts) >= 2:
@@ -385,10 +385,10 @@ def main() -> None:
                         heard = []
                     lines, rep = lyric_finder.align(texts, heard)
                     found = {**rep, "found": True, "source": "qwen3-asr", "method": "asr", "reason": None}
-            # 词对上了但行首时间不够硬（翻唱改了节奏，整体平移的 hit 偏低）：整首听一遍，歌词逐字对到干声上。
-            # 切分版本的段落常和原版不一样，整体平移会让整首歌词前移/后移，逐字对齐更可靠
+            # Words match but line starts are soft (a cover changed the rhythm, so global-shift hits are low): listen to the whole song and align lyrics word by word to the dry vocal.
+            # Segments of a split version often differ from the original; a global shift moves all lyrics forward/back, word-level alignment is more reliable
             if found.get("id") and (not lines or found.get("hit", 0) < 0.7):
-                texts = lyric_finder.text_lines(found)     # 按 source 取选中那版，标题行也在这里剔掉
+                texts = lyric_finder.text_lines(found)     # Pick the chosen version by source; drop the title line here too
                 if len(texts) >= 4:
                     heard = (lyric_finder.aligner_units(" ".join(texts), y16, lyric_finder.guess_language(texts))
                              or lyric_finder.heard_units(y16, cfg["whisperModel"], lyric_finder.guess_language(texts)))
@@ -400,7 +400,7 @@ def main() -> None:
         times["lyrics"] = round(time.time() - t, 1)
     else:
         lines, found = [], {"found": False, "reason": "链路里没有对歌词这一步"}
-    # found 里也有 lines（对齐结果的行数），直接展开会和这里的 lines= 撞成 TypeError，先剔掉
+    # found also has lines (the aligned line count); expanding it directly collides with lines= here into a TypeError, so drop it first
     _found = {k: v for k, v in found.items() if k not in ("step", "state", "lines")}
     emit(step="lyrics", state="done", lines=len(lines), **_found)
 

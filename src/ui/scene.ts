@@ -1,7 +1,7 @@
 /**
- * 场景：一张插画铺满播放页，上面叠几层会动的东西（窗玻璃上的歌词、光束里的微尘、海面的闪光、窗台唱片机上转的唱片）。
- * 插画的哪块是玻璃、哪块是海，写在 assets/scene.json 里，坐标都是占整张图的比例（0..1），
- * 这样插画换了只改 json，不改代码。
+ * Scene: one illustration fills the playing page, with a few animated layers on top (lyrics on the window glass, dust in the light beam, shimmering sea, the record spinning on the window-sill turntable).
+ * Which part of the illustration is glass and which is sea is described in assets/scene.json; coordinates are ratios of the whole image (0..1),
+ * so swapping the illustration only means editing the json, not the code.
  */
 
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -16,46 +16,46 @@ export type Theme = 'day' | 'night';
 
 export interface SceneSpec {
   theme?: Theme;
-  /** 插画文件名（assets 目录下） */
+  /** Illustration file name (under assets) */
   image: string;
-  /** 特效遮罩（R 摆、G 水、B 玻璃、A 热气），有它才用 WebGL 动起来 */
+  /** Effect mask (R sway, G water, B glass, A steam); only with it does WebGL animation kick in */
   mask?: string;
-  /** 起雾玻璃用的模糊图（下雨的主题） */
+  /** Blurred image for the frosted glass (rain theme) */
   fog?: string;
-  /** 玻璃上下雨 */
+  /** Rain on the glass */
   rain?: boolean;
-  /** 海平线（比例），水波越往下越大 */
+  /** Horizon line (ratio); waves get bigger further down */
   horizon?: number;
-  /** 额外会动的东西 */
+  /** Extra animated things */
   fx?: Fx[];
-  /** 模糊小图，给歌库页当背景（可选，不给就用大图加模糊） */
+  /** Small blurred image used as the library page background (optional; falls back to blurring the large image) */
   blurred?: string;
   width: number;
   height: number;
-  /** 画面放不下时，尽量保住哪一点（比例坐标） */
+  /** Which point to keep as much as possible when the frame doesn't fit (ratio coordinates) */
   focus: [number, number];
-  /** 裁的时候尽量整块留在画面里的区域（人和窗玻璃），放不下才只看 focus */
+  /** Area (person and window glass) to keep wholly in frame when cropping; only fall back to focus alone when it doesn't fit */
   keep?: Rect;
-  /** 歌词映在这块玻璃上 */
+  /** Lyrics are mirrored on this glass */
   glass: Rect;
-  /** 阳光光束（微尘在里面飘） */
+  /** Sunbeam (dust floats inside it) */
   beam?: Rect & { angle: number };
-  /** 海面（闪光） */
+  /** Sea surface (shimmer) */
   sea?: Rect;
-  /** 窗台唱片机上的唱片：中心、半径（占图宽的比例）、透视压扁（纵向缩放） */
+  /** Record on the window-sill turntable: center, radius (ratio of image width), perspective squash (vertical scale) */
   turntable?: { cx: number; cy: number; r: number; squash: number };
-  /** 播放卡片放哪边 */
+  /** Which side the playback card goes on */
   card: 'left' | 'right';
 }
 
 export interface Placement {
-  /** 图在容器里的缩放和偏移（像素） */
+  /** Scale and offset of the image inside the container (pixels) */
   scale: number;
   left: number;
   top: number;
 }
 
-/** 像 object-fit: cover 一样铺满，但裁的时候围着 focus 点 */
+/** Fills the container like object-fit: cover, but crops around the focus point */
 export function place(spec: SceneSpec, cw: number, ch: number): Placement {
   const scale = Math.max(cw / spec.width, ch / spec.height);
   const w = spec.width * scale, h = spec.height * scale;
@@ -64,7 +64,7 @@ export function place(spec: SceneSpec, cw: number, ch: number): Placement {
   let top = ch / 2 - spec.focus[1] * h;
   const k = spec.keep;
   if (k) {
-    // keep 放得下就把它整块挪进画面；放不下就让它居中
+    // if keep fits, shift the whole rect into the frame; otherwise center it
     const kx = k.x * w, kw = k.w * w, ky = k.y * h, kh = k.h * h;
     left = kw <= cw ? clamp(left, cw - kx - kw, -kx) : cw / 2 - (kx + kw / 2);
     top = kh <= ch ? clamp(top, ch - ky - kh, -ky) : ch / 2 - (ky + kh / 2);
@@ -72,7 +72,7 @@ export function place(spec: SceneSpec, cw: number, ch: number): Placement {
   return { scale, left: clamp(left, cw - w, 0), top: clamp(top, ch - h, 0) };
 }
 
-/** 图上的比例矩形 → 容器里的像素矩形 */
+/** Ratio rect on the image → pixel rect in the container */
 export function toPx(r: Rect, spec: SceneSpec, p: Placement) {
   return {
     left: p.left + r.x * spec.width * p.scale,
@@ -82,7 +82,7 @@ export function toPx(r: Rect, spec: SceneSpec, p: Placement) {
   };
 }
 
-/** 第一个大于 t 的位置 */
+/** First position greater than t */
 export function upper(xs: number[], t: number): number {
   let lo = 0, hi = xs.length;
   while (lo < hi) {

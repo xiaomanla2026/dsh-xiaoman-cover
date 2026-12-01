@@ -1,8 +1,8 @@
 /**
- * 大肥鱼修音用的「看」：把一首歌她要唱的音高写成她读得懂的文字。她听不见，所以只给事实——
- * 每句歌词的时间、唱到哪些音（已经算上移调）、沙不沙（按她的声音实测的表）、有没有出音域、
- * 自动修正改过哪里（原来测到的是什么）、用户 / 她自己改过哪里。
- * 和修音页用的是同一份算法（pitch.ts），两边看到的音符一样。
+ * 大肥鱼's pitch-editing "view": turn the pitches she will sing in a song into text she can read. She can't hear, so it only gives facts —
+ * the timing of each lyrics line, which notes are sung (transposition already applied), how hoarse (table measured from her actual voice), whether outside her range,
+ * where auto-correction changed something (what was originally measured), where the user / she herself changed something.
+ * Uses the same algorithm as the pitch page (pitch.ts), so both sides see the same notes.
  */
 
 import type { EditOp, EditState } from './editor';
@@ -23,7 +23,7 @@ const keyText = (k: number) => (k === 0 ? '原调' : k > 0 ? `升 ${k}` : `降 $
 const SECTION: Record<string, string> = { chorus: '响的段（多半是副歌）', verse: '中等的段', quiet: '轻的段' };
 const sectionAt = (sections: Section[], t: number) => sections.find((s) => t >= s.startSec && t < s.endSec)?.kind;
 
-/** 一段时间里：音符、沙的程度（按时长加权）、出音域的音、自动修过的秒数、改过的秒数 */
+/** over a time range: notes, hoarseness (weighted by duration), out-of-range notes, auto-corrected seconds, edited seconds */
 function look(doc: PitchDoc, f: Float32Array, notes: Note[], a: number, b: number) {
   const key = doc.state.key;
   const inside = notes.filter((n) => n.a < b && n.b > a);
@@ -43,7 +43,7 @@ function look(doc: PitchDoc, f: Float32Array, notes: Note[], a: number, b: numbe
   };
 }
 
-/** 没有歌词时：按停顿（0.6 秒以上没声音）切成一句一句 */
+/** no lyrics: cut into lines by pauses (no sound for more than 0.6 seconds) */
 function phrasesOf(notes: Note[]): LyricLine[] {
   const out: LyricLine[] = [];
   for (const n of notes) {
@@ -59,7 +59,7 @@ export function compute(doc: PitchDoc, ops: EditOp[] = doc.state.ops) {
   return { f, notes: notesOf(f, marksOf(ops)) };
 }
 
-/** 整首：一句一行 */
+/** whole song: one line per lyrics line */
 export function overview(doc: PitchDoc): string {
   const { f, notes } = compute(doc);
   const { song, state } = doc;
@@ -94,7 +94,7 @@ export function overview(doc: PitchDoc): string {
   ].join('\n');
 }
 
-/** 一段：一个音一行 */
+/** one section: one line per note */
 export function detail(doc: PitchDoc, start: number, end: number): string {
   const { f, notes } = compute(doc);
   const key = doc.state.key;
@@ -131,14 +131,14 @@ function medianOf(f: Float32Array, a: number, b: number): number | null {
   return ms[ms.length >> 1];
 }
 
-/** 她说的一次改动 → 改动记录（时间是秒） */
+/** one edit she described → an edit record (times in seconds) */
 export interface PitchChange {
   start: number;
   end: number;
   action: 'shift' | 'snap' | 'tune' | 'reset' | 'use_measured';
-  /** shift：升几个半音（负数是降） */
+  /** shift: how many semitones to raise (negative to lower) */
   semitones?: number;
-  /** tune：往半音对准多少、起伏拉直多少（0–100） */
+  /** tune: how much to snap toward semitones, how much to flatten variation (0–100) */
   center?: number;
   flatten?: number;
 }

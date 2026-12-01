@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""给没有专辑封面的歌生成一张默认封面（深蓝渐变 + 星光 + 居中歌名）。
+"""Generate a default cover for songs without album art (dark blue gradient + starlight + centered title).
 
-本地文件学的歌：音频里带内嵌封面就直接用；没有就调这个生成一张，缓存成
-<songDir>/cover.jpg，前端照常走 /cover?id=<songId> 拿。
+For songs learned from local files: use embedded art when present; otherwise generate one and cache it as
+<songDir>/cover.jpg; the frontend keeps fetching it via /cover?id=<songId>.
 
-  python cover_gen.py --title "一生一次心一动" --artist "张靓颖" --out cover.jpg
+  python cover_gen.py --title "Yi Sheng Yi Ci Xin Yi Dong" --artist "Zhang Liangying" --out cover.jpg
 
-只依赖 Pillow；字体用系统自带的微软雅黑，找不到就退回默认字体。
+Only depends on Pillow; uses the system Microsoft YaHei font, falling back to the default font.
 """
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def main() -> int:
             fill=(int(11 + 15 * t), int(18 + 24 * t), int(32 + 42 * t)),
         )
 
-    # 一点点星光，别太抢戏
+    # A little starlight, not too distracting
     import random
 
     rnd = random.Random(7)
@@ -75,7 +75,7 @@ def main() -> int:
         c = rnd.randint(70, 150)
         d.ellipse([x, y, x + 1, y + 1], fill=(c, c, min(255, c + 25)))
 
-    # 底部一条淡淡的亮边
+    # A faint bright edge at the bottom
     d.rectangle([0, H - 3, W, H], fill=(70, 120, 200))
 
     font = load_font(FONT_BOLD, 44)

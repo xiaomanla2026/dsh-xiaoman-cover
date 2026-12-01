@@ -1,9 +1,9 @@
 /**
- * 修音页的宿主端：管着 assets/sing/edit_worker.py 这个常驻进程（声音模型只加载一次，渲染一句不到一秒）。
- * 第一次用时启动，5 分钟没人用就关掉（放掉显存）。一次只办一件事，按顺序排。
+ * Host side of the pitch page: manages the resident assets/sing/edit_worker.py process (the voice model is loaded once, rendering one line takes under a second).
+ * Started on first use, shut down after 5 minutes idle (to release VRAM). Handles one thing at a time, in order.
  *
- * 一首歌能不能修，看它目录里有没有 edit/（学歌时留下的干声、原人声、和声、伴奏、音高）。
- * 以前学的歌没有，要重学一遍。
+ * Whether a song can be pitch-edited depends on whether its directory has edit/ (the dry vocal, original vocal, harmony, accompaniment and pitch left by song learning).
+ * Songs learned before don't have it and need to be relearned.
  */
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -29,7 +29,7 @@ export class EditWorker {
 
   constructor(private readonly script: string) {}
 
-  /** 排队调一个命令；进程没起就起 */
+  /** queue one command; start the process if it isn't running */
   call<T = any>(rt: WorkerRuntime, msg: Record<string, unknown>): Promise<T> {
     const run = this.queue.then(() => this.send<T>(rt, msg));
     this.queue = run.catch(() => {});
@@ -69,7 +69,7 @@ export class EditWorker {
         this.pending.delete(id);
       }
     });
-    child.on('error', () => { /* exit 里统一报 */ });
+    child.on('error', () => { /* report errors in one place on exit */ });
     return child;
   }
 
@@ -99,7 +99,7 @@ export class EditWorker {
   }
 }
 
-/** 修音页存的东西：整首升几个半音、做过哪些改动（重新打开时接着改） */
+/** what the pitch page stores: how many semitones the whole song is shifted, which edits were made (continue editing when reopened) */
 export interface EditState {
   format: 1;
   autoKey: number;
@@ -108,19 +108,19 @@ export interface EditState {
   ops: EditOp[];
 }
 
-/** 一次改动：一段时间（10 ms 一帧）里的音高怎么处理 */
+/** one edit: how to treat the pitch over a time range (10 ms per frame) */
 export type EditOp =
   | { a: number; b: number; kind: 'shift'; semitones: number }
   | { a: number; b: number; kind: 'source'; source: 'raw' | 'plan' }
-  /** 手画的音高线：从第 a 帧起每帧的音高（Hz，取整到 0.1）；只改原来有声音的帧 */
+  /** hand-drawn pitch line: pitch per frame starting from frame a (Hz, rounded to 0.1); only frames that originally had sound are changed */
   | { a: number; b: number; kind: 'draw'; hz: number[] }
-  /** 对准：这一段里每个音整体挪到最近的半音（颤音、滑音都留着） */
+  /** snap: move every note in this range to the nearest semitone as a whole (vibrato and portamento are kept) */
   | { a: number; b: number; kind: 'snap' }
-  /** 像 Melodyne 的音高校正：每个音的中心往最近的半音挪 center（0–1），音里的起伏（颤音、漂移）压平 flatten（0–1） */
+  /** Melodyne-style pitch correction: move each note's center toward the nearest semitone by center (0–1), flatten the variation inside the note (vibrato, drift) by flatten (0–1) */
   | { a: number; b: number; kind: 'tune'; center: number; flatten: number }
-  /** 剪刀：在第 a 帧把音符剪成两个（b = a + 1）。不改音高，只改「哪些帧算一个音」 */
+  /** scissors: split the note at frame a into two (b = a + 1). Doesn't change pitch, only which frames count as one note */
   | { a: number; b: number; kind: 'cut' }
-  /** 合并：这一段里碰到的音符并成一个（拖、对准都当一个音） */
+  /** merge: merge the notes touched in this range into one (drag and snap treat them as one note) */
   | { a: number; b: number; kind: 'join' };
 
 export const editDir = (songDir: string) => join(songDir, 'edit');
@@ -138,7 +138,7 @@ export async function writeEditState(songDir: string, state: EditState): Promise
   await writeFile(join(editDir(songDir), 'edit.json'), JSON.stringify(state));
 }
 
-/** 读 numpy 的 .npy（一维 float32/float64），转成 float32 */
+/** read a numpy .npy (1-D float32/float64) and convert to float32 */
 export async function readNpy(file: string): Promise<Float32Array | null> {
   const buf = await readFile(file).catch(() => null);
   if (!buf || buf.toString('latin1', 1, 6) !== 'NUMPY') return null;

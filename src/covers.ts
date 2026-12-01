@@ -1,6 +1,6 @@
 /**
- * 封面：用 B 站视频的封面。第一次要时去 B 站查（视频信息接口不用登录），存到 <数据目录>/covers/<BV号>.jpg，以后直接读。
- * 同一个 BV 号同时只查一次；查不到的记一下，一小时内不再查。
+ * Covers: use Bilibili video covers. On first request query Bilibili (the video info API needs no login), store to <data dir>/covers/<BV>.jpg, and read it directly afterwards.
+ * Only one lookup per BV number at a time; remember failures and don't retry for an hour.
  */
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -13,7 +13,7 @@ export class Covers {
   private inflight = new Map<string, Promise<Uint8Array | null>>();
   private failedAt = new Map<string, number>();
 
-  /** 同时最多查 3 个，歌库一下子滚出几百张封面时别把 B 站接口打爆 */
+  /** at most 3 lookups at once, so a library suddenly scrolling out hundreds of covers doesn't hammer the Bilibili API */
   private running = 0;
   private waiting: (() => void)[] = [];
 
@@ -43,20 +43,20 @@ export class Covers {
     return job;
   }
 
-  /** 本地学的歌没有 B 站封面：按歌名+歌手去网上找专辑封面（QQ 音乐优先，网易云兜底）。 */
+  /** Locally learned songs have no Bilibili cover: search the web by title + artist for an album cover (QQ Music first, NetEase Cloud Music as fallback). */
   async search(title: string, artist: string): Promise<Uint8Array | null> {
     const q = [title, artist].map((s) => (s ?? '').trim()).filter(Boolean).join(' ');
     if (!q) return null;
     return (await this.fetchQqCover(q, title, artist).catch(() => null)) ?? (await this.fetchNeteaseCover(q, title, artist).catch(() => null));
   }
 
-  /** 搜索结果和要的歌对不对得上：歌名互相包含，有歌手就也要对得上（防止搜不到时拿别人的封面）。 */
+  /** does the search result match the wanted song: titles contain each other, and if there is an artist it must match too (so we don't take someone else's cover when the search misses). */
   private isSameSong(name: string, singer: string, title: string, artist: string): boolean {
     const norm = (s: string) => (s ?? '').replace(/[\s\-_·.,，。!！?？'"“”‘’()（）\[\]【】]/g, '').toLowerCase();
     const n = norm(name);
     const t = norm(title);
     if (!n || !t) return false;
-    // 完全一致；或者结果的歌名更长（「轻轻 (电视剧版)」）；或者结果的歌名更短但够长（防「xyz」这种子串误配）
+    // exact match; or the result title is longer ("轻轻 (电视剧版)"); or the result title is shorter but long enough (prevents substring false matches like "xyz")
     if (!(n === t || (n.includes(t) && t.length >= 3) || (t.includes(n) && n.length >= 4))) return false;
     if (!artist) return true;
     const sg = norm(singer);
@@ -105,7 +105,7 @@ export class Covers {
       }).then((r) => r.json()) as { code: number; data?: { pic?: string } };
       const pic = info.code === 0 ? info.data?.pic : undefined;
       if (!pic) throw new Error(`no cover (${info.code})`);
-      // B 站图床支持按尺寸裁：宽 960、jpg，够播放器的大封面用
+      // Bilibili image CDN supports resizing: 960 wide, jpg, big enough for the player's large cover
       const url = `${pic.replace(/^http:/, 'https:')}@960w_600h_1c.jpg`;
       const res = await fetch(url, { headers: { 'user-agent': UA, referer: 'https://www.bilibili.com/' }, signal: AbortSignal.timeout(15_000) });
       if (!res.ok) throw new Error(`cover http ${res.status}`);

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""给一首学好的歌补 / 换歌词：拿一份歌词文本（网易云的某一版，或者用户贴的），逐字对到她唱的干声上，写进 song.json。
-网易云那版的行首时间对不上（翻唱改了节奏）、或者网易云根本没有这版歌词时用。
+"""Add / replace lyrics for a learned song: take a lyric text (a NetEase version, or one the user pasted), align it character by character to the dry vocal she sang, write it into song.json.
+Use when the NetEase line-start times do not match (a cover changed the rhythm) or NetEase has no such version.
 
-    python relyric.py <歌目录> --netease <歌曲 id>      # 用网易云这一版的歌词文本（不用它的时间）
-    python relyric.py <歌目录> --text <文本文件>         # 一行一句；也可以是 LRC（时间会被忽略）
-    加 --timing lrc：不听词，用这份 LRC 自己的时间，整体平移对到起唱点（和学歌时一样）。
-                     语音识别听不懂的歌（拉丁文圣咏之类）、翻唱和原版节奏一样时用。
+    python relyric.py <song dir> --netease <song id>      # use this NetEase version's text (not its times)
+    python relyric.py <song dir> --text <text file>       # one line per sentence; may also be LRC (times ignored)
+    add --timing lrc: do not listen, use this LRC's own times and globally shift to the onset (same as learning).
+                     for songs ASR cannot understand (Latin chants etc.) or covers with the original rhythm.
 
-要歌目录里有 edit/dry.flac（学的时候留下的干声）和 recipe.json（找 whisper 模型）。原来的 song.json 备份成 song.json.bak。
-最后一行 JSON 写到 stdout：对上了多少。
+Requires <song dir>/edit/dry.flac (dry vocal kept from learning) and recipe.json (to find the whisper model). The old song.json is backed up as song.json.bak.
+Write the JSON summary (how much matched) to stdout as the last line.
 """
 
 import argparse
@@ -28,7 +28,7 @@ def lines_of(text: str) -> list[str]:
     out = []
     for raw in text.splitlines():
         words = re.sub(r"\[[^\]]*\]", "", raw).strip()
-        if not words or re.match(r"^[^:：]{1,10}\s*[:：]", words):   # 作词、作曲、编曲这类署名行
+        if not words or re.match(r"^[^:：]{1,10}\s*[:：]", words):   # credit lines such as lyricist, composer, arranger
             continue
         out.append(words)
     return out
@@ -56,7 +56,7 @@ def main() -> None:
         if len(timed_lines) < 2:
             sys.exit("这份歌词没有带时间")
         f = L.features(y16, L.SR)
-        # 按乐句起点对（停 0.3 秒以上之后又开口的地方）：连着唱的长音（圣咏、慢歌）音节起音很少，按起音对会乱撞
+        # align at phrase starts (where singing resumes after a pause >= 0.3 s): long connected lines (chants, slow songs) have few syllable onsets, onset alignment scatters
         v = np.asarray(f["voiced"], bool)
         quiet, phrase = 0, []
         for i, x in enumerate(v):
@@ -67,7 +67,7 @@ def main() -> None:
             off, hit = a.offset, None
         else:
             off, hit = L.fit(timed_lines, {**f, "rises": np.array(phrase)}, a.span)
-        timed_lines = [l for l in timed_lines if l[0] + off < len(y16) / L.SR - 1]  # 平移后落到歌外面的行不要
+        timed_lines = [l for l in timed_lines if l[0] + off < len(y16) / L.SR - 1]  # drop lines that shift outside the song
         lyr = L.timed(timed_lines, off, f)
         report = {"found": True, "method": "lrc-time", "offsetSec": off, "hit": hit, "lines": len(timed_lines)}
     else:

@@ -1,4 +1,4 @@
-/** 歌库：搜索、排序、封面网格；底下一条迷你播放条，点它回到正在播放。 */
+/** Library: search, sorting, cover grid; a mini player bar at the bottom, click it to go back to now playing. */
 
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, type Hit, type SongSummary } from './api';
@@ -43,7 +43,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
     setBili({ q: t, hits: null });
     try {
       const hits = await api.search(t);
-      if (my === searchSeq.current) setBili({ q: t, hits }); // 慢回来的旧请求别覆盖新词的结果
+      if (my === searchSeq.current) setBili({ q: t, hits }); // don't let a slow old request overwrite the results for the new query
     } catch (err) {
       if (my === searchSeq.current) setBili({ q: t, hits: [], error: (err as Error).message });
     }
@@ -109,7 +109,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
           <button className="sl-btn sl-btn-primary" disabled={!localPath.trim()} onClick={() => {
             const path = localPath.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
             const base = path.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '');
-            // 文件名里的「歌手 - 歌名」顺手拆开：卡片能显示歌手，封面也才搜得准
+            // split the "artist - title" in the file name while we're at it: cards can show the artist, and cover search becomes accurate
             const m = /^(.{1,20}?)\s*[-–—]\s*(.{1,60})$/.exec(base);
             const title = localTitle.trim() || (m ? m[2].trim() : base);
             const artist = m ? m[1].trim() : '';
@@ -156,7 +156,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
   );
 }
 
-/** 确认歌名（对歌词要用），再开始学 */
+/** Confirm the song title (needed for lyrics), then start learning */
 function LearnConfirm({ hit, onClose }: { hit: Hit; onClose: () => void }) {
   const engine = getEngine();
   const [title, setTitle] = useState(hit.guess);
@@ -180,7 +180,7 @@ function LearnConfirm({ hit, onClose }: { hit: Hit; onClose: () => void }) {
   );
 }
 
-/** B 站搜出来的视频：点「学这首」先确认歌名（对歌词要用），再开始学 */
+/** A video found on Bilibili: clicking "learn this one" first confirms the song title (needed for lyrics), then starts learning */
 function BiliResults({ result, onClose, onPick }: { result: { q: string; hits: Hit[] | null; error?: string }; onClose: () => void; onPick: (h: Hit) => void }) {
   const engine = getEngine();
   const s = useSyncExternalStore(engine.subscribe, engine.getState);
@@ -250,7 +250,7 @@ function MiniBar({ onOpen }: { onOpen: () => void }) {
   const [closed, setClosed] = useState(false);
   const cur = s.current;
   const id = cur?.id ?? null;
-  // 她又开始放歌（或者换了歌）就把收起来的那条放回来
+  // when she starts playing again (or switches songs), bring the collapsed bar back
   useEffect(() => {
     if (s.playing) setClosed(false);
   }, [s.playing, id]);
@@ -276,7 +276,7 @@ function MiniBar({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-/** 迷你条上的进度：点一下跳过去，按住能拖（用浏览器原生的 range，比自己算指针稳） */
+/** Progress on the mini bar: click to seek, press and drag to scrub (uses the browser's native range, more robust than hand-rolled pointer math) */
 function MiniSeek() {
   const engine = getEngine();
   const input = useRef<HTMLInputElement>(null);

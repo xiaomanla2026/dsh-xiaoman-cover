@@ -1,4 +1,4 @@
-/** 播放器页面：歌库 ⇄ 正在播放。两页共用一张场景插画：播放页是清楚的画，歌库页是磨砂过的同一张画。 */
+/** Player page: library ⇄ now playing. Both pages share one scene illustration: the playing page shows it crisp, the library page shows the same image blurred. */
 
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { api } from './api';
@@ -38,7 +38,7 @@ function readPref(): ThemePref {
   }
 }
 
-/** 主题：默认跟着系统的深色 / 浅色走，也可以手动定成白天或雨夜 */
+/** Theme: follows the system dark / light setting by default, or can be forced to day or rainy night manually. */
 function useTheme(): [Theme, ThemePref, () => void] {
   const [pref, setPref] = useState<ThemePref>(readPref);
   const query = useMemo(() => (typeof window !== 'undefined' ? window.matchMedia?.('(prefers-color-scheme: dark)') : undefined), []);
@@ -53,7 +53,7 @@ function useTheme(): [Theme, ThemePref, () => void] {
     const order: ThemePref[] = ['auto', 'day', 'night'];
     const next = order[(order.indexOf(pref) + 1) % order.length];
     setPref(next);
-    try { localStorage.setItem('dsh-xiaoman-sing.theme', next); } catch { /* 存不了就算了 */ }
+    try { localStorage.setItem('dsh-xiaoman-sing.theme', next); } catch { /* ignore it if it cannot be saved */ }
   };
   return [pref === 'auto' ? (dark ? 'night' : 'day') : pref, pref, cycle];
 }
@@ -68,7 +68,7 @@ export function App() {
   useEffect(() => {
     if (!studioAsk) return;
     setStudioOpen(true);
-    engine.consumeStudioAsk();   // 打开一次就算处理过，面板重开时不再自动弹
+    engine.consumeStudioAsk();   // treated as handled once opened, so it will not pop up again when the panel reopens
   }, [studioAsk, engine]);
   const spec = useScene(theme);
 

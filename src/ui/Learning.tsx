@@ -1,6 +1,6 @@
 /**
- * 学歌：右上角一颗小药丸（正在学哪首、学到哪一步、进度），点开是学歌列表（排队的可以取消，没学成的看原因）。
- * 屏幕底部上方的提示条：学会了、没学成。
+ * Learn: a small pill in the top-right corner (which song is learning, which step, progress); click it to open the learn list (queued songs can be cancelled, failed ones show the reason).
+ * A toast strip above the bottom of the screen: learned / failed.
  */
 
 import React, { useEffect, useState, useSyncExternalStore } from 'react';

@@ -1,7 +1,7 @@
 /**
- * 她的声音：一个声音一个目录 <数据目录>/voices/<id>/{model.pth, model.index, voice.json}。
- * model.pth 是导入时那份模型文件的副本（.pt / .pth 都行，统一存这个名字），换声实际用的模型由桥自己加载。
- * 网页上把文件拖进来就导入；也可以从电脑上的路径导入（给 DSH 里的她用：用户说「用这个模型」，她把路径交过来）。
+ * Her voices: one directory per voice <data dir>/voices/<id>/{model.pth, model.index, voice.json}.
+ * model.pth is a copy of the model file at import time (.pt / .pth both work, stored under this unified name); the model actually used for voice conversion is loaded by the bridge itself.
+ * Drag a file onto the web page to import; can also import from a path on the computer (for her inside DSH: when the user says "use this model", she hands over the path).
  */
 
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -18,7 +18,7 @@ export interface Voice {
 
 const ID = /^[\w.-]{1,60}$/;
 
-/** 声音目录必须真的在根目录下面：挡住 ".."、"."、绝对路径这些 id。 */
+/** the voice directory must really live under the root directory: blocks ids like "..", ".", absolute paths. */
 function voicePath(root: string, id: string): string | null {
   if (!ID.test(id) || id === '.' || id === '..') return null;
   const p = resolve(root, id);
@@ -39,7 +39,7 @@ export class Voices {
         const index = join(this.dir, id, 'model.index');
         if (!(await stat(model).catch(() => null))) continue;
         out.push({ id, name: meta.name ?? id, model, ...((await stat(index).catch(() => null)) ? { index } : {}), indexRate: meta.indexRate, addedAt: meta.addedAt ?? 0 });
-      } catch { /* 不是声音目录 */ }
+      } catch { /* not a voice directory */ }
     }
     return out.sort((a, b) => b.addedAt - a.addedAt);
   }
@@ -54,7 +54,7 @@ export class Voices {
     return `${base}-${Date.now().toString(36)}`;
   }
 
-  /** 网页上传：文件内容直接写进去。kind 是 model 还是 index */
+  /** web upload: write the file contents directly. kind is either model or index */
   async put(id: string | null, name: string, kind: 'model' | 'index', bytes: Uint8Array): Promise<string> {
     let vid = this.newId(name);
     if (id) {
@@ -71,7 +71,7 @@ export class Voices {
     return vid;
   }
 
-  /** 从电脑上的路径导入（.pth 或 .pt；.pth 旁边同名或唯一的 .index 一起带上） */
+  /** import from a path on the computer (.pth or .pt; bring along the same-named or only .index next to the .pth) */
   async importPath(pth: string, name?: string): Promise<string> {
     if (!/\.pth?$/i.test(pth)) throw new Error('声音模型是 .pt 或 .pth 文件');
     const vid = this.newId(name || basename(pth));

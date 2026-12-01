@@ -1,6 +1,6 @@
 /**
- * 插件本体（index.ts）和 AI 工具（agent.ts）共用的运行时：本体启动时把这些放进来，工具从这里拿。
- * 打包时两个入口共用这一个模块（esbuild splitting），所以是同一份。
+ * Runtime shared by the plugin itself (index.ts) and the AI tools (agent.ts): the plugin puts these in at startup, the tools read them from here.
+ * At bundle time the two entries share this one module (esbuild splitting), so it's the same instance.
  */
 
 import type { Bili } from './bili';
@@ -10,11 +10,11 @@ import type { Studio } from './studio';
 import type { EditOp } from './editor';
 import type { PitchDoc } from './pitchdesk';
 
-/** 给网页的指令：play = 放这首；edited = 大肥鱼改了这首的音高（修音页开着就刷新，正在放就换成新的） */
+/** commands for the web page: play = play this song; edited = 大肥鱼 changed this song's pitch (refresh the pitch page if open, swap in the new version if playing) */
 export type PlayerAction = 'play' | 'edited' | 'pause' | 'resume' | 'stop' | 'next' | 'prev' | 'seek' | 'volume';
 export interface PlayerCommand { id: number; type: PlayerAction; songId?: string; value?: number }
 
-/** 修音：读一首歌的音高、按改动重新唱整首（本体 index.ts 放进来，AI 工具用） */
+/** pitch editing: read a song's pitch, re-sing the whole song with the edits applied (put in by the plugin index.ts, used by the AI tools) */
 export interface PitchService {
   open(id: string): Promise<PitchDoc>;
   save(id: string, ops: EditOp[], key: number): Promise<{ sec: number }>;
@@ -27,11 +27,11 @@ export const runtime: {
   library: Library | null;
   bili: Bili | null;
   pitch: PitchService | null;
-  /** 给网页播放器的指令（她说「放这首」时），网页轮询学歌状态时一起取走 */
+  /** command for the web player (when she says "play this song"), fetched together with the learning status when the page polls */
   commands: PlayerCommand[];
 } = { ready: null, studio: null, learner: null, library: null, bili: null, pitch: null, commands: [] };
 
-/** 本体把 learner 这些放进 runtime 之后才 resolve（AI 工具插件可能比本体先启动） */
+/** only resolves after the plugin has put learner etc. into runtime (the AI tools plugin may start before the plugin itself) */
 let markStarted: () => void = () => {};
 export const started = new Promise<void>((resolve) => { markStarted = resolve; });
 export function setStarted(): void { markStarted(); }

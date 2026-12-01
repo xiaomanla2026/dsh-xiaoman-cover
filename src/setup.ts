@@ -1,14 +1,14 @@
 /**
- * 一键装学歌环境（插件自己管的独立环境，不碰用户电脑上别的 Python）：
- *   显卡  nvidia-smi 看有没有 N 卡、显存、驱动版本（驱动太老就装 cu126 的 torch）
- *   uv    从清华 PyPI 取 uv 的安装包，解出 uv 可执行文件
- *   Python  uv 装 Python 3.11（npmmirror 的 python-build-standalone 镜像）
- *   环境  uv venv
- *   torch  PyTorch 官方 CUDA 源（国内实测能连），不行再试阿里云镜像
- *   依赖  engine/requirements.txt，清华 PyPI
- *   引擎  把插件里的 engine/（Applio、MSST 的推理代码）拷到 <数据目录>/engine/code
- *   自检  导入一遍、看 CUDA 能不能用
- * 每一步都记状态（页面和她都能看），失败了说哪一步、为什么，可以从失败那步重试。
+ * One-click install of the song-learning environment (an independent environment managed by the plugin, not touching other Python installs on the user's computer):
+ *   GPU    check with nvidia-smi for an NVIDIA card, VRAM, driver version (if the driver is too old, install the cu126 torch)
+ *   uv     fetch the uv installer from Tsinghua PyPI, extract the uv executable
+ *   Python uv installs Python 3.11 (python-build-standalone mirror on npmmirror)
+ *   env    uv venv
+ *   torch  PyTorch official CUDA source (measured workable from China); if it fails, try the Aliyun mirror
+ *   deps   engine/requirements.txt, Tsinghua PyPI
+ *   engine copy the plugin's engine/ (Applio, MSST inference code) to <data dir>/engine/code
+ *   check  import once, see whether CUDA works
+ * Every step records its status (visible to both the page and her); on failure it says which step and why, and you can retry from the failed step.
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -24,15 +24,15 @@ export interface SetupStep { id: string; name: string; state: StepState; detail?
 const TSINGHUA = 'https://pypi.tuna.tsinghua.edu.cn/simple';
 const PY_MIRROR = 'https://registry.npmmirror.com/-/binary/python-build-standalone';
 const TORCH = '2.11.0';
-// AMD：Windows 上只有 AMD 官方的 ROCm 轮子（TheRock 打包），命名 torch==<版本>+rocm<版本>。
-// 2.10.0 实测能跑 MSST 分离（30 秒音频 17 秒）；2.11+rocm 跑 bs_roformer 会报 hipErrorInvalidValue，别升。
+// AMD: on Windows only AMD's official ROCm wheels (packaged by TheRock), named torch==<version>+rocm<version>.
+// 2.10.0 measured working for MSST separation (17 seconds for 30 seconds of audio); 2.11+rocm fails on bs_roformer with hipErrorInvalidValue, don't upgrade.
 const TORCH_AMD = '2.10.0';
 const AMD_FLAVOR = 'rocm7.13.0';
-const AMD_INDEX = 'https://repo.amd.com/rocm/whl-multi-arch/';   // 官方源（1.3MB/s，兜底）
-const AMD_MIRROR = 'https://mirrors.nju.edu.cn/rocm-pypi';        // 国内镜像（实测 24MB/s）
-/** audio.cpp 官方 Windows Vulkan 预编译包（v0.9.6，实测 87 MB，N/A/I 卡通用；纯 CPU 也能退到 cpu 后端） */
+const AMD_INDEX = 'https://repo.amd.com/rocm/whl-multi-arch/';   // official source (1.3MB/s, fallback)
+const AMD_MIRROR = 'https://mirrors.nju.edu.cn/rocm-pypi';        // domestic mirror (measured 24MB/s)
+/** audio.cpp official Windows Vulkan prebuilt (v0.9.6, measured 87 MB, works on NVIDIA/AMD/Intel; with CPU only it can fall back to the cpu backend) */
 const AUDIOCPP_URL = 'https://github.com/0xShug0/audio.cpp/releases/download/v0.9.6/audio-v0.9.6-bin-windows-x64-vulkan.zip';
-/** 听词/对时间两个 gguf：官方 audio.cpp 的 GGUF 包；HF 慢就走 hf-mirror */
+/** the two ggufs for lyrics/timing: official audio.cpp GGUF package; if HF is slow use hf-mirror */
 const ASR_MODELS = [
   {
     name: 'qwen3-asr-1.7b-q8_0.gguf',
@@ -46,10 +46,10 @@ const ASR_MODELS = [
   },
 ];
 
-/** 换声引擎：官方 DDSP-SVC 6.3（不是 SVC Fusion 魔改版） */
+/** voice-conversion engine: official DDSP-SVC 6.3 (not the modified SVC Fusion) */
 const DDSP_SRC_URL = 'https://github.com/yxlllc/DDSP-SVC/archive/refs/heads/6.3.zip';
-/** 官方 6.3 的预训练三件套（contentvec / rmvpe / nsf_hifigan），合计约 770 MB。
- *  contentvec 先走 HF 正式源（实测 378MB 十几秒），国内直连慢再退 hf-mirror。 */
+/** Official 6.3's three pretrained pieces (contentvec / rmvpe / nsf_hifigan), about 770 MB in total.
+ *  contentvec uses the official HF source first (measured 378MB in a dozen seconds); fall back to hf-mirror if direct access from China is slow. */
 const CONTENTVEC_URLS = [
   'https://huggingface.co/lengyue233/content-vec-best/resolve/main/pytorch_model.bin',
   'https://hf-mirror.com/lengyue233/content-vec-best/resolve/main/pytorch_model.bin',
@@ -58,7 +58,7 @@ const RMVPE_URL = 'https://github.com/yxlllc/RMVPE/releases/download/230917/rmvp
 const NSF_URL =
   'https://github.com/openvpi/vocoders/releases/download/pc-nsf-hifigan-44.1k-hop512-128bin-2025.02/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02.zip';
 
-/** 分离模型三件套（六轨分离 + 拆主唱 + 去混响）：权重走国内镜像优先，HF 直链备用 */
+/** three separation models (six-stem separation + vocal extraction + dereverb): weights prefer the domestic mirror, HF direct link as backup */
 const SEP_MODELS = [
   {
     name: 'logic_roformer.pt',
@@ -111,15 +111,15 @@ export class Setup {
     readonly root: string,
     readonly engineSrc: string,
     private readonly onChange: () => void,
-    /** 设置里已经填了的听词三件套：在就别再下一遍（别人的机器没填，才走自动下载） */
+    /** the lyrics trio already filled in settings: if present, don't download again (only other people's machines without it go through auto download) */
     private readonly asrPaths?: () => { cli: string; model: string; aligner: string },
-    /** 用户自己填的 MSST 目录（填了就装到那儿，别装一半默认一半） */
+    /** the user-filled MSST directory (if filled, install there; don't install half in one place and half in the default) */
     private readonly sepTarget?: () => string,
-    /** 设置里配的换声桥地址（改过端口就按这个探活，别写死 9881） */
+    /** the voice-conversion bridge address from settings (if the port was changed, probe that one; don't hard-code 9881) */
     private readonly svcUrl?: () => string,
   ) {}
 
-  /** 数据目录（root 是数据目录下的 engine/） */
+  /** data directory (root is engine/ under the data directory) */
   private get home(): string { return join(this.root, '..'); }
 
   get python(): string {
@@ -127,7 +127,7 @@ export class Setup {
   }
   get codeDir(): string { return join(this.root, 'code'); }
 
-  /** 显卡只认一次（状态页每次都会问，查一次就缓存；没显卡也缓存，别反复 spawn） */
+  /** check the GPU only once (the status page asks every time; cache after one check; cache "no GPU" too, don't spawn repeatedly) */
   async ensureGpu(): Promise<Gpu | null> {
     if (!this.gpuTried) {
       this.gpuTried = true;
@@ -138,7 +138,7 @@ export class Setup {
   private get uv(): string { return join(this.root, process.platform === 'win32' ? 'uv.exe' : 'uv'); }
   private get readyFile(): string { return join(this.root, 'ready.json'); }
 
-  /** 装好了没有（自检通过过一次，且 Python 还在） */
+  /** whether it's installed (self-check passed once, and Python is still there) */
   async ready(): Promise<{ ok: boolean; info?: any }> {
     try {
       const info = JSON.parse(await readFile(this.readyFile, 'utf8'));
@@ -156,11 +156,11 @@ export class Setup {
     this.onChange();
   }
 
-  /** 从头装（已经做好的步骤会很快过去）；同时只跑一次 */
+  /** install from scratch (already-done steps pass quickly); only one run at a time */
   async install(): Promise<void> {
     if (this.running) return;
     this.running = true;
-    // 每次重装都重新看一眼显卡（装过驱动/换过卡之后别还拿着旧的「没显卡」结论）
+    // look at the GPU again on every reinstall (after installing a driver / changing cards, don't keep the stale "no GPU" conclusion)
     this.gpuTried = false;
     for (const s of this.steps) { s.state = 'pending'; s.detail = undefined; s.sec = undefined; }
     this.onChange();
@@ -175,7 +175,7 @@ export class Setup {
       await this.step('uv', () => this.installUv());
       const env = this.env();
       await this.step('python', async () => {
-        // 国内镜像偶尔 TLS 抖一下，装两次再放弃
+        // domestic mirrors occasionally hiccup on TLS; try installing twice before giving up
         try { await run(this.uv, ['python', 'install', '3.11'], env); }
         catch { await run(this.uv, ['python', 'install', '3.11'], env); }
         return 'Python 3.11';
@@ -201,7 +201,7 @@ export class Setup {
           }
         }
         const flavor = this.gpu?.vendor === 'nvidia' ? (Number(this.gpu.driver.split('.')[0]) >= 570 ? 'cu128' : 'cu126') : 'cpu';
-        // 已经装了对的那种就跳过；装错了（比如以前没认出显卡、装成了 CPU 版）就换掉
+        // skip if the right one is already installed; if the wrong one is installed (e.g. previously failed to detect the GPU and installed the CPU build), replace it
         if (have.startsWith(TORCH) && have.includes(`+${flavor}`)) return `PyTorch ${have}（已经有了）`;
         const pkgs = [`torch==${TORCH}`, `torchaudio==${TORCH}`];
         const base = ['pip', 'install', '--python', this.python, ...pkgs, ...(have ? ['--reinstall-package', 'torch', '--reinstall-package', 'torchaudio'] : [])];
@@ -213,16 +213,16 @@ export class Setup {
         return `PyTorch ${TORCH}（${flavor}）`;
       });
       await this.step('deps', async () => {
-        // 依赖都在就别再全量重装（重新检查时这步最贵）
+        // skip a full reinstall if all dependencies are there (this is the most expensive step when re-checking)
         const depsOk = await run(this.python, ['-c', DEPS_CHECK], env).then(() => true, () => false);
         if (!depsOk) await run(this.uv, ['pip', 'install', '--python', this.python, '-r', join(this.engineSrc, 'requirements.txt'), '--index-url', TSINGHUA], env);
-        // ffmpeg：用 imageio-ffmpeg 包里自带的那个，放到 engine/bin 下叫 ffmpeg，学歌时加进 PATH
+        // ffmpeg: use the one bundled in the imageio-ffmpeg package, put it under engine/bin as ffmpeg, and add it to PATH during learning
         const ff = (await run(this.python, ['-c', 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())'], env)).trim().split(/\r?\n/).pop()!.trim();
         await mkdir(join(this.root, 'bin'), { recursive: true });
         const ffTo = join(this.root, 'bin', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
         await copyFile(ff, ffTo);
         if (process.platform !== 'win32') await chmod(ffTo, 0o755);
-        // 下载缓存和环境一样大（约 5 GB），真装了东西才清
+        // the download cache is as big as the environment (about 5 GB); only clean it after something was actually installed
         if (!depsOk) await run(this.uv, ['cache', 'clean'], env).catch(() => '');
         return '';
       });
@@ -273,9 +273,9 @@ export class Setup {
   }
 
   /**
-   * 换声桥：把插件里的 bridge/（零依赖 Node，52KB）摆到 <数据目录>/bridge 并起起来。
-   * 桥只负责转发和排队；真正换声的引擎（Diffusion-SVC / DDSP）要用户自己有环境，
-   * 没有也不影响学歌——出原声，设置里可以随时填自己的换声服务地址。
+   * Voice-conversion bridge: place the plugin's bridge/ (dependency-free Node, 52KB) at <data dir>/bridge and start it.
+   * The bridge only forwards and queues; the actual voice-conversion engine (Diffusion-SVC / DDSP) needs the user's own environment,
+   * and without it learning still works — output the original voice; the user can fill in their own voice-conversion service address in settings any time.
    */
   private async installBridge(): Promise<string | { detail: string; state: StepState }> {
     const health = async () => {
@@ -304,7 +304,7 @@ export class Setup {
     if (!bin) return { detail: '没找到 Node.js，桥没起（可以在设置里填你自己的换声服务地址）', state: 'skipped' };
     const log = openSync(join(this.home, 'bridge.log'), 'a');
     try {
-      // 桥要能自己拉引擎：引擎目录、python、端口都得告诉它（不传的话它只会转发）
+      // the bridge must be able to launch the engine itself: engine directory, python and port all have to be told to it (otherwise it only forwards)
       const port = (() => {
         try { return new URL(((this.svcUrl?.() ?? '').trim()) || 'http://127.0.0.1:9881').port || '9881'; } catch { return '9881'; }
       })();
@@ -331,8 +331,8 @@ export class Setup {
       : '桥起好了，但换声引擎没配（想换成你唱的音色得有自己的 Diffusion-SVC 环境，见文档）';
   }
 
-  /** 换声引擎：官方 DDSP-SVC 6.3 源码 + 官方预训练 + 我们的 ddsp_server.py。
-   *  别人的音色模型要自己用官方流程训（preprocess.py → train_reflow.py），训好填 DSVC_CKPT。 */
+  /** Voice-conversion engine: official DDSP-SVC 6.3 source + official pretrained + our ddsp_server.py.
+   *  Other people's timbre models must be trained with the official flow (preprocess.py → train_reflow.py), then set DSVC_CKPT. */
   private async installSvc(): Promise<string | { detail: string; state: StepState }> {
     const dir = join(this.home, 'svc');
     const depsOk = await run(
@@ -341,7 +341,7 @@ export class Setup {
       { ...process.env, cwd: dir },
     ).then(() => true, () => false);
     if (existsSync(join(dir, 'ddsp', 'vocoder.py')) && depsOk) {
-      // 老版本装的引擎：补上我们的单进程预处理（官方 preprocess.py 在 Windows 上 spawn 会踩 DotDict pickle）
+      // engine installed by an older version: add our single-process preprocessing (official preprocess.py spawns on Windows and hits the DotDict pickle issue)
       const one = fileURLToPath(new URL('../bridge/preprocess_one.py', import.meta.url));
       if (existsSync(one) && !existsSync(join(dir, 'preprocess_one.py'))) await copyFile(one, join(dir, 'preprocess_one.py')).catch(() => '');
       return `换声引擎源码已经在（${dir}），模型要你自己训`;
@@ -352,7 +352,7 @@ export class Setup {
     };
     try {
       await mkdir(dir, { recursive: true });
-      // 1) 官方源码（zip 顶层是 DDSP-SVC-6.3/）
+      // 1) official source (the zip's top level is DDSP-SVC-6.3/)
       const srcZip = join(this.home, 'ddsp-svc-63.zip');
       const tmp = join(this.home, '_svc_unzip');
       await rm(tmp, { recursive: true, force: true });
@@ -363,7 +363,7 @@ export class Setup {
       await cp(join(tmp, inner), dir, { recursive: true });
       await rm(tmp, { recursive: true, force: true });
       await unlink(srcZip).catch(() => '');
-      // 2) 官方预训练三件套
+      // 2) official three pretrained pieces
       const pre = join(dir, 'pretrain');
       await mkdir(join(pre, 'contentvec'), { recursive: true });
       const cv = join(pre, 'contentvec', 'pytorch_model.bin');
@@ -395,18 +395,18 @@ export class Setup {
         await rm(ntmp, { recursive: true, force: true });
         await unlink(z).catch(() => '');
       }
-      // 3) 我们的服务脚本（接口跟桥约定不变）
+      // 3) our service script (interface contract with the bridge unchanged)
       const srv = fileURLToPath(new URL('../bridge/ddsp_server.py', import.meta.url));
       if (existsSync(srv)) await copyFile(srv, join(dir, 'ddsp_server.py'));
       const one = fileURLToPath(new URL('../bridge/preprocess_one.py', import.meta.url));
       if (existsSync(one)) await copyFile(one, join(dir, 'preprocess_one.py'));
-      // 4) 服务依赖（torch/librosa 学歌环境里已有，不重复装）
+      // 4) service dependencies (torch/librosa already exist in the learning environment, don't install again)
       const env = process.env;
       const probe = await run(this.python, ['-c', 'import fastapi, uvicorn, multipart, torchcrepe, torchfcpe, pyworld, parselmouth, soundfile, resampy, sklearn, transformers, yaml'], env).then(() => true, () => false);
       if (!probe) {
         await run(this.uv, ['pip', 'install', '--python', this.python, 'fastapi', 'uvicorn', 'python-multipart', 'torchcrepe', 'torchfcpe', 'pyworld', 'praat-parselmouth', 'soundfile', 'resampy', 'scikit-learn', 'transformers', 'PyYAML', '--index-url', TSINGHUA], env);
       }
-      // 5) 源码能导入（说明预训练路径对）
+      // 5) the source imports (which means the pretrained paths are right)
       await run(this.python, ['-c', 'import ddsp.vocoder, reflow.vocoder'], { ...env, cwd: dir, PYTHONPATH: dir });
       return `DDSP-SVC 6.3 引擎（${dir}）：源码 + 官方预训练 + 我们的 ddsp_server.py；音色模型要你自己训`;
     } catch (err) {
@@ -414,8 +414,8 @@ export class Setup {
     }
   }
 
-  /** 听词组件：audio.cpp 的 Windows Vulkan 包（N/A/I 卡通吃，纯 CPU 时自己退 cpu）+ 两个 Qwen gguf。
-   *  装不上不影响学歌（自动回落 whisper），所以失败标 skipped、不中断「一键准备」。 */
+  /** Lyrics component: audio.cpp's Windows Vulkan package (works on NVIDIA/AMD/Intel, falls back to cpu with CPU only) + two Qwen ggufs.
+   *  Failure doesn't affect learning (it falls back to whisper automatically), so mark it skipped and don't abort "one-click prepare". */
   private async installAsr(): Promise<string | { detail: string; state: StepState }> {
     const dir = join(this.home, 'asr');
     const set = this.asrPaths?.();
@@ -447,11 +447,11 @@ export class Setup {
   }
 
   /**
-   * 装分离模型：MSST 的推理代码（插件自带 assets/msst，约 1 MB）拷到 <数据目录>/msst/，
-   * 三个权重（六轨分离 / 拆主唱 / 去混响，约 3.3 GB）下到 <数据目录>/msst/pretrain/。
+   * Install separation models: copy MSST's inference code (bundled assets/msst, about 1 MB) to <data dir>/msst/,
+   * and download the three weights (six-stem separation / vocal extraction / dereverb, about 3.3 GB) to <data dir>/msst/pretrain/.
    */
   private async installSep(): Promise<string | { detail: string; state: StepState }> {
-    // 一键准备只往插件自己的数据目录装；用户填的外部 MSST-GUI 目录只读不写（别覆盖人家环境）
+    // one-click prepare only installs into the plugin's own data directory; the user-filled external MSST-GUI directory is read-only (don't overwrite their environment)
     const userDir = this.sepTarget?.()?.trim() ?? '';
     const dir = join(this.home, 'msst');
     const pretrain = join(dir, 'pretrain');
@@ -491,7 +491,7 @@ export class Setup {
     }
   }
 
-  /** uv 的安装包（wheel）就是个 zip，里面有 uv 可执行文件 */
+  /** the uv installer package (wheel) is just a zip containing the uv executable */
   private async installUv(): Promise<string> {
     if (existsSync(this.uv)) return '已经有了';
     const tag = process.platform === 'win32' ? 'win_amd64' : process.arch === 'arm64' ? 'manylinux_2_17_aarch64' : 'manylinux_2_17_x86_64';
@@ -517,7 +517,7 @@ ok = torch.cuda.is_available()
 print(json.dumps({"torch": torch.__version__, "cuda": ok, "device": torch.cuda.get_device_name(0) if ok else None}))
 `;
 
-/** nvidia-smi 不一定在 PATH 里：WSL 在 /usr/lib/wsl/lib，Windows 在 System32 */
+/** nvidia-smi may not be in PATH: on WSL it's in /usr/lib/wsl/lib, on Windows in System32 */
 const NVIDIA_SMI = ['nvidia-smi', '/usr/lib/wsl/lib/nvidia-smi', 'C:\\Windows\\System32\\nvidia-smi.exe', 'C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvidia-smi.exe'];
 
 async function detectGpu(): Promise<Gpu | null> {
@@ -525,23 +525,23 @@ async function detectGpu(): Promise<Gpu | null> {
     try {
       const out = await run(smi, ['--query-gpu=name,memory.total,driver_version', '--format=csv,noheader,nounits'], process.env);
       const rows = out.trim().split(/\r?\n/).map((l) => l.split(',').map((x) => x.trim()));
-      // 设了 CUDA_VISIBLE_DEVICES 就看它指的那一块
+      // if CUDA_VISIBLE_DEVICES is set, look at the card it points to
       const pick = Number(process.env.CUDA_VISIBLE_DEVICES?.split(',')[0]);
       const [name, mem, driver] = rows[Number.isInteger(pick) && rows[pick] ? pick : 0];
       if (name) return { name, memoryMB: Number(mem) || 0, driver, vendor: 'nvidia' };
-    } catch { /* 换下一个位置 */ }
+    } catch { /* try the next location */ }
   }
-  // 没有 N 卡再看有没有 A 卡（Windows 用 CIM 查显卡名）
+  // with no NVIDIA card, check for an AMD card (on Windows query the card name with CIM)
   try {
     const out = await run('powershell.exe', ['-NoProfile', '-Command', "Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match 'AMD|Radeon' } | Select-Object -First 1 -ExpandProperty Name"], process.env);
     const name = out.trim();
     if (name) return { name, memoryMB: 0, driver: '', vendor: 'amd' };
-  } catch { /* 查不到就当没有 */ }
+  } catch { /* treat it as absent if we can't find out */ }
   return null;
 }
 
-/** AMD 显卡型号 → 要装的设备内核包（gfx 架构）。认不出就按 RDNA3 兜底。 */
-/** AMD 显卡 → ROCm 镜像通道（NJU 按显卡代划分）。认不出就按 RDNA3 独显。 */
+/** AMD card model → the device kernel package to install (gfx architecture). Fall back to RDNA3 if unrecognized. */
+/** AMD card → ROCm mirror channel (NJU divides by card generation). Fall back to RDNA3 discrete if unrecognized. */
 function amdChannel(name: string): string {
   if (/9070|9060|9050/.test(name)) return 'gfx120X-all';
   if (/7\d{3}/.test(name)) return 'gfx110X-all';
@@ -549,7 +549,7 @@ function amdChannel(name: string): string {
   return 'gfx110X-all';
 }
 
-/** 跑一个命令，成功返回输出；失败带上最后几行 */
+/** run a command, return the output on success; on failure include the last few lines */
 export function run(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -561,10 +561,10 @@ export function run(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promis
   });
 }
 
-/** 流式下到文件（先写 .part，下完改名；卡住 2 分钟算失败，删掉重来） */
+/** stream-download to a file (write .part first, rename when done; stuck for 2 minutes counts as failure, delete and retry) */
 export async function downloadTo(url: string, dest: string): Promise<void> {
   const part = dest + '.part';
-  // 先走系统 curl：同样的地址实测 curl 11–34MB/s，Node 的 fetch 只有 0.1MB/s（Windows 上很常见）
+  // use the system curl first: at the same URL, curl measured 11–34MB/s while Node's fetch only got 0.1MB/s (very common on Windows)
   const ok = await new Promise<boolean>((resolve) => {
     let p: ReturnType<typeof spawn>;
     try {
@@ -592,7 +592,7 @@ export async function downloadTo(url: string, dest: string): Promise<void> {
     return;
   }
   await rm(part, { force: true }).catch(() => '');
-  // curl 不可用（或失败）时回落 fetch 流式
+  // fall back to fetch streaming when curl is unavailable (or fails)
   const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(600_000) });
   if (!res.ok || !res.body) throw new Error(`下载失败 HTTP ${res.status}`);
   const out = createWriteStream(part);
@@ -612,9 +612,9 @@ export async function downloadTo(url: string, dest: string): Promise<void> {
   await rename(part, dest);
 }
 
-/** 从 zip 里取一个文件（只支持 stored / deflate，够 wheel 用） */
+/** extract one file from a zip (only stored / deflate, enough for wheels) */
 export function unzipOne(zip: Buffer, match: (name: string) => boolean): Buffer | null {
-  // 找中央目录结尾
+  // find the end of central directory
   let eocd = -1;
   for (let i = zip.length - 22; i >= Math.max(0, zip.length - 65557); i--) {
     if (zip.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }

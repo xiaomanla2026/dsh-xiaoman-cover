@@ -1,8 +1,8 @@
 /**
- * 一首歌她要唱的音高：修音页（网页）和大肥鱼的修音工具（宿主端）共用这一份算法，两边看到的音符、改动结果才一样。
+ * The pitches she will sing in a song: the pitch page (web) and 大肥鱼's pitch-editing tools (host side) share this algorithm, so both sides see the same notes and the same edit results.
  *
- *   测到的 raw / 自动修过的 plan（10 ms 一帧的 Hz，0 = 不唱）+ 一条条改动 ops → compose() → 她要唱的音高线
- *   音高线 → notesOf() → 一个个音符（连着唱、音高差不到 0.8 个半音的一串帧；剪刀、合并再改一改）
+ *   measured raw / auto-corrected plan (Hz per 10 ms frame, 0 = not singing) + individual edit ops → compose() → the pitch line she will sing
+ *   pitch line → notesOf() → individual notes (a run of frames sung continuously with pitch gaps under 0.8 semitones; scissors and merge then adjust further)
  */
 
 import type { EditOp } from './editor';
@@ -15,21 +15,21 @@ export const hzOf = (m: number) => 440 * 2 ** ((m - 69) / 12);
 export const noteName = (m: number) => `${NAMES[((Math.round(m) % 12) + 12) % 12]}${Math.floor(Math.round(m) / 12) - 1}`;
 
 /**
- * 她（大肥鱼默认声音 plain200）唱每个音有多沙：沙帧（Praat HNR < 10 dB）占比，从 F#2（MIDI 42）起每个半音一格。
- * 11-18 实测（prepare.py 的 HOARSE 表）：A#3–E5 干净，往下越低越沙，F5 往上崩。换声音模型要重测。
+ * How hoarse she (大肥鱼 default voice plain200) sings each note: share of hoarse frames (Praat HNR < 10 dB), one slot per semitone starting at F#2 (MIDI 42).
+ * Measured on 11-18 (HOARSE table in prepare.py): A#3–E5 clean, lower notes get hoarser, from F5 up it collapses. Re-measure when changing the voice model.
  */
 const HOARSE_FROM = 42;
 const HOARSE = [.68, .73, .68, .74, .57, .56, .39, .34, .24, .19, .24, .14, .16, .14, .14, .17, .10, .08, .07, .08, .05, .05,
   .05, .05, .04, .04, .04, .05, .03, .03, .04, .03, .04, .07, .06, .28, .56, .83, .97, .98, 1.0, .99, 1.0, 1.0];
-/** 她唱这个音（已经移过调的 MIDI）有多沙：0–1 */
+/** how hoarse she sings this note (MIDI already transposed): 0–1 */
 export const hoarseAt = (m: number) => HOARSE[Math.min(HOARSE.length - 1, Math.max(0, Math.round(m) - HOARSE_FROM))];
-/** 她唱着不哑的音域（沙得不到 10%）：A#3–E5 */
+/** her clean range (hoarseness under 10%): A#3–E5 */
 export const HER_LOW = 58, HER_HIGH = 76;
 
 export interface Range { a: number; b: number }
 export interface Note { a: number; b: number; midi: number }
 
-/** 剪刀和合并：只改「哪些帧算一个音」，不改音高 */
+/** scissors and merge: only change which frames count as one note, not the pitch */
 export type Mark = { kind: 'cut'; a: number } | { kind: 'join'; a: number; b: number };
 
 export const marksOf = (ops: EditOp[]): Mark[] => ops.flatMap((o): Mark[] => (o.kind === 'cut' ? [{ kind: 'cut', a: o.a }] : o.kind === 'join' ? [{ kind: 'join', a: o.a, b: o.b }] : []));
@@ -41,7 +41,7 @@ export const medianMidi = (f: Float32Array, a: number, b: number) => {
   return ms.length ? ms[ms.length >> 1] : 0;
 };
 
-/** 先自动切（autoNotes），再按顺序做剪刀和合并。offset：f 是从整首第几帧开始的一段 */
+/** auto-split first (autoNotes), then apply scissors and merge in order. offset: f is a segment starting at which frame of the whole song */
 export function notesOf(f: Float32Array, marks: Mark[] = [], offset = 0): Note[] {
   let out = autoNotes(f);
   for (const m of marks) {
@@ -61,7 +61,7 @@ export function notesOf(f: Float32Array, marks: Mark[] = [], offset = 0): Note[]
   return out;
 }
 
-/** 连着唱、音高差不到 0.8 个半音的一串帧算一个音 */
+/** a run of frames sung continuously with pitch gaps under 0.8 semitones counts as one note */
 export function autoNotes(f: Float32Array): Note[] {
   const out: Note[] = [];
   let a = -1;
@@ -80,7 +80,7 @@ export function autoNotes(f: Float32Array): Note[] {
   return out;
 }
 
-/** 测到的 / 自动修过的 + 一条条改动 → 她要唱的音高 */
+/** measured / auto-corrected + individual edits → the pitch she will sing */
 export function compose(raw: Float32Array, plan: Float32Array | null, ops: EditOp[]): Float32Array {
   const f = Float32Array.from(plan ?? raw);
   for (let k = 0; k < ops.length; k++) {
@@ -89,7 +89,7 @@ export function compose(raw: Float32Array, plan: Float32Array | null, ops: EditO
     const a = Math.max(0, op.a), b = Math.min(f.length, op.b);
     if (op.kind === 'snap' || op.kind === 'tune') {
       const center = op.kind === 'snap' ? 1 : op.center, flatten = op.kind === 'snap' ? 0 : op.flatten;
-      for (const n of notesOf(f.subarray(a, b), marksOf(ops.slice(0, k)), a)) { // 按剪过、并过的音来对准
+      for (const n of notesOf(f.subarray(a, b), marksOf(ops.slice(0, k)), a)) { // snap to the cut and merged notes
         const target = n.midi + (Math.round(n.midi) - n.midi) * center;
         for (let i = a + n.a; i < a + n.b; i++) if (f[i] > 0) f[i] = hzOf(target + (midiOf(f[i]) - n.midi) * (1 - flatten));
       }

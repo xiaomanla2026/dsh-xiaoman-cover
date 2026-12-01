@@ -15,16 +15,16 @@ const DSVC_PY = process.env.DSVC_PY || 'python';
 const DSVC_SERVER = (() => {
   if (process.env.DSVC_SERVER) return process.env.DSVC_SERVER;
   if (!DSVC_HOME) return '';
-  // 新装的引擎是官方 6.3 的 ddsp_server.py；老装的是 dsvc_server.py
+  // Newer engine installs use the official DDSP-SVC 6.3 ddsp_server.py; older ones use dsvc_server.py
   const ddsp = path.join(DSVC_HOME, 'ddsp_server.py');
   return existsSync(ddsp) ? ddsp : path.join(DSVC_HOME, 'dsvc_server.py');
 })();
 const ENGINE = process.env.ENGINE || 'http://127.0.0.1:6844';
-const IDLE_MS = Number(process.env.SVC_IDLE_MS || 10 * 60 * 1000);   // 空闲这么久就把引擎退掉、把显存还回去（下次换声再花十几秒加载）
+const IDLE_MS = Number(process.env.SVC_IDLE_MS || 10 * 60 * 1000);   // shut the engine down after this much idle time to free VRAM (next conversion pays ~10 s to load again)
 const LOAD_WAIT_MS = Number(process.env.SVC_LOAD_WAIT_MS || 240000);
 
-// 没配 DSVC_HOME 也能起：这时桥只当转发器（把 /convert 转给 ENGINE 上已有的服务），
-// 不自己拉引擎。学歌时如果这个地址上也没人，会报「没配换声引擎」而不是整个桥挂掉。
+// Works without DSVC_HOME: then the bridge is only a forwarder (relays /convert to an existing service on ENGINE),
+// and does not start an engine itself. If nobody listens there during learning, it reports "no conversion engine configured" instead of the bridge dying.
 const CAN_SPAWN = !!DSVC_HOME;
 if (!CAN_SPAWN) {
   console.warn('[bridge] 没设 DSVC_HOME：不自己拉引擎，只转发到 ' + ENGINE);
@@ -32,15 +32,15 @@ if (!CAN_SPAWN) {
 
 mkdirSync(WORK, { recursive: true });
 
-const LOG_CAP = 5 * 1024 * 1024; // 单份日志超过 5MB 就从空开始，别越滚越大
+const LOG_CAP = 5 * 1024 * 1024; // start fresh once a log exceeds 5 MB so it never grows forever
 function appendLog(file, text) {
   try {
     if (statSync(file).size > LOG_CAP) writeFileSync(file, '');
-  } catch { /* 还没有这个文件 */ }
+  } catch { /* file does not exist yet */ }
   appendFileSync(file, text);
 }
 
-const MAX_BODY = 512 * 1024 * 1024; // 十分钟的 44.1k wav 也远不到这个数
+const MAX_BODY = 512 * 1024 * 1024; // a ten-minute 44.1k wav is far below this
 async function readBody(req) {
   const len = Number(req.headers['content-length'] || 0);
   if (len > MAX_BODY) throw new Error('请求体太大（' + Math.round(len / 1048576) + 'MB）');
@@ -70,7 +70,7 @@ function enqueue(fn) {
 let engine = null;
 let enginePid = 0;
 let engineReady = false;
-/** 换声模型：插件 POST /reload 时填进来，下次起引擎用它（桥进程重启后要再送一次） */
+/** Voice model: set by the plugin on POST /reload and used the next time the engine starts (must be sent again after a bridge restart) */
 let ckptOverride = '';
 let warming = null;
 let lastUsed = 0;
@@ -93,13 +93,13 @@ async function pidOf() {
   } catch { return 0; }
 }
 
-/** 停引擎：自己起的杀子进程；已经在外面跑的（复用的）叫它 /shutdown 自己退。两种下次换声都会自动重起 */
+/** Stop the engine: kill the child process we started; for one running elsewhere (reused), call its /shutdown. Both restart automatically on the next conversion */
 async function stopEngine(why) {
   log(why + '，stopping engine' + (enginePid ? ' pid=' + enginePid : ''));
   if (engine) {
-    try { engine.kill(); } catch { /* 已经没了 */ }
+    try { engine.kill(); } catch { /* already gone */ }
   } else if (enginePid) {
-    try { await fetch(ENGINE + '/shutdown', { method: 'POST', signal: AbortSignal.timeout(3000) }); } catch { /* 引擎已经不在 */ }
+    try { await fetch(ENGINE + '/shutdown', { method: 'POST', signal: AbortSignal.timeout(3000) }); } catch { /* engine already gone */ }
   }
   engine = null;
   enginePid = 0;
@@ -180,9 +180,9 @@ async function convert(buf, key, f0) {
 }
 
 setInterval(() => {
-  // 复用的外部引擎也要算：engine 是 null 但 enginePid 有值，一样退掉，不然它一直占着显存
+  // Reused external engines count too: engine is null but enginePid is set; shut it down too or it keeps VRAM
   if (!engineReady) return;
-  // 刚起还没用过：从现在开始算闲置。否则 lastUsed=0 会被算成闲置了一辈子，模型刚加载完就被停掉
+  // Just started and never used: count idle time from now. Otherwise lastUsed=0 looks like idle forever and the model is stopped right after loading
   if (!lastUsed) { lastUsed = Date.now(); return; }
   const idle = Date.now() - lastUsed;
   if (idle < IDLE_MS) return;
@@ -235,12 +235,12 @@ const server = createServer(async (req, res) => {
     return json(200, { ok: true });
   }
 
-  // 换一个音色模型：插件把训练出来的 .pt 发过来，这里杀掉旧引擎、用新模型后台预热
+  // Switch voice model: the plugin sends the trained .pt; kill the old engine and warm up the new model in the background
   if (req.method === 'POST' && url === '/reload') {
     let raw = '';
     for await (const c of req) raw += c;
     let ckpt = '';
-    try { ckpt = String(JSON.parse(raw || '{}').ckpt || '').trim(); } catch { /* 当成空 */ }
+    try { ckpt = String(JSON.parse(raw || '{}').ckpt || '').trim(); } catch { /* treat as empty */ }
     if (!ckpt) return json(400, { error: '缺 ckpt：要一个 .pt 的绝对路径' });
     if (!existsSync(ckpt)) return json(400, { error: '这个路径上没有文件：' + ckpt });
     ckptOverride = ckpt;

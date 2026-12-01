@@ -1,9 +1,9 @@
 /**
- * 学歌工作室：把「环境」「模型货架」「声音」「配方」合在一起，对外只回答三件事：
- *   status()     现在能不能学、缺什么、每一项的状态（页面和她都看这个）
- *   prepare()    一键把缺的都补上：装环境 → 下当前配方要的模型。不用用户做任何选择
- *   plan(out)    学一首歌时用什么跑（给 Learner）
- * 手动模式（设置里填了 python 和 sing.json）给愿意折腾的人：用他自己的环境，不走这些。
+ * Song-learning studio: combines "environment", "model shelf", "voices" and "recipe"; exposes only three things:
+ *   status()     can we learn now, what's missing, status of each item (both the page and she read this)
+ *   prepare()    fill in everything missing with one click: install environment → download models the current recipe needs. No choices for the user
+ *   plan(out)    what to run when learning a song (for Learner)
+ * Manual mode (python and sing.json filled in settings) is for people who like tinkering: use their own environment, skip all this.
  */
 
 import { existsSync } from 'node:fs';
@@ -23,9 +23,9 @@ export interface StudioSettings {
   remote: string;
   recipe: RecipeChoice;
   voice: string | null;
-  /** 我们自己的模型镜像（ModelScope 上），空 = 用目录里写的 */
+  /** our own model mirror (on ModelScope); empty = use the one written in the catalog */
   mirror: string;
-  /** 本机工具链路径（空 = 包内默认） */
+  /** local toolchain path (empty = bundled default) */
   paths: ToolPaths;
 }
 
@@ -35,7 +35,7 @@ export class Studio {
   readonly setup: Setup;
   readonly shelf: Shelf;
   readonly voices: Voices;
-  /** 训练音色模型的台子（官方 6.3 的两种 python：preprocess / train_reflow） */
+  /** the bench for training timbre models (official 6.3's two pythons: preprocess / train_reflow) */
   readonly trainer: Trainer;
   preparing = false;
   prepareError: string | null = null;
@@ -76,34 +76,34 @@ export class Studio {
     return resolveRecipe(this.catalog, this.settings().recipe);
   }
 
-  /** 还缺什么（按要补的顺序） */
+  /** what's still missing (in the order to fill) */
   async needs(): Promise<Need[]> {
     if (this.manual) return [];
     const out: Need[] = [];
     if (!(await this.setup.ready()).ok) out.push({ kind: 'env', name: '学歌环境（Python + PyTorch，约 5 GB）', bytes: 5e9 });
-    // 分离模型：学歌第一步就是把伴奏和人声分开，没有它永远卡在第一步；设置里填了半截路径也算缺
+    // separation model: learning a song starts by separating accompaniment and vocals; without it everything is stuck at step one; a half-filled path in settings also counts as missing
     if (await this.msstMissing()) out.push({ kind: 'msst', name: '分离模型（六轨分离 + 拆主唱 + 去混响，约 3.3 GB）', bytes: 3.3e9 });
     for (const id of modelsFor(this.recipe().use)) {
       if (this.lyricCovered() && id === 'whisper-large-v3') continue;
       if (!(await this.shelf.installed(id))) out.push({ kind: 'model', id, name: this.shelf.model(id)?.name ?? id, bytes: this.shelf.bytes(id) });
     }
-    // 2026-11-29 可移植：声音不再算「必需」——没有音色模型也能学（换声那步降级成原唱），别拦人。
+    // 2026-11-29 portability: voice is no longer "required" — songs can be learned without a timbre model (voice conversion degrades to the original vocal); don't block people.
     return out;
   }
 
-  /** 分离模型齐不齐：用户填的目录、或一键准备装的数据目录/msst，任一个能跑就不缺 */
+  /** whether the separation models are complete: if either the user-filled directory or the one installed by one-click prepare under data dir/msst is runnable, nothing is missing */
   private async msstMissing(): Promise<boolean> {
     const user = this.settings().paths?.msstHome?.trim() ?? '';
     if (user && msstComplete(user)) return false;
     return !msstComplete(join(this.dataDir, 'msst'));
   }
 
-  /** 听词已经能走 Qwen（听词组件装好了）时，whisper 兜底模型就不必再下 */
+  /** when lyrics already go through Qwen (lyrics component installed), the whisper fallback model no longer needs downloading */
   private lyricCovered(): boolean {
     return this.asrRoute().route === 'qwen';
   }
 
-  /** 给 Learner：一句话说缺什么 */
+  /** for Learner: one sentence saying what's missing */
   async check(): Promise<string | null> {
     const n = await this.needs();
     if (!n.length) return null;
@@ -111,18 +111,18 @@ export class Studio {
     return `学歌还没准备好：还缺${n.map((x) => x.name).join('、')}。在「学歌设置」点「一键准备」就行`;
   }
 
-  /** 一键准备：缺什么补什么，不问用户 */
+  /** one-click prepare: fill in what's missing, without asking the user */
   async prepare(): Promise<void> {
     if (this.preparing) return;
     this.preparing = true;
     this.prepareError = null;
     try {
-      // 每次都跑一遍（每一步自己幂等检查）：上次有哪步没装成，这次能补上；ready() 只管环境，不管分离/听词模型
+      // run every time (each step is idempotent): if some step failed last time, it can be fixed this time; ready() only handles the environment, not separation/lyrics models
       await this.setup.install();
       const bad = this.setup.steps.filter((x) => x.state === 'failed');
       if (bad.length) this.prepareError = bad.map((x) => `${x.name}：${x.detail ?? '没装成'}`).join('；');
       for (const id of modelsFor(this.recipe().use)) {
-        // 听词组件装好了就走 Qwen，不用再下 3GB 的 whisper 兜底
+        // with the lyrics component installed it goes through Qwen, no need to download the 3GB whisper fallback
         if (this.lyricCovered() && id === 'whisper-large-v3') continue;
         await this.shelf.download(id, this.mirror);
       }
@@ -133,14 +133,14 @@ export class Studio {
     }
   }
 
-  /** 跑学歌程序的环境变量：插件自己的环境要带上 ffmpeg 所在的 bin 目录 */
+  /** env vars for running the learning program: the plugin's own environment needs the bin directory containing ffmpeg */
   private env(managed: boolean): NodeJS.ProcessEnv {
-    // 换声桥地址：python 那边（svc_convert.py / edit_worker.py）读这个环境变量，默认 9881
+    // voice-conversion bridge address: the python side (svc_convert.py / edit_worker.py) reads this env var, default 9881
     const svc = this.settings().paths?.svcUrl?.trim();
-    // 认歌词走哪条路：填了 whisper.cpp 就用它（Vulkan 能吃 AMD 卡），没填就用 faster-whisper
+    // which route lyrics take: if whisper.cpp is filled in use it (Vulkan works on AMD cards), otherwise faster-whisper
     const wcli = this.settings().paths?.whisperCli?.trim();
     const wggml = this.settings().paths?.whisperGgml?.trim();
-    // 听词/对时间：填了 Qwen 三件套就交给 audio.cpp（快），没填就按数据目录约定找，找不到回落 whisper
+    // lyrics/timing: if the Qwen trio is filled in, hand it to audio.cpp (fast); otherwise look under the data directory convention, falling back to whisper
     const acli = this.settings().paths?.asrCli?.trim();
     const amodel = this.settings().paths?.asrModel?.trim();
     const aalign = this.settings().paths?.asrAligner?.trim();
@@ -156,11 +156,11 @@ export class Studio {
     };
     if (!managed) return baseEnv;
     const sep = process.platform === 'win32' ? ';' : ':';
-    // 2026-12-01：子进程必须知道插件自己的数据目录，否则 prepare.py 里 ASR/whisper 的默认路径会指到 ~/.dsh 去
+    // 2026-12-01: the child process must know the plugin's own data directory, otherwise the default ASR/whisper paths in prepare.py point at ~/.dsh
     return { ...baseEnv, DSH_SING_HOME: this.dataDir, KMP_DUPLICATE_LIB_OK: 'TRUE', HF_HUB_OFFLINE: '1', PATH: `${join(this.setup.root, 'bin')}${sep}${process.env.PATH ?? ''}` };
   }
 
-  /** 修音页的常驻进程用什么跑：学这首歌时的配置（配方模式在歌的目录里有 recipe.json；手动模式用设置里的 sing.json） */
+  /** what runs the pitch page's resident process: the config used when learning this song (recipe mode has recipe.json in the song directory; manual mode uses sing.json from settings) */
   async editRuntime(songDir: string): Promise<{ python: string; env: NodeJS.ProcessEnv; cfg: string }> {
     const own = join(songDir, 'recipe.json');
     const managed = await stat(own).then((st) => st.isFile(), () => false);
@@ -173,13 +173,13 @@ export class Studio {
 
   async plan(out: string): Promise<Plan> {
     const s = this.settings();
-    // 学歌要独占显存：换声引擎常驻吃 18 GB，和分离/拆主唱/去混响挤在一起时换声会慢一倍（实测 21.7 → 52.6 秒）。
-    // 学到远程机器上的时候用的是对方显存，本机桥不用动。
+    // learning a song needs exclusive VRAM: the resident voice-conversion engine takes 18 GB, and squeezed together with separation / vocal extraction / dereverb, conversion is twice as slow (measured 21.7 → 52.6 s).
+    // when learning on a remote machine it uses the other side's VRAM, so the local bridge needs no change.
     if (!s.remote.trim()) await this.restSvc();
     if (this.manual) return { python: s.python, config: s.config, key: null, remote: s.remote, env: this.env(false), recipe: 'manual' };
     const recipe = this.recipe();
     const voice = await this.voices.get(s.voice);
-    // 学歌前把设置里的换声模型同步给桥（桥进程重启过就丢了，这里自动补一次；失败就静默，学歌那步会降级）
+    // before learning, sync the voice model from settings to the bridge (lost if the bridge process restarted; restore it automatically here; on failure stay silent, the learning step will degrade)
     this.syncSvcModel(s.paths ?? {});
     const { config, key } = await buildConfig(this.catalog, recipe.use, this.shelf, this.setup, voice, s.paths ?? {}, this.dataDir, this.lyricCovered());
     await mkdir(out, { recursive: true });
@@ -188,7 +188,7 @@ export class Studio {
     return { python: this.setup.python, config: file, key, remote: '', recipe: recipe.id, env: this.env(true) };
   }
 
-  /** 桥的换声模型：设置里有 svcCkpt 且跟桥当前的不一样就让它换上，不阻塞学歌 */
+  /** the bridge's voice-conversion model: if settings has svcCkpt and it differs from the bridge's current one, make it switch; doesn't block learning */
   private syncSvcModel(paths: Partial<ToolPaths>): void {
     const ckpt = (paths.svcCkpt ?? '').trim();
     if (!ckpt) return;
@@ -203,19 +203,19 @@ export class Studio {
           body: JSON.stringify({ ckpt }),
           signal: AbortSignal.timeout(15000),
         });
-      } catch { /* 桥没起：学歌那步自然降级成原唱 */ }
+      } catch { /* bridge not up: the learning step naturally degrades to the original vocal */ }
     })();
   }
 
-  /** 学歌前让换声桥把引擎退掉，把显存还给这一次学歌；换声那一步 convert() 里会 ensureEngine()，十几秒自己装回来 */
+  /** before learning, have the voice-conversion bridge unload the engine to give VRAM back to this run; the conversion step's convert() calls ensureEngine(), and it comes back in a dozen seconds */
   private async restSvc(): Promise<void> {
     const base = (this.settings().paths?.svcUrl?.trim() || 'http://127.0.0.1:9881').replace(/\/+$/, '');
     try {
       await fetch(base + '/stop-engine', { method: 'POST', signal: AbortSignal.timeout(5000) });
-    } catch { /* 桥没起，或者还是不带 /stop-engine 的老桥：ignore，学歌照跑 */ }
+    } catch { /* bridge not up, or an old bridge without /stop-engine: ignore, learning proceeds */ }
   }
 
-  /** 听词/对时间现在走哪条：qwen（默认）/ whisper.cpp / faster-whisper，缺的文件列出来 */
+  /** which route lyrics/timing currently take: qwen (default) / whisper.cpp / faster-whisper, with missing files listed */
   private asrRoute() {
     const p = this.settings().paths ?? {};
     const asr = (name: string) => join(this.setup.root, '..', 'asr', name);

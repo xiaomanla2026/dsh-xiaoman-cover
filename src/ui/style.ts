@@ -1,6 +1,6 @@
 /**
- * 播放器的样式：清新的蓝白色，配场景插画。挂在 <style data-plugin="dsh-xiaoman-sing">，类名都以 sl- 开头，不碰 DSH 自己的样式。
- * 深色字用藏青（--ink），强调色是天蓝（--sky）。
+ * Player styles: a fresh blue-white look to match the scene illustration. Mounted under <style data-plugin="dsh-xiaoman-sing">; class names all start with sl- and never touch DSH's own styles.
+ * Dark text uses navy (--ink), the accent color is sky blue (--sky).
  */
 
 export const CSS = `
@@ -18,20 +18,20 @@ export const CSS = `
   -webkit-font-smoothing: antialiased; container-type: inline-size;
 }
 :where(.sl-root) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
-/* DSH 全局给圆角用了 superellipse（方圆），唱片、按钮要正圆 */
+/* DSH globally uses a superellipse (squircle) for rounded corners; records and buttons must be perfect circles */
 .sl-root, .sl-root *, .sl-root *::before, .sl-root *::after { box-sizing: border-box; corner-shape: round; }
 
-/* 歌库页的背景：同一张插画的模糊小图，蒙一层白 */
+/* Library page background: the small blurred version of the same illustration with a white veil on top */
 .sl-libbg { position: absolute; inset: -4%; z-index: -1; background: #dcebfb center / cover no-repeat; }
 .sl-libbg::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(246,250,255,.5), rgba(236,244,255,.72)); }
 
-/* 两个视图叠在一起，切换时淡入淡出加一点位移 */
+/* The two views are stacked; switching cross-fades them with a slight offset */
 .sl-views { position: absolute; inset: 0; }
 .sl-pane { position: absolute; inset: 0; transition: transform .8s var(--ease), opacity .6s var(--ease); }
 .sl-view-library .sl-pane-now { transform: scale(1.03); opacity: 0; pointer-events: none; }
 .sl-view-now .sl-pane-lib { transform: scale(.98); opacity: 0; pointer-events: none; }
 
-/* ── 正在播放：场景 ── */
+/* ── Now playing: scene ── */
 .sl-now { position: absolute; inset: 0; overflow: hidden; }
 .sl-scene { position: absolute; inset: 0; overflow: hidden; background: #cfe4fa; }
 .sl-scene-world { position: absolute; inset: 0; transform-origin: 45% 55%; will-change: transform; }
@@ -47,7 +47,7 @@ export const CSS = `
 .sl-sparkles, .sl-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .sl-living { display: block; }
 
-/* 窗台上的唱片：画里的唱片不盖掉（唱臂还在），只在上面叠一层转着的反光和纹路，压扁成透视的椭圆 */
+/* Record on the window sill: the record in the art is not covered (the tonearm is still there); a rotating sheen and grooves are overlaid on it, squashed into a perspective ellipse */
 .sl-tt { position: absolute; pointer-events: none; }
 .sl-tt-disc { position: absolute; inset: 0; border-radius: 50%; opacity: 0; transition: opacity 1.2s var(--ease); mix-blend-mode: screen;
   -webkit-mask-image: radial-gradient(circle, transparent 0 27%, #000 29% 96%, transparent 99%); mask-image: radial-gradient(circle, transparent 0 27%, #000 29% 96%, transparent 99%);
@@ -59,12 +59,12 @@ export const CSS = `
 .sl-tt-disc img { display: none; }
 @keyframes sl-spin { to { transform: rotate(360deg); } }
 
-/* 窗玻璃：歌词映在上面 */
+/* Window glass: lyrics are mirrored on it */
 .sl-glass { position: absolute; container-type: size; pointer-events: auto;
   -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 12%, #000 78%, transparent 100%);
           mask-image: linear-gradient(180deg, transparent 0, #000 12%, #000 78%, transparent 100%); }
 
-/* ── 歌词（通用） ── */
+/* ── Lyrics (shared) ── */
 .sl-lyrics { position: absolute; inset: 0; overflow: hidden; }
 .sl-lyrics-track { position: absolute; left: 0; right: 0; top: 0; }
 .sl-line { padding: .3em .4em; margin-left: -.4em; border-radius: 12px; cursor: pointer; transform-origin: 0 50%;
@@ -80,14 +80,14 @@ export const CSS = `
 @keyframes sl-breathe { 0%, 100% { transform: scale(.85); } 50% { transform: scale(1.15); } }
 .sl-lyrics-empty { display: grid; place-items: center; }
 
-/* 玻璃上的歌词：白字，带一点蓝色的光，像映在玻璃上 */
+/* Lyrics on the glass: white text with a faint blue glow, as if mirrored on the glass */
 .sl-lyrics.is-glass { color: #fff; }
-/* 左右留出光散开的地方，不然荧光会被框边切出一条直线 */
+/* Leave room on both sides for the glow to spread, otherwise the glow gets cut off in a straight line by the box edge */
 .sl-lyrics.is-glass .sl-lyrics-track { padding: 0 22px 0 26px; }
 .sl-lyrics.is-glass .sl-line { font-size: clamp(18px, 8.4cqw, 48px); font-weight: 750; letter-spacing: .02em;
   text-shadow: 0 1px 2px rgba(18, 56, 120, .5), 0 0 6px rgba(90, 160, 240, .45); }
 .sl-lyrics.is-glass .sl-line:hover { background: rgba(255,255,255,.08); }
-/* 当前这句：荧光（白芯 + 一圈蓝光），打拍子时由 --glow 再亮一点 */
+/* Current line: glow (white core + blue halo), brightened further by --glow on the beat */
 .sl-lyrics.is-glass .sl-line.is-current { filter: drop-shadow(0 0 1.5px rgba(255,255,255,.95)) drop-shadow(0 0 5px rgba(150,210,255,.95)) drop-shadow(0 0 11px rgba(70,150,255,.7)); }
 .sl-theme-night .sl-lyrics.is-glass .sl-line { text-shadow: 0 1px 2px rgba(0, 10, 30, .6), 0 0 6px rgba(120, 200, 255, .45); }
 .sl-theme-night .sl-lyrics.is-glass .sl-line.is-current { filter: drop-shadow(0 0 1.5px rgba(255,255,255,.95)) drop-shadow(0 0 5px rgba(120,220,255,1)) drop-shadow(0 0 12px rgba(60,160,255,.75)); }
@@ -98,7 +98,7 @@ export const CSS = `
 .sl-nolyrics-title { font-size: clamp(22px, 9cqw, 50px); font-weight: 800; line-height: 1.15; }
 .sl-nolyrics-sub { margin-top: 10px; font-size: clamp(13px, 3.6cqw, 17px); opacity: .9; }
 
-/* ── 播放卡片 ── */
+/* ── Playback card ── */
 .sl-back { position: absolute; top: 16px; left: 18px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; z-index: 3;
   background: rgba(255,255,255,.5); color: var(--ink); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   box-shadow: 0 6px 18px -8px rgba(30,70,140,.5), inset 0 0 0 1px rgba(255,255,255,.7);
@@ -159,7 +159,7 @@ export const CSS = `
 .sl-volume input::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(20,50,110,.45); }
 .sl-error { margin-top: 8px; font-size: 12.5px; color: #b4233a; background: rgba(255,220,225,.7); padding: 6px 10px; border-radius: 10px; }
 
-/* 歌单抽屉 */
+/* Playlist drawer */
 .sl-drawer { position: absolute; top: 16px; bottom: 16px; width: min(360px, calc(100% - 32px)); z-index: 4; display: flex; flex-direction: column;
   border-radius: 26px; padding: 14px 10px 10px 14px; background: rgba(255,255,255,.66); backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5);
   box-shadow: 0 30px 70px -30px rgba(26,72,150,.6), inset 0 0 0 1px rgba(255,255,255,.8);
@@ -182,10 +182,10 @@ export const CSS = `
 .sl-row-sub { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sl-row-eq { color: var(--sky); flex: none; padding-right: 4px; }
 
-/* 学歌：右上角的药丸、学歌列表、提示条、B 站搜索结果、确认框 */
+/* Learn: the pill in the top-right, learn list, toast strip, Bilibili search results, confirm dialog */
 .sl-overlay { position: absolute; top: 16px; right: 18px; z-index: 6; display: flex; justify-content: flex-end; pointer-events: none; }
 .sl-overlay > * { pointer-events: auto; }
-/* 播放页：右边是歌单抽屉和控制卡片，学歌的药丸放到左上角，挨着返回键 */
+/* Playing page: the playlist drawer and control card are on the right; the learn pill moves to the top-left next to the back button */
 .sl-root.sl-view-now .sl-overlay { right: auto; left: 66px; justify-content: flex-start; }
 .sl-root.sl-view-now .sl-learnlist { right: auto; left: 0; }
 .sl-root:has(.sl-view-now) .sl-overlay, .sl-root.sl-view-now:has(.sl-now.is-idle) .sl-overlay { transition: opacity .8s; }
@@ -250,7 +250,7 @@ export const CSS = `
 .sl-field input:focus { box-shadow: inset 0 0 0 1.5px var(--sky); }
 .sl-modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
 
-/* ── 雨夜主题：深色玻璃、浅色字 ── */
+/* ── Rainy night theme: dark glass, light text ── */
 .sl-root.sl-theme-night { --ink: #e9f1ff; --ink-2: rgba(222,234,255,.66); --ink-3: rgba(222,234,255,.4); --sky: #7cc4ff; --sky-2: #a8e0ff;
   --glass: rgba(18, 26, 56, .55); background: #0b1226; }
 .sl-theme-night .sl-libbg { background-color: #0b1226; }
@@ -273,7 +273,7 @@ export const CSS = `
 .sl-theme-night .sl-field input { background: rgba(160,200,255,.08); color: var(--ink); }
 .sl-theme-night .sl-minidisc-label { background: #1a2550; }
 
-/* 学歌设置 */
+/* Learn settings */
 .sl-studio-wrap { z-index: 9; }
 .sl-studio { width: min(620px, calc(100% - 32px)); max-height: calc(100% - 48px); overflow-y: auto; padding: 20px; border-radius: 26px;
   background: rgba(246,250,255,.94); box-shadow: 0 30px 80px -30px rgba(20,60,140,.7); scrollbar-width: thin; }
@@ -343,7 +343,7 @@ export const CSS = `
 .sl-studio-btn { position: relative; height: 36px; padding: 0 14px; font-size: 13px; }
 .sl-badge { position: absolute; top: 4px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: #f0a040; }
 
-/* 搜索的两页：她会唱的 / B 站上的 */
+/* The two search pages: songs she can sing / songs on Bilibili */
 .sl-tabs { display: flex; gap: 6px; margin: 2px 0 16px; }
 .sl-tabs button { height: 36px; padding: 0 16px; border-radius: 99px; font-size: 14px; font-weight: 650; color: var(--ink-2);
   background: rgba(255,255,255,.5); box-shadow: inset 0 0 0 1px rgba(30,52,102,.08); }
@@ -352,7 +352,7 @@ export const CSS = `
 .sl-theme-night .sl-tabs button.is-on { background: #e9f1ff; color: #10162a; }
 .sl-tabs em { font-style: normal; opacity: .6; margin-left: 4px; font-weight: 500; }
 
-/* ── 歌库 ── */
+/* ── Library ── */
 .sl-library { position: absolute; inset: 0; }
 .sl-lib-scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; padding: 0 clamp(18px, 3.2cqw, 48px);
   scrollbar-width: thin; scrollbar-color: rgba(30,52,102,.25) transparent; }
@@ -441,7 +441,7 @@ export const CSS = `
   .sl-line { transition-duration: 0s !important; }
 }
 
-/* 对话里唱歌工具的卡片：跟着 DSH 的字色走，只用透明度分层 */
+/* Singing-tool card in the chat: follows DSH's text color, layers only via opacity */
 .sl-toolcard { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0; padding: 10px 12px; border-radius: 12px;
   background: color-mix(in srgb, currentColor 4%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 10%, transparent);
   font-size: 13px; line-height: 1.5; max-width: 560px; }
@@ -458,7 +458,7 @@ export const CSS = `
 .sl-toolcard-go:hover { background: #336fce; }
 .sl-toolcard-dots::after { content: '…'; animation: sl-dots 1.2s steps(3) infinite; display: inline-block; width: 1em; overflow: hidden; vertical-align: bottom; }
 @keyframes sl-dots { from { width: 0; } to { width: 1em; } }
-/* ── 修音页：深色的工作台，不跟白天 / 雨夜主题走 ── */
+/* ── Pitch editor: a dark workbench that does not follow the day / rainy night themes ── */
 .sl-editor { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; background: #0a0f1d; color: #e6edf9; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
 .sl-editor canvas { -webkit-user-drag: none; }
 .sl-ed-top { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,.06); }
@@ -478,7 +478,7 @@ export const CSS = `
 .sl-ed-seg { display: flex; padding: 3px; gap: 2px; border-radius: 11px; background: rgba(255,255,255,.05); }
 .sl-ed-seg button { height: 28px; padding: 0 11px; border-radius: 8px; font-size: 12.5px; color: #aebbd3; }
 .sl-ed-seg button.is-on { background: rgba(127,190,255,.18); color: #fff; }
-.sl-ed-hint { flex: 1 1 180px; min-width: 0; font-size: 12.5px; color: #8ea0bf; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* 提示长短变了也不让工具栏重新换行（画布不跳） */
+.sl-ed-hint { flex: 1 1 180px; min-width: 0; font-size: 12.5px; color: #8ea0bf; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* Even when the hint length changes, keep the toolbar from re-wrapping (so the canvas doesn't jump) */
 .sl-ed-main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; margin: 0 16px; }
 .sl-ed-roll { position: relative; flex: 1; min-height: 0; border-radius: 12px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
 .sl-ed-overview { height: 40px; border-radius: 9px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); cursor: pointer; }

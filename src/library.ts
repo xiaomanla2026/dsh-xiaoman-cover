@@ -1,6 +1,6 @@
 /**
- * 歌库：一个或几个目录，每首歌一个子目录，里面有 song.json 和 mix.mp3（学歌程序 prepare.py 的产物）。
- * 只读。目录名就是歌的 id（例如 BV1P94y147eV-p1），几个目录里重名的以先列的为准。
+ * Library: one or more directories, one subdirectory per song, containing song.json and mix.mp3 (output of the learning program prepare.py).
+ * Read-only. The directory name is the song id (e.g. BV1P94y147eV-p1); when the same name exists in several directories, the first listed wins.
  */
 
 import { readdir, readFile, stat } from 'node:fs/promises';
@@ -16,12 +16,12 @@ export interface LyricLine {
 
 export interface Section { startSec: number; endSec: number; kind: string }
 
-/** 列表里每首歌的摘要（不带歌词、节拍这些大字段） */
+/** summary of each song in the list (without big fields like lyrics and beats) */
 export interface SongSummary {
   id: string;
   title: string;
   artist: string;
-  /** B 站 UP 主 */
+  /** Bilibili uploader */
   who: string;
   durationSec: number;
   bvid: string | null;
@@ -30,7 +30,7 @@ export interface SongSummary {
   learnedAt: number;
 }
 
-/** 播放一首歌时页面要的全部数据 */
+/** all the data the page needs to play one song */
 export interface SongDetail extends SongSummary {
   bpm: number | null;
   beats: number[];
@@ -40,7 +40,7 @@ export interface SongDetail extends SongSummary {
   source: string;
 }
 
-const ID = /^[\w\u4e00-\u9fa5-][\w.\u4e00-\u9fa5-]{0,79}$/; // 不以点开头：.relearn-<id> 是正在重学的临时目录；允许中文 id（旧歌目录是 final-晴天 / local-张靓颖-光芒）
+const ID = /^[\w\u4e00-\u9fa5-][\w.\u4e00-\u9fa5-]{0,79}$/; // doesn't start with a dot: .relearn-<id> is the temp directory of a song being relearned; Chinese ids are allowed (old song directories are final-晴天 / local-张靓颖-光芒)
 export const validId = (id: string | null): id is string => !!id && ID.test(id) && id !== '.' && id !== '..';
 
 const bvidOf = (id: string, source: string): string | null => (id.match(/^(BV[0-9A-Za-z]{10})/) ?? source.match(/(BV[0-9A-Za-z]{10})/))?.[1] ?? null;
@@ -85,7 +85,7 @@ export class Library {
     this.cache.clear();
   }
 
-  /** 歌所在的目录（找不到返回 null） */
+  /** the directory the song lives in (null if not found) */
   private async locate(id: string): Promise<string | null> {
     const hit = this.cache.get(id);
     if (hit) return hit.dir;
@@ -131,7 +131,7 @@ export class Library {
     return dir ? this.load(id, dir) : null;
   }
 
-  /** 歌所在的目录（修音页要读写里面的 edit/） */
+  /** the directory the song lives in (the pitch page needs to read/write edit/ inside it) */
   async dirOf(id: string): Promise<string | null> {
     return this.locate(id);
   }

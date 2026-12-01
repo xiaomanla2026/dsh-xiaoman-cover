@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""修音页的常驻进程：走 svc 桥的 DDSP-SVC 6.3（127.0.0.1:9881），和学歌同一个音色，不走上游的 Applio/RVC。
-热态下整首几十毫秒，插件宿主端按需启动、闲了就关。
+"""Resident process for the pitch page: DDSP-SVC 6.3 behind the svc bridge (127.0.0.1:9881), same timbre as learning, not upstream Applio/RVC.
+When warm, a whole song takes tens of ms; the plugin host starts it on demand and closes it when idle.
 
-一行一个 JSON 进，一行一个 JSON 出：
-    → {"id": 1, "cmd": "spec", "dir": "<歌>/edit", "layer": "vocals"}
-    ← {"id": 1, "ok": true, "file": "<歌>/edit/spec-vocals.png"}
+One JSON per line in, one JSON per line out:
+    -> {"id": 1, "cmd": "spec", "dir": "<song>/edit", "layer": "vocals"}
+    <- {"id": 1, "ok": true, "file": "<song>/edit/spec-vocals.png"}
 
-命令（dir 都是一首歌的 edit 目录，cfg 是学这首歌时的配置 recipe.json / sing.json 的路径）：
-    info    {dir}                          帧数、时长；没有测到的音高（raw.npy）就现测一份
-    warm    {dir, cfg, key}                打开修音页时在后台先加载声音模型、移好伴奏：第一句试听不用等
-    spec    {dir, layer}                   频谱图 PNG：orig 原曲 / inst 伴奏 / vocals 人声（含和声）/ lead 主唱 / back 和声 / dry 干声。纵轴按半音（MIDI 36–96，每半音 3 格）
-    accomp  {dir, key}                     伴奏 + 和声，移到这个调（只移不到八度那部分，和学歌时一样），mp3
-    phrase  {dir, cfg, start, end, f0, key}   只渲染这一句（前后各多 0.6 秒）她的声音 + 伴奏，wav
-    save    {dir, cfg, f0, key}            整首重新转她的声音、重新混音，换掉 mix.mp3，song.json 记下新的调
+Commands (dir is a song's edit dir, cfg is the recipe.json / sing.json of the learning run):
+    info    {dir}                          frame count and duration; measure pitch now if raw.npy is missing
+    warm    {dir, cfg, key}                load the voice model and transpose the accompaniment in the background when the pitch page opens; first preview needs no wait
+    spec    {dir, layer}                   spectrogram PNG: orig original / inst accompaniment / vocals / lead / back harmony / dry. Y axis in semitones (MIDI 36-96, 3 px per semitone)
+    accomp  {dir, key}                     accompaniment + harmony transposed to this key (only the sub-octave part, as in learning), mp3
+    phrase  {dir, cfg, start, end, f0, key}   render only this phrase (0.6 s context on each side) her voice + accompaniment, wav
+    save    {dir, cfg, f0, key}            re-convert the whole song, remix, replace mix.mp3, record the new key in song.json
 
-f0：10 ms 一帧的音高（Hz，0 = 不唱），没移调之前的；key 是整首升几个半音（桥那边再移）。用 base64 的 float32 传。
+f0: pitch per 10 ms frame (Hz, 0 = unvoiced) before transposition; key is semitones the whole song is raised (the bridge transposes again). Sent as base64 float32.
 """
 
 import base64
@@ -36,16 +36,16 @@ import soundfile as sf
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import prepare as P  # noqa: E402  SR、backing_shift、shift_backing、mix_song、mouth_of
+import prepare as P  # noqa: E402  SR, backing_shift, shift_backing, mix_song, mouth_of
 
 SR16 = 16000
 HOP = 160            # 10 ms
-PAD = 0.6            # 渲染一句时前后多带的秒数：桥那边需要一点上下文，边上才不发虚
-VOICE_RMS_DB = -17.0  # 试听时她的音量（有声部分的 RMS）；整首保存走 loudnorm，和学歌时一样
+PAD = 0.6            # extra seconds before/after a phrase render: the bridge needs context or edges sound weak
+VOICE_RMS_DB = -17.0  # her volume for preview (RMS of voiced parts); full saves go through loudnorm like learning
 
-# 桥地址：默认本机 9881；设置里填了「换声桥地址」就会通过 DSH_SING_SVC 覆盖
-SVC = (os.environ.get("DSH_SING_SVC") or "http://127.0.0.1:9881").rstrip("/")   # 学歌换声同一个换声桥（DDSP-SVC 6.3，不再走 Applio/RVC）
-F0_RATE = 44100.0 / 512.0       # DSVC 内部的音高帧率（44.1k、block 512）：86.1328125 帧/秒
+# Bridge address: localhost 9881 by default; a configured "voice bridge address" overrides via DSH_SING_SVC
+SVC = (os.environ.get("DSH_SING_SVC") or "http://127.0.0.1:9881").rstrip("/")   # Learning and conversion share one bridge (DDSP-SVC 6.3, no more Applio/RVC)
+F0_RATE = 44100.0 / 512.0       # DSVC's internal pitch frame rate (44.1k, block 512): 86.1328125 fps
 _cache: dict = {}
 
 
@@ -64,7 +64,7 @@ def wav_bytes(y: np.ndarray, sr: int) -> bytes:
 
 
 def post_svc(path: str, wav: bytes, fields: dict, timeout: float = 300.0) -> bytes:
-    """POST 一条 wav 到 svc 桥（multipart），返回响应体。"""
+    """POST one wav to the svc bridge (multipart), return the response body."""
     boundary = "----xmn" + uuid.uuid4().hex
     out = io.BytesIO()
     for k, v in fields.items():
@@ -81,7 +81,7 @@ def post_svc(path: str, wav: bytes, fields: dict, timeout: float = 300.0) -> byt
 
 
 def resample_f0(plan: np.ndarray) -> np.ndarray:
-    """10 ms 一帧的音高 → DSVC 的 86.13 帧/秒。0（不唱）的段保持 0，免得插值插出假音高。"""
+    """10 ms pitch -> DSVC's 86.13 fps. Keep 0 (unvoiced) stretches at 0 so interpolation does not invent pitch."""
     plan = np.asarray(plan, dtype=np.float64)
     if plan.size == 0:
         return np.zeros(0, dtype=np.float32)
@@ -94,7 +94,7 @@ def resample_f0(plan: np.ndarray) -> np.ndarray:
 
 
 def render(cfg: dict, y16: np.ndarray, plan: np.ndarray, key: int) -> tuple[np.ndarray, int]:
-    """一段干声（16 kHz）按给定音高转成她的声音 —— 走学歌同一个 Diffusion-SVC 桥，音色完全一致"""
+    """Convert one dry chunk (16 kHz) to her voice at the given pitch through the same Diffusion-SVC bridge as learning, identical timbre"""
     s = np.abs(y16).max() / 0.95
     x = (y16 / s if s > 1 else y16).astype(np.float32)
     fields = {
@@ -119,7 +119,7 @@ def info(d: Path, cfg_path: str | None = None) -> dict:
     y = dry16(d)
     raw = d / "raw.npy"
     if not raw.exists():
-        # 没拆和声的配方没有 pitch_fix 那一步：找桥现测一份（同一个 fcpe 提取器），再转回 10 ms 帧率
+        # Recipes without harmony split have no pitch_fix step: measure once via the bridge (same fcpe extractor), convert back to 10 ms frames
         s = np.quantile(np.abs(y), 0.999)
         resp = post_svc("/f0", wav_bytes((y / s if s > 0 else y).astype(np.float32), SR16), {})
         j = json.loads(resp.decode("utf-8"))
@@ -131,7 +131,7 @@ def info(d: Path, cfg_path: str | None = None) -> dict:
     return {"frames": int(len(np.load(raw))), "durationSec": round(len(y) / SR16, 3)}
 
 
-# 学歌每一步的分轨：原曲 → 伴奏 / 人声（含和声）→ 主唱 / 和声 → 干声（去混响）
+# Stems of each learning step: original -> accompaniment / vocals (with harmony) -> lead / harmony -> dry (dereverbed)
 LAYERS = {"orig": "orig.mp3", "inst": "inst.mp3", "vocals": "vocals.mp3", "lead": "lead.mp3", "back": "back.mp3", "dry": "dry.flac"}
 
 
@@ -144,11 +144,11 @@ def spec(d: Path, layer: str) -> dict:
         y = librosa.load(src, sr=SR16, mono=True)[0]
         C = np.abs(librosa.cqt(y, sr=SR16, hop_length=HOP, fmin=librosa.midi_to_hz(36), n_bins=180, bins_per_octave=36))
         db = librosa.amplitude_to_db(C, ref=np.max)
-        v = np.clip((db + 72) / 72, 0, 1)[::-1]  # 高音在上
+        v = np.clip((db + 72) / 72, 0, 1)[::-1]  # higher pitch on top
         from matplotlib import colormaps  # noqa: E402
         from PIL import Image  # noqa: E402
         rgba = (colormaps["magma"](v) * 255).astype(np.uint8)
-        rgba[..., 3] = (np.power(v, 0.9) * 255).astype(np.uint8)  # 安静的地方透明，叠在深色底上
+        rgba[..., 3] = (np.power(v, 0.9) * 255).astype(np.uint8)  # transparent where quiet, over a dark background
         tmp = out.with_suffix(".tmp.png")
         Image.fromarray(rgba, "RGBA").save(tmp, optimize=True)
         tmp.replace(out)
@@ -176,7 +176,7 @@ def _get_acc(d: Path, bs: int, key: int) -> np.ndarray:
             from pedalboard import Pedalboard, PitchShift  # noqa: E402
             inst = Pedalboard([PitchShift(semitones=bs)])(inst.T, P.SR).T
         for old in [x for x in _cache if x[0] == "acc" and x[1] == str(d)]:
-            del _cache[old]  # 一首歌只留一个调的伴奏在内存里
+            del _cache[old]  # keep only one key's accompaniment in memory per song
         _cache[k] = inst.astype(np.float32)
     return _cache[k]
 
@@ -224,7 +224,7 @@ def phrase(d: Path, cfg_path: str, start: float, end: float, f0: np.ndarray, key
 
 
 def warm(d: Path, cfg_path: str, key: int) -> dict:
-    """预热：伴奏和干声备好，顺手让 SVC 桥把引擎拉起来（首次请求要等十几秒）"""
+    """Warm up: prepare accompaniment and dry vocal, and make the SVC bridge start the engine (first request takes tens of seconds)"""
     _get_acc(d, P.backing_shift(int(key)), key)
     dry16(d)
     try:
@@ -237,8 +237,8 @@ def warm(d: Path, cfg_path: str, key: int) -> dict:
 
 
 def save(d: Path, cfg_path: str, f0: np.ndarray, key: int) -> dict:
-    """整首重新转她的声音，和试听用的同一份伴奏（已经移好调、按学歌时的音量混好和声）混在一起。
-    中间文件放本机临时目录：歌库常在 Windows 盘上（WSL 里读写很慢）"""
+    """Re-convert the whole song and mix it with the same accompaniment used for previews (already transposed, harmony mixed at learning volume).
+    Intermediate files go to the local temp dir: song libraries often live on Windows drives (slow inside WSL)"""
     cfg = json.loads(Path(cfg_path).read_text(encoding="utf-8"))
     song_dir = d.parent
     t = time.time()
@@ -251,7 +251,7 @@ def save(d: Path, cfg_path: str, f0: np.ndarray, key: int) -> dict:
         sf.write(acc, np.clip(_get_acc(d, P.backing_shift(int(key)), key), -1, 1), P.SR, subtype="PCM_16")
         tmp = work / "mix.mp3"
         graph = ("[0:a]aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo[v];"
-                 "[v][1:a]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[m]")  # 和 prepare.mix_song 一样，伴奏 0.6、和声 0.4 已经乘过了
+                 "[v][1:a]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[m]")  # same as prepare.mix_song: accompaniment 0.6 and harmony 0.4 already applied
         P.run(["ffmpeg", "-v", "error", "-y", "-i", str(cover), "-i", str(acc), "-filter_complex", graph, "-map", "[m]", "-c:a", "libmp3lame", "-q:a", "2", str(tmp)])
         target = song_dir / "mix.mp3"
         staged = song_dir / "mix.mp3.new"
@@ -259,7 +259,7 @@ def save(d: Path, cfg_path: str, f0: np.ndarray, key: int) -> dict:
         try:
             staged.replace(target)
         except PermissionError:
-            # 播放器开着时 Windows 不让换名（对方以 READ 共享打开、没给 DELETE）：就地覆盖写，那个句柄允许写
+            # While the player holds the file open Windows blocks renames (opened with READ sharing, no DELETE): overwrite in place, that handle allows writing
             data = staged.read_bytes()
             with open(target, "r+b") as f:
                 f.seek(0)
@@ -299,7 +299,7 @@ def handle(msg: dict) -> dict:
 
 def main() -> None:
     out = sys.stdout
-    sys.stdout = sys.stderr  # Applio、librosa 打印的东西都去 stderr，stdout 只走回复
+    sys.stdout = sys.stderr  # Applio and librosa print to stderr; stdout carries replies only
     for line in sys.stdin:
         line = line.strip()
         if not line:

@@ -1,6 +1,6 @@
 /**
- * 播放器引擎：页面外的单例。面板关掉、切去聊天，歌照样放；回到面板接着显示。
- * 一个 <audio> 放歌；第一次播放时接上 WebAudio 分析器，给背景和光晕读低频能量。
+ * Player engine: a singleton living outside the page. Closing the panel or switching to chat keeps the song playing; coming back to the panel resumes the display.
+ * One <audio> plays songs; on the first play a WebAudio analyser is hooked up to read low-frequency energy for the background and glow.
  */
 
 import { api, type Job, type SongDetail, type SongSummary } from './api';
@@ -19,17 +19,17 @@ export interface PlayerState {
   shuffle: boolean;
   repeat: Repeat;
   error: string | null;
-  /** 学歌任务（正在学、排队、最近学完） */
+  /** Learn jobs (currently learning, queued, recently finished) */
   jobs: Job[];
-  /** 学歌还缺什么设置；null = 能学 */
+  /** What settings are still missing for learning; null = ready to learn */
   learnMissing: string | null;
-  /** 一条提示（学会了、没学成） */
+  /** A toast (learned / failed) */
   toast: { id: number; text: string; songId?: string } | null;
-  /** 要打开「学歌设置」（点了学歌但还没准备好） */
+  /** Request to open "learn settings" (clicked learn but not ready yet) */
   studioAsk: number;
-  /** 要打开修音页的那首歌 */
+  /** The song whose pitch editor should open */
   editing: string | null;
-  /** 大肥鱼在对话里改了哪首的音高（修音页开着那首就刷新） */
+  /** Which song's pitch 大肥鱼 changed in the chat (refresh the pitch editor if it is open on that song) */
   edited: { songId: string; at: number } | null;
 }
 
@@ -62,9 +62,9 @@ class Engine {
   private seenDone = new Set<string>();
   private jobsLoaded = false;
   private lastCommand = -1;
-  /** 整首取成 blob 再放：流式音频常不认跳转，blob 一定能拖 */
+  /** Fetch the whole song as a blob before playing: streaming audio often ignores seeks, a blob can always scrub */
   private blobUrl: string | null = null;
-  /** 两个面板实例（两个窗口/标签）各有一套播放器，同时放就是双声：谁先播谁占着，后来者收到就让位 */
+  /** Two panel instances (two windows/tabs) each have a player, and playing both means double audio: whoever starts first holds it, and newcomers yield when they receive it */
   private ch: BroadcastChannel | null = null;
   private tabId = Math.random().toString(36).slice(2);
 
@@ -84,7 +84,7 @@ class Engine {
       this.ch.onmessage = (ev: MessageEvent) => {
         const m = ev.data as { type?: string; from?: string } | null;
         if (!m || m.from === this.tabId) return;
-        // 别的实例在放（或者被停）：这边跟着让出来，免得两个播放器同时响
+        // another instance is playing (or was stopped): yield here too so the two players never sound at once
         if ((m.type === 'play' || m.type === 'stop') && !this.audio.paused) {
           this.audio.pause();
           this.set({ playing: false });
@@ -96,15 +96,15 @@ class Engine {
   }
 
   private claim(type: 'play' | 'stop'): void {
-    try { this.ch?.postMessage({ type, from: this.tabId, at: Date.now() }); } catch { /* 不支持就算了 */ }
+    try { this.ch?.postMessage({ type, from: this.tabId, at: Date.now() }); } catch { /* ignore it if unsupported */ }
   }
 
-  /** 学歌状态：有在学的每 1.5 秒问一次，没有就 8 秒一次 */
+  /** Learn status: poll every 1.5 s while something is learning, every 8 s otherwise */
   private pollJobs = async (): Promise<void> => {
     clearTimeout(this.jobTimer);
     try {
       const { jobs, missing, commands } = await api.jobs(Math.max(0, this.lastCommand));
-      // 她在对话里说「放这首」：第一次轮询只记下编号，不执行以前的
+      // she said "play this one" in the chat: only record the id on the first poll, do not act on older ones
       const skip = this.lastCommand < 0;
       for (const c of commands) {
         if (!skip) this.runCommand(c);
@@ -115,7 +115,7 @@ class Engine {
       const failed = jobs.filter((j) => j.state === 'failed' && !this.seenDone.has(j.id));
       for (const j of [...fresh, ...failed]) this.seenDone.add(j.id);
       this.set({ jobs, learnMissing: missing });
-      // 第一次拉到的是以前的记录，不提示
+      // the first fetch is old history; do not show a toast
       if (this.jobsLoaded) {
         for (const j of failed) this.notify(`《${j.title}》没学成：${j.reason ?? ''}`);
         if (fresh.length) {
@@ -126,7 +126,7 @@ class Engine {
         }
       }
       this.jobsLoaded = true;
-    } catch { /* 下次再问 */ }
+    } catch { /* ask again next time */ }
     const active = this.state.jobs.some((j) => j.state === 'running' || j.state === 'queued');
     this.jobTimer = window.setTimeout(this.pollJobs, active ? 1500 : 8000);
   };
@@ -135,7 +135,7 @@ class Engine {
     this.set({ toast: { id: Date.now(), text, ...(songId ? { songId } : {}) } });
   }
 
-  /** 学会了：没在放歌就直接放；正在放就排到下一首，提示一下 */
+  /** Learned: play it right away if idle; otherwise queue it next and show a toast */
   private playLearned(id: string, title: string): void {
     if (!this.state.playing) {
       void this.playSong(id);
@@ -146,7 +146,7 @@ class Engine {
     this.notify(`学会了《${title}》，这首放完就唱`, id);
   }
 
-  /** 插到当前这首后面 */
+  /** Insert after the current song */
   playNext(id: string): void {
     const queue = this.state.queue.filter((x) => x !== id);
     const at = Math.max(0, queue.indexOf(this.state.queue[this.state.index]));
@@ -161,7 +161,7 @@ class Engine {
       void this.pollJobs();
     } catch (err) {
       const msg = (err as Error).message;
-      // 还没准备好：直接把学歌设置打开，那里有一键准备
+      // not ready yet: just open learn settings, where one-click prepare lives
       if (/还没准备好|还没有她的声音|还缺模型/.test(msg)) this.set({ studioAsk: Date.now() });
       this.notify(msg);
     }
@@ -171,17 +171,17 @@ class Engine {
     this.set({ studioAsk: Date.now() });
   }
 
-  /** 这次「要打开学歌设置」的请求已经处理过了：不清掉的话，下次重新挂载插件面板会又自动弹出来 */
+  /** This "open learn settings" request has been handled: without clearing it the panel would pop up again on the next plugin remount */
   consumeStudioAsk(): void {
     if (this.state.studioAsk) this.set({ studioAsk: 0 });
   }
 
   openEditor(id: string | null): void {
-    if (id) this.audio.pause(); // 修音页自己试听，播放器先停，不叠在一起
+    if (id) this.audio.pause(); // the pitch editor previews on its own; stop the player first so they don't overlap
     this.set({ editing: id });
   }
 
-  /** 修音保存后歌库里的 mix.mp3 换了：正在放这首就从原来的位置接着放新的 */
+  /** After a pitch-editor save the library's mix.mp3 changed: if this song is playing, continue the new one from the same position */
   reloadSong(id: string): void {
     if (this.state.current?.id !== id) return;
     const at = this.audio.currentTime, was = !this.audio.paused;
@@ -226,7 +226,7 @@ class Engine {
     }
   }
 
-  /** 低频能量 0..1（没接上分析器时是 0） */
+  /** Low-frequency energy 0..1 (0 when no analyser is attached) */
   energy(): number {
     if (!this.analyser || !this.bins || !this.state.playing) return 0;
     this.analyser.getByteFrequencyData(this.bins);
@@ -236,7 +236,7 @@ class Engine {
     return sum / ((n - 1) * 255);
   }
 
-  /** 整个频谱 0..1，给小的频谱条用 */
+  /** Whole spectrum 0..1, used by the small spectrum bars */
   spectrum(out: Float32Array): void {
     if (!this.analyser || !this.bins || !this.state.playing) {
       out.fill(0);
@@ -245,7 +245,7 @@ class Engine {
     this.analyser.getByteFrequencyData(this.bins);
     const usable = Math.floor(this.bins.length * 0.7);
     for (let i = 0; i < out.length; i++) {
-      // 对数分布：低频多给几格
+      // logarithmic distribution: give low frequencies more bins
       const a = Math.floor(Math.pow(i / out.length, 1.8) * usable);
       const b = Math.max(a + 1, Math.floor(Math.pow((i + 1) / out.length, 1.8) * usable));
       let m = 0;
@@ -274,7 +274,7 @@ class Engine {
     }
   }
 
-  /** 从某首开始放；queue 不给就用整个歌库当前的顺序 */
+  /** Start playing from a song; if queue is omitted use the whole library in its current order */
   async playSong(id: string, queue?: string[]): Promise<void> {
     const order = queue ?? this.state.songs.map((s) => s.id);
     const q = this.state.shuffle ? shuffled(order, id) : order;
@@ -310,7 +310,7 @@ class Engine {
     }
   }
 
-  /** 在当前队列里跳到某首（不在队列里就从它开始按歌库顺序放） */
+  /** Jump to a song in the current queue (if it's not in the queue, start playing from it in library order) */
   jump(id: string): void {
     const i = this.state.queue.indexOf(id);
     if (i < 0) { void this.playSong(id); return; }
@@ -329,7 +329,7 @@ class Engine {
     else this.pause();
   }
 
-  /** 她说「暂停」「下一首」这类：对话里来的播放指令 */
+  /** Things like "pause" or "next song" she says: playback commands coming from the chat */
   private runCommand(c: { type: 'play' | 'edited' | 'pause' | 'resume' | 'stop' | 'next' | 'prev' | 'seek' | 'volume'; songId?: string; value?: number }): void {
     switch (c.type) {
       case 'play': if (c.songId) void this.refresh().then(() => this.playSong(c.songId!)); break;
@@ -360,17 +360,17 @@ class Engine {
 
   seek(sec: number): void {
     const d = this.state.duration || this.audio.duration || 0;
-    // 时长还没拿到就别动：不然 clamp 到 0，一拖就弹回开头，看着就是「拖不动」
+    // don't touch it before the duration is known: clamping to 0 would snap back to the start on every drag, looking like "the slider is stuck"
     if (!(d > 0)) return;
     const t = clamp(sec, 0, Math.max(0, d - 0.05));
     const wasPlaying = !this.audio.paused;
     const src = this.audio.src;
-    // 播放中直接改 currentTime，流式音频常常不认、原地弹回开头；先停一下，设好再接着放
+    // setting currentTime directly during playback often fails on streaming audio and snaps back to the start; pause first, set it, then resume
     this.audio.pause();
     this.audio.currentTime = t;
     window.setTimeout(() => {
       if (Math.abs(this.audio.currentTime - t) > 2) {
-        // 还是不认：重新挂一次源，挂上再落到目标位置
+        // still ignored: reattach the source once, then seek once it is attached
         this.audio.src = src;
         this.audio.currentTime = t;
       }
@@ -393,7 +393,7 @@ class Engine {
   setVolume(v: number): void {
     const volume = clamp(v, 0, 1);
     this.audio.volume = volume;
-    try { localStorage.setItem('dsh-xiaoman-sing.volume', String(volume)); } catch { /* 存不了就算了 */ }
+    try { localStorage.setItem('dsh-xiaoman-sing.volume', String(volume)); } catch { /* ignore it if it cannot be saved */ }
     this.set({ volume });
   }
 
@@ -422,7 +422,7 @@ class Engine {
   }
 }
 
-/** 打乱，但让 first 排第一 */
+/** Shuffle, but keep first in the first position */
 function shuffled(ids: string[], first: string): string[] {
   const rest = ids.filter((x) => x !== first);
   for (let i = rest.length - 1; i > 0; i--) {
@@ -436,7 +436,7 @@ let engine: Engine | null = null;
 export const getEngine = (): Engine => {
   if (!engine) {
     engine = new Engine();
-    // 调试用：控制台里 __dshsing.audio / .state 能直接看
+    // for debugging: inspect __dshsing.audio / .state in the console
     (window as unknown as { __dshsing: Engine }).__dshsing = engine;
   }
   return engine;

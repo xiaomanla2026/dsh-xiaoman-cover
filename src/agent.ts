@@ -1,19 +1,19 @@
 /**
- * 唱歌工具：挂在根上（cordis.patch.yml），用户平时的每个会话、任何模式都能用；插件不带预设、不带人设。
- * 用户在对话里说「我想听晴天」「帮我把学歌装好」，就用这些工具办完：
- *   music_status          学歌准备好了没有、缺什么、歌库有几首、正在学什么
- *   music_prepare         一键准备（装环境、下模型），后台进行
- *   music_import_voice    导入一个声音模型（.pt 或 .pth 路径）
- *   music_search          在歌库和 B 站上找歌
- *   music_learn           学一首（B 站视频），在后台学；学会了播放器会自动放，
- *                              学完（或没学成）往让学的那个会话里补一条消息叫醒她（像后台任务的完成通知）
- *   music_train          训音色模型：干声目录 → 官方 DDSP-SVC 6.3 预处理+训练（后台）
- *   music_train_status   看训练进度 / 练好的 model_*.pt
- *   music_play            在播放器里放歌库里的一首
- *   music_pitch           修音：看一首歌她要唱的音高（每句一行；带 start/end 就是每个音一行）
- *   music_pitch_edit      修音：改音高（升降、八度、对准、拉直、恢复）、整首移调；改完重新唱整首（约 20 秒）
- *   music_pitch_undo      修音：撤销最近几步
- * 修音怎么判断、怎么改，写在技能 singinglab-pitch 里（用到才读）；改动和修音页是同一份，修音页里能看到、能撤销。
+ * Singing tools: mounted on the root (cordis.patch.yml), so they are available in every session and every mode the user normally has; the plugin ships with no preset and no persona.
+ * When the user says things like "I want to hear 晴天" or "help me set up song learning", use these tools to get it done:
+ *   music_status          whether song learning is ready, what's missing, how many songs are in the library, what's currently being learned
+ *   music_prepare         one-click setup (install environment, download models), runs in the background
+ *   music_import_voice    import a voice model (.pt or .pth path)
+ *   music_search          find songs in the library and on Bilibili
+ *   music_learn           learn a song (Bilibili video), in the background; once learned the player plays it automatically,
+ *                              when done (or on failure) post a message into the session that asked for it to wake her up (like a background task completion notice)
+ *   music_train           train a timbre model: clean vocal directory → official DDSP-SVC 6.3 preprocessing + training (background)
+ *   music_train_status    check training progress / the trained model_*.pt
+ *   music_play            play a song from the library in the player
+ *   music_pitch           pitch editing: inspect the pitches she will sing in a song (one line per lyrics line; with start/end, one line per note)
+ *   music_pitch_edit      pitch editing: change pitch (shift, octave, snap, flatten, reset), transpose the whole song; re-sings the whole song after the change (about 20 seconds)
+ *   music_pitch_undo      pitch editing: undo the last few steps
+ * How to judge and fix pitch is written in the skill singinglab-pitch (read only when needed); edits share the same record as the pitch page, so they are visible and undoable there.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -47,7 +47,7 @@ async function rt() {
   return { studio: runtime.studio, learner: runtime.learner, library: runtime.library, bili: runtime.bili };
 }
 
-/** 学完一首：往让学的那个会话里补一条消息并叫醒她。会话不在了（关了、DSH 重启过）就不说，她下次查状态能看到 */
+/** After learning a song: post a message into the session that asked for it and wake her up. If the session is gone (closed, DSH restarted), stay quiet; she will see it the next time she checks status */
 function tellSession(ctx: AgentContext, job: Job): void {
   if (!job.session || job.reason === '取消了') return;
   const agents = ctx.get?.('agents') as { get?(id: string): LiveAgent | undefined } | undefined;
@@ -62,7 +62,7 @@ function tellSession(ctx: AgentContext, job: Job): void {
       ? `[唱歌插件] 《${job.title}》以前学过，这次没重学（要重学就跟我说「重学」）。`
       : `[唱歌插件] 《${job.title}》学会了${took}，播放器会自动放（正在放别的就排在下一首）。`
     : `[唱歌插件] 《${job.title}》没学成：${job.reason ?? '原因不明'}`;
-  // 和 DSH 自己的用户消息一样：带 id 和 role，冻结
+  // same as DSH's own user messages: carry id and role, frozen
   void agent.followup(Object.freeze({ id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'dsh-xiaoman-sing' } }));
 }
 
@@ -78,7 +78,7 @@ export function apply(ctx: AgentContext): void {
       const listener = (job: Job) => tellSession(ctx, job);
       learner.ended.add(listener);
       off = () => { learner.ended.delete(listener); };
-    }).catch(() => { /* 插件没起来就不通知 */ });
+    }).catch(() => { /* don't notify if the plugin isn't up */ });
     return () => { disposed = true; off(); };
   }, 'dsh-xiaoman-sing: tell the session when a song is learned');
 
@@ -93,7 +93,7 @@ export function apply(ctx: AgentContext): void {
       const songs = await library.list();
       const running = learner.jobs.find((j) => j.state === 'running');
       const queued = learner.jobs.filter((j) => j.state === 'queued');
-      // 最近结束的几首：学会了还是没学成（没学成要说原因，她才能告诉用户、决定重学）
+      // recently finished songs: learned or failed (on failure include the reason, so she can tell the user and decide whether to relearn)
       const ended = learner.jobs.filter((j) => j.state === 'done' || j.state === 'failed').slice(-3);
       const lines = [
         s.mode === 'manual' ? '学歌：用的是用户自己配的环境（手动模式）。' : s.ready ? '学歌：准备好了，可以学。' : `学歌：还没准备好，缺 ${s.needs.map((n) => `${n.name}${n.bytes ? `（${gb(n.bytes)}）` : ''}`).join('、')}。`,
@@ -262,7 +262,7 @@ export function apply(ctx: AgentContext): void {
     },
   }), 'music_control');
 
-  // ── 修音 ──
+  // ── pitch editing ──
   const findSong = async (want: string) => {
     const { library } = await rt();
     const w = want.trim();
@@ -361,7 +361,7 @@ export function apply(ctx: AgentContext): void {
     },
   }), 'music_pitch_undo');
 
-  // 修音的经验：写成一份技能，用到才读，不占平时的提示词
+  // pitch-editing experience: written as a skill, read only when needed, so it doesn't take up prompt space day to day
   ctx.effect(() => {
     const skills = ctx.get?.('skills') as SkillRegistry | undefined;
     if (!skills?.register) return () => {};

@@ -1,8 +1,8 @@
 /**
- * 学歌设置（歌库页右上角「学歌设置」打开的抽屉）。
- * 默认只看到一件事：准备好了没有。没准备好就一个大按钮「一键准备」，缺的东西自己补，不用选。
- * 唯一要用户给的是她的声音模型（自己训的 DDSP-SVC 6.3 的 .pt）：拖进来就行。
- * 配方、模型货架收在「高级」里，给愿意折腾的人。
+ * Learn settings (the drawer opened by "learn settings" in the top-right of the library page).
+ * By default you only see one thing: whether it is ready. If not, one big "one-click prepare" button fills in whatever is missing, no choices needed.
+ * The only thing the user must provide is her voice model (a .pt trained with DDSP-SVC 6.3): just drag it in.
+ * Recipes and the model shelf are tucked under "advanced" for people who like to tinker.
  */
 
 declare const __SING_VERSION__: string;
@@ -28,7 +28,7 @@ interface StudioState {
   voices: Array<{ id: string; name: string; index?: string }>;
   voice: string | null;
   mirror: boolean;
-  /** 本机工具链路径（key 同 ToolPaths） */
+  /** Local toolchain paths (keys same as ToolPaths) */
   paths: Record<string, string>;
 }
 
@@ -239,7 +239,7 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
   const use = s.recipe.use as Record<string, unknown>;
   const setCustom = (patch: Record<string, unknown>) => void post('recipe', { id: 'custom', custom: { ...use, ...patch } }).then(reload);
 
-  /** 步骤库：和 assets/steps.json 一致。catalog 里的「取音频」(download) 就是这里的 load，只留一个。 */
+  /** Step library: matches assets/steps.json. The "fetch audio" (download) step in catalog is this load step here; keep only one. */
   const lib: Array<{ id: string; name: string; required?: boolean }> = [
     { id: 'load', name: '取音频', required: true },
     { id: 'separate', name: '分离人声', required: true },
@@ -252,11 +252,11 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
     { id: 'analyze', name: '段落分析' },
     { id: 'mix', name: '混音', required: true },
   ];
-  /** 当前链路：自定过就用存的，没存过按配方开关推（和后端 chainOf 一致） */
+  /** Current chain: use the saved one if customized, otherwise derive it from the recipe toggles (same as the backend's chainOf) */
   const chain = (use.steps as Array<{ id: string }> | undefined)?.length
     ? (use.steps as Array<{ id: string }>).map((x) => x.id)
-    : ['load', 'separate', ...(use.karaoke ? ['karaoke'] : []), ...(use.dereverb ? ['dereverb'] : []), ...(use.pitch ? ['pitch'] : []), 'key', 'convert', 'analyze', 'mix', 'lyrics']; // 歌词放最后：混音出来成品就完整了
-  /** 存链路：新加进来的步骤如果配方里还没选做法，顺手挑一个（优先已下好的） */
+    : ['load', 'separate', ...(use.karaoke ? ['karaoke'] : []), ...(use.dereverb ? ['dereverb'] : []), ...(use.pitch ? ['pitch'] : []), 'key', 'convert', 'analyze', 'mix', 'lyrics']; // lyrics go last: once mixed, the result is complete
+  /** Save chain: for newly added steps whose method is not chosen in the recipe yet, pick one automatically (prefer already downloaded) */
   const saveChain = (ids: string[]) => {
     const patch: Record<string, unknown> = { steps: ids.map((id) => ({ id })) };
     for (const id of ['karaoke', 'dereverb']) {
@@ -275,7 +275,7 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
     [next[i], next[j]] = [next[j], next[i]];
     saveChain(next);
   };
-  /** 改一步的做法：关掉就同时把它从链路里拿掉，打开就插回混音前——避免「链路里有、配方没选」的错 */
+  /** Change a step's method: turning it off also removes it from the chain, turning it on inserts it back before mixing — avoids the "in chain but not chosen in recipe" mismatch */
   const applyStep = (id: string, value: unknown) => {
     const patch: Record<string, unknown> = { [id]: value };
     const on = !!value;
@@ -375,7 +375,7 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
   );
 }
 
-/** 这台机器上的工具链路径：不填也能跑，但分离会去找作者机器上的路径然后报错 */
+/** Toolchain paths on this machine: it runs without them, but separation will look for paths on the author's machine and fail */
 const PATH_FIELDS: Array<{ key: string; label: string; hint: string }> = [
   { key: 'msstPython', label: '分离用的 python', hint: '留空 = 数据目录/msst 的 torch 环境（一键准备装好）' },
   { key: 'msstHome', label: '分离模型目录', hint: '留空 = 数据目录/msst；填了自己的 MSST-GUI 也行，不完整会自动回落' },
@@ -407,7 +407,7 @@ function Paths({ s, reload }: { s: StudioState; reload: () => void }) {
   }, [s.paths]);
   const save = async () => {
     setNote('在存……');
-    // svcCkpt 是训练页自动写入的，这里不提交，免得拿旧值覆盖回去
+    // svcCkpt is written automatically by the training page; don't submit it here so a stale value can't overwrite it
     const { svcCkpt: _ckpt, ...rest } = v;
     void _ckpt;
     const r = await post('settings', { paths: rest });
@@ -445,7 +445,7 @@ function Paths({ s, reload }: { s: StudioState; reload: () => void }) {
   );
 }
 
-/** 学歌没准备好时，点「学这首」弹出来的提示：一键准备 */
+/** Toast shown when clicking "learn this one" while learning is not ready: one-click prepare */
 export function useLearnReady(): boolean {
   const engine = getEngine();
   return !engine.state.learnMissing;
