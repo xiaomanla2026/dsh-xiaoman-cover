@@ -223,6 +223,13 @@ export const CSS = `
 .sl-toast span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sl-toast-btn { flex: none; padding: 5px 12px; border-radius: 99px; background: rgba(255,255,255,.9) !important; color: #2f63c9 !important; font-size: 13px; font-weight: 700; }
 @keyframes sl-toast-in { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.sl-local { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 4px 0 16px; padding: 10px 12px; border-radius: 18px; background: var(--glass); box-shadow: inset 0 0 0 1px rgba(60,120,220,.14); }
+.sl-local input { height: 34px; border: 0; border-radius: 10px; padding: 0 12px; font: inherit; font-size: 13px; color: var(--ink); background: rgba(255,255,255,.7); outline: none; }
+.sl-local input:first-child { flex: 1 1 360px; min-width: 260px; }
+.sl-local input + input { flex: 0 1 210px; }
+.sl-local-hint { flex-basis: 100%; font-size: 12px; color: var(--ink-3); }
+.sl-theme-night .sl-local { background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
+.sl-theme-night .sl-local input { background: rgba(255,255,255,.12); color: #e8f2ff; }
 .sl-bili-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 4px 0 16px; padding: 12px 12px 12px 18px;
   border-radius: 20px; background: rgba(255,255,255,.6); box-shadow: inset 0 0 0 1px rgba(255,255,255,.8); font-size: 14px; color: var(--ink-2); }
 .sl-bili { margin: 0 0 26px; padding: 16px 18px 20px; border-radius: 24px; background: rgba(255,255,255,.5); box-shadow: inset 0 0 0 1px rgba(255,255,255,.8); }

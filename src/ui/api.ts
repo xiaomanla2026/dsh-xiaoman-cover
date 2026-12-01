@@ -44,7 +44,7 @@ export const api = {
   audioUrl: (id: string) => `${BASE}/audio?id=${encodeURIComponent(id)}`,
   coverUrl: (id: string) => `${BASE}/cover?id=${encodeURIComponent(id)}`,
   search: (q: string) => post<{ hits: Hit[] }>('search', { q }).then((r) => r.hits),
-  learn: (req: { bvid: string; page?: number; title: string; artist?: string; autoplay?: boolean; relearn?: boolean }) => post<{ job: Job }>('learn', req).then((r) => r.job),
+  learn: (req: { bvid?: string; file?: string; page?: number; title: string; artist?: string; autoplay?: boolean; relearn?: boolean }) => post<{ job: Job }>('learn', req).then((r) => r.job),
   edit: async (id: string): Promise<EditData> => {
     const res = await fetch(`${BASE}/edit?id=${encodeURIComponent(id)}`, { credentials: 'same-origin' });
     const body = await res.json();

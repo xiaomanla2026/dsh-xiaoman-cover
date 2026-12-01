@@ -133,7 +133,7 @@ class Engine {
     this.set({ queue, index: at });
   }
 
-  async learn(req: { bvid: string; page?: number; title: string; artist?: string }): Promise<void> {
+  async learn(req: { bvid?: string; file?: string; page?: number; title: string; artist?: string }): Promise<void> {
     try {
       await api.learn({ ...req, autoplay: true });
       this.notify(`开始学《${req.title}》`);

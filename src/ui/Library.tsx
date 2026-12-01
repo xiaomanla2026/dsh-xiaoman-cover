@@ -30,6 +30,9 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
   const [bili, setBili] = useState<{ q: string; hits: Hit[] | null; error?: string } | null>(null);
   const [tab, setTab] = useState<'mine' | 'bili'>('mine');
   const [picking, setPicking] = useState<Hit | null>(null);
+  const [localOpen, setLocalOpen] = useState(false);
+  const [localPath, setLocalPath] = useState('');
+  const [localTitle, setLocalTitle] = useState('');
   const searchSeq = useRef(0);
   const searchBili = async (text = query) => {
     const t = text.trim();
@@ -85,6 +88,9 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
           <button className="sl-btn sl-studio-btn" onClick={() => engine.openStudio()} title="学歌设置：环境、她的声音、配方">
             <Icon name="gear" size={16} /> 学歌设置{s.learnMissing ? <span className="sl-badge" /> : null}
           </button>
+          <button className="sl-btn sl-studio-btn" onClick={() => setLocalOpen((v) => !v)} title="断网也能学：学本机的音频文件">
+            <Icon name="folder" size={16} /> 本地文件
+          </button>
           <label className="sl-search">
             <Icon name="search" size={18} />
             <input value={query} onChange={(e) => { setQuery(e.target.value); setTab('mine'); }} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void searchBili(); }} placeholder="找歌：她会唱的；回车去 B 站找" />
@@ -95,6 +101,24 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
           </div>
         </div>
       </header>
+
+      {localOpen ? (
+        <div className="sl-local">
+          <input value={localPath} onChange={(e) => setLocalPath(e.target.value)} placeholder="音频文件的完整路径，例如 F:\音乐\晴天.flac（wav / mp3 / flac / m4a）" />
+          <input value={localTitle} onChange={(e) => setLocalTitle(e.target.value)} placeholder="歌名（可选，留空用文件名）" />
+          <button className="sl-btn sl-btn-primary" disabled={!localPath.trim()} onClick={() => {
+            const path = localPath.trim();
+            const base = path.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '');
+            void engine.learn({ file: path, title: localTitle.trim() || base });
+            setLocalOpen(false);
+            setLocalPath('');
+            setLocalTitle('');
+          }}>
+            开始学
+          </button>
+          <span className="sl-local-hint">断网也能学：分离、换声、听词都在本机跑。路径可以在资源管理器里 Shift+右键文件 →「复制为路径」。</span>
+        </div>
+      ) : null}
 
       {s.error && !s.songs.length ? <div className="sl-empty">{s.error}</div> : null}
       {!s.error && !s.songs.length ? <div className="sl-empty">{firstLoad ? '正在读歌库…' : '歌库还是空的'}</div> : null}
