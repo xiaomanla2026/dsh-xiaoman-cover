@@ -35,6 +35,14 @@
 - **修音页**：频谱上拖音符改音高，逐音生效；也可以直接跟她说「第二段副歌不对」。
 - **会动的播放器**：歌词映在窗玻璃上，海面跟着音乐闪光，夜里会下雨。
 
+## 📷 截图
+
+| 歌库 | 播放器（歌词跟着唱） |
+|---|---|
+| ![歌库](docs/screenshots/library.png) | ![播放器](docs/screenshots/player.png) |
+
+配套的 QQ 点歌插件（可选，`dsh-xiaoman-sing-qq`）：![QQ 点歌](docs/screenshots/qq.png)
+
 ## 🔀 和原版的区别
 
 | | 原版 dsh-singinglab | 这个 fork（dsh-xiaoman-sing） |
