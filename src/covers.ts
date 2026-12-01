@@ -43,6 +43,60 @@ export class Covers {
     return job;
   }
 
+  /** 本地学的歌没有 B 站封面：按歌名+歌手去网上找专辑封面（QQ 音乐优先，网易云兜底）。 */
+  async search(title: string, artist: string): Promise<Uint8Array | null> {
+    const q = [title, artist].map((s) => (s ?? '').trim()).filter(Boolean).join(' ');
+    if (!q) return null;
+    return (await this.fetchQqCover(q, title, artist).catch(() => null)) ?? (await this.fetchNeteaseCover(q, title, artist).catch(() => null));
+  }
+
+  /** 搜索结果和要的歌对不对得上：歌名互相包含，有歌手就也要对得上（防止搜不到时拿别人的封面）。 */
+  private isSameSong(name: string, singer: string, title: string, artist: string): boolean {
+    const norm = (s: string) => (s ?? '').replace(/[\s\-_·.,，。!！?？'"“”‘’()（）\[\]【】]/g, '').toLowerCase();
+    const n = norm(name);
+    const t = norm(title);
+    if (!n || !t) return false;
+    // 完全一致；或者结果的歌名更长（「轻轻 (电视剧版)」）；或者结果的歌名更短但够长（防「xyz」这种子串误配）
+    if (!(n === t || (n.includes(t) && t.length >= 3) || (t.includes(n) && n.length >= 4))) return false;
+    if (!artist) return true;
+    const sg = norm(singer);
+    const a = norm(artist);
+    return !sg || sg.includes(a) || a.includes(sg);
+  }
+
+  private async fetchQqCover(q: string, title: string, artist: string): Promise<Uint8Array | null> {
+    const url = `https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=${encodeURIComponent(q)}&format=json&n=5&cr=1&p=1&new_json=1`;
+    const j = (await fetch(url, { headers: { 'user-agent': UA, referer: 'https://y.qq.com/' }, signal: AbortSignal.timeout(8_000) }).then((r) => r.json())) as {
+      data?: { song?: { list?: { albummid?: string; album?: { mid?: string } }[] } };
+    };
+    for (const s of j.data?.song?.list ?? []) {
+      const mid = s.albummid || s.album?.mid;
+      if (!mid) continue;
+      if (!this.isSameSong(String((s as { name?: string }).name ?? (s as { title?: string }).title ?? ''), String(((s as { singer?: { name?: string }[] }).singer ?? []).map((x) => x.name).join('/')), title, artist)) continue;
+      const res = await fetch(`https://y.gtimg.cn/music/photo_new/T002R500x500M000${mid}.jpg`, {
+        headers: { 'user-agent': UA, referer: 'https://y.qq.com/' },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (res.ok) return new Uint8Array(await res.arrayBuffer());
+    }
+    return null;
+  }
+
+  private async fetchNeteaseCover(q: string, title: string, artist: string): Promise<Uint8Array | null> {
+    const url = `https://music.163.com/api/search/get?s=${encodeURIComponent(q)}&type=1&limit=5`;
+    const j = (await fetch(url, { headers: { 'user-agent': UA, referer: 'https://music.163.com/' }, signal: AbortSignal.timeout(8_000) }).then((r) => r.json())) as {
+      result?: { songs?: { al?: { picUrl?: string } }[] };
+    };
+    for (const s of j.result?.songs ?? []) {
+      const pic = s.al?.picUrl;
+      if (!pic) continue;
+      if (!this.isSameSong(String((s as { name?: string }).name ?? ''), String(((s as { artists?: { name?: string }[] }).artists ?? []).map((x) => x.name).join('/')), title, artist)) continue;
+      const res = await fetch(pic, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(15_000) });
+      if (res.ok) return new Uint8Array(await res.arrayBuffer());
+    }
+    return null;
+  }
+
   private async fetchCover(bvid: string, file: string): Promise<Uint8Array | null> {
     try {
       const info = await fetch(`https://api.bilibili.com/x/web-interface/view?bvid=${bvid}`, {

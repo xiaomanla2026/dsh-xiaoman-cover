@@ -470,6 +470,12 @@ export function apply(ctx: HostContext): void {
     if (localCover) return new Response(localCover as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
     // 没有专辑封面就按歌名生成一张（深蓝底 + 歌名，PIL），缓存成 cover.jpg，只生成一次
     if (song && existsSync(coverDir)) {
+      // 网上找：QQ 音乐优先，网易云兜底（下载的音乐内嵌封面常被换成广告，不用它）
+      const online = await covers.search(song.title, song.artist ?? '').catch(() => null);
+      if (online) {
+        await writeFile(coverFile, online).catch(() => {});
+        return new Response(online as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
+      }
       const py = join(dataDir, 'engine', 'venv', 'Scripts', 'python.exe');
       if (existsSync(py)) {
         await new Promise<void>((resolve) => {
