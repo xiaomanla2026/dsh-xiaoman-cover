@@ -32,6 +32,7 @@
  */
 
 import { createReadStream, existsSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
@@ -461,8 +462,31 @@ export function apply(ctx: HostContext): void {
     // 还在学的歌（歌库里还没有）也给封面：id 就是 <BV号>-p<分P>
     const bvid = song?.bvid ?? /^(BV[0-9A-Za-z]{10})-p\d+$/.exec(id)?.[1] ?? null;
     const bytes = bvid ? await covers.get(bvid) : null;
-    if (!bytes) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
-    return new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
+    if (bytes) return new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
+    // 本地文件学的歌（没有 B 站封面）：先用学歌时从音频里抽出来的专辑封面
+    const coverDir = join(songsDirOf(settings), id);
+    const coverFile = join(coverDir, 'cover.jpg');
+    const localCover = await readFile(coverFile).catch(() => null);
+    if (localCover) return new Response(localCover as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
+    // 没有专辑封面就按歌名生成一张（深蓝底 + 歌名，PIL），缓存成 cover.jpg，只生成一次
+    if (song && existsSync(coverDir)) {
+      const py = join(dataDir, 'engine', 'venv', 'Scripts', 'python.exe');
+      if (existsSync(py)) {
+        await new Promise<void>((resolve) => {
+          const child = spawn(py, [join(assetsDir, 'sing', 'cover_gen.py'), '--title', song.title, '--artist', song.artist ?? '', '--out', coverFile], {
+            cwd: assetsDir,
+            stdio: 'ignore',
+            windowsHide: true,
+          });
+          const timer = setTimeout(() => { child.kill(); resolve(); }, 30_000);
+          child.on('close', () => { clearTimeout(timer); resolve(); });
+          child.on('error', () => { clearTimeout(timer); resolve(); });
+        });
+        const made = await readFile(coverFile).catch(() => null);
+        if (made) return new Response(made as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
+      }
+    }
+    return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
   });
 
   // 插件自带的美术（场景插画、scene.json），在包里的 assets 目录

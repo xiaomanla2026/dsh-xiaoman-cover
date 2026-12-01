@@ -7,7 +7,7 @@
  * 默认在本机学；设置里填了 remote（user@host:port）就把音频传过去在那台机器上学，再把歌曲包取回来。
  */
 
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { constants, setPriority } from 'node:os';
 import { join } from 'node:path';
@@ -104,6 +104,19 @@ const TOTAL = STEPS.reduce((s, x) => s + x.weight, 0);
 const LEARN_TIMEOUT_MS = 25 * 60_000;
 
 /** 停一个学歌进程：Windows 上 child.kill() 只杀 python 本身，ffmpeg / msst 子进程会留在后台白吃显卡；taskkill /T 才连根拔。 */
+/** 本地音频里常带专辑封面（flac 的 PICTURE、mp3 的 APIC），用 ffmpeg 抽出来当封面；没有就算了，后面按歌名生成一张。 */
+function extractCover(src: string, dir: string): void {
+  try {
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', src, '-an', '-c:v', 'copy', '-f', 'image2', join(dir, 'cover.jpg')], {
+      stdio: 'ignore',
+      windowsHide: true,
+      timeout: 20_000,
+    });
+  } catch {
+    /* 没有内嵌封面很正常 */
+  }
+}
+
 function killTree(child: ChildProcess): void {
   try {
     if (process.platform === 'win32' && child.pid) {
@@ -269,6 +282,7 @@ export class Learner {
       if (!existsSync(job.file)) throw new Error(`找不到这个文件：${job.file}`);
       this.patch(job, { who: '本地', cover: '' });
       if (!existsSync(audio)) copyFileSync(job.file, audio);
+      extractCover(job.file, out);
       meta = { title: job.title, artist: job.artist, source: job.file, who: '本地' };
     } else {
       const info = await this.bili.info(job.bvid);
