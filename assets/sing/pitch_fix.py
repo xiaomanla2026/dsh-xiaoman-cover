@@ -39,6 +39,7 @@ def bridge_f0(x: np.ndarray, url: str = "") -> np.ndarray:
     import base64, io, urllib.request, uuid  # noqa: E402
     import soundfile as sf  # noqa: E402
     base = (url or os.environ.get("DSH_SING_SVC") or "http://127.0.0.1:9881").rstrip("/")
+    token = os.environ.get("DSH_SING_SVC_TOKEN") or ""
     s = np.quantile(np.abs(x), 0.999)
     y = (x / s if s > 0 else x).astype(np.float32)
     buf = io.BytesIO()
@@ -47,7 +48,7 @@ def bridge_f0(x: np.ndarray, url: str = "") -> np.ndarray:
     body = (("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"in.wav\"\r\n"
              "Content-Type: audio/wav\r\n\r\n").encode() + buf.getvalue()
             + ("\r\n--" + boundary + "--\r\n").encode())
-    req = urllib.request.Request(base + "/f0", data=body,
+    req = urllib.request.Request(base + "/f0", data=body, headers={"x-svc-token": token},
                                  headers={"Content-Type": "multipart/form-data; boundary=" + boundary})
     with urllib.request.urlopen(req, timeout=600.0) as r:
         j = json.loads(r.read().decode("utf-8"))

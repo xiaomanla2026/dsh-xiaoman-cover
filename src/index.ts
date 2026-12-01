@@ -581,7 +581,7 @@ export function apply(ctx: HostContext): void {
     try {
       const r = await fetch(base + '/reload', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', ...(studio!.bridgeToken() ? { 'x-svc-token': studio!.bridgeToken() } : {}) },
         body: JSON.stringify({ ckpt }),
         signal: AbortSignal.timeout(20000),
       });

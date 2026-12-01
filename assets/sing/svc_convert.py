@@ -17,6 +17,7 @@ import uuid
 
 # Bridge address: localhost 9881 by default; a configured "voice bridge address" overrides it via DSH_SING_SVC
 SVC = (os.environ.get("DSH_SING_SVC") or "http://127.0.0.1:9881").rstrip("/") + "/convert"
+SVC_TOKEN = os.environ.get("DSH_SING_SVC_TOKEN") or ""
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--input", required=True); ap.add_argument("--output", required=True)
@@ -32,7 +33,7 @@ def post_multipart(url, fields, file_field, filename, payload, timeout=1800):
     body += f"--{boundary}\r\nContent-Disposition: form-data; name=\"{file_field}\"; filename=\"{filename}\"\r\n".encode()
     body += b"Content-Type: audio/wav\r\n\r\n" + payload + b"\r\n"
     body += f"--{boundary}--\r\n".encode()
-    req = urllib.request.Request(url, data=bytes(body), method="POST")
+    req = urllib.request.Request(url, data=bytes(body), method="POST", headers={"x-svc-token": SVC_TOKEN})
     req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()

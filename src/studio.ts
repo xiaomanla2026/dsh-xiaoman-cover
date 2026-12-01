@@ -6,7 +6,7 @@
  * Manual mode (python and sing.json filled in settings) is for people who like tinkering: use their own environment, skip all this.
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildConfig, modelsFor, msstComplete, resolveRecipe, type RecipeChoice } from './recipe';
@@ -133,6 +133,11 @@ export class Studio {
     }
   }
 
+  /** the bridge's call token: written by the bridge to <data dir>/bridge/token; empty when there is none */
+  bridgeToken(): string {
+    try { return readFileSync(join(this.dataDir, 'bridge', 'token'), 'utf8').trim(); } catch { return ''; }
+  }
+
   /** env vars for running the learning program: the plugin's own environment needs the bin directory containing ffmpeg */
   private env(managed: boolean): NodeJS.ProcessEnv {
     // voice-conversion bridge address: the python side (svc_convert.py / edit_worker.py) reads this env var, default 9881
@@ -149,6 +154,7 @@ export class Studio {
       PYTHONUTF8: '1',
       PYTHONIOENCODING: 'utf-8',
       ...(svc ? { DSH_SING_SVC: svc } : {}),
+      ...(this.bridgeToken() ? { DSH_SING_SVC_TOKEN: this.bridgeToken() } : {}),
       ...(wcli && wggml ? { DSH_SING_WHISPER_CLI: wcli, DSH_SING_WHISPER_GGML: wggml } : {}),
       ...(acli ? { DSH_SING_ASR_CLI: acli } : {}),
       ...(amodel ? { DSH_SING_ASR_MODEL: amodel } : {}),
@@ -199,7 +205,7 @@ export class Studio {
         if (h?.ckpt === ckpt) return;
         await fetch(base + '/reload', {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: { 'content-type': 'application/json', ...(this.bridgeToken() ? { 'x-svc-token': this.bridgeToken() } : {}) },
           body: JSON.stringify({ ckpt }),
           signal: AbortSignal.timeout(15000),
         });
@@ -211,7 +217,7 @@ export class Studio {
   private async restSvc(): Promise<void> {
     const base = (this.settings().paths?.svcUrl?.trim() || 'http://127.0.0.1:9881').replace(/\/+$/, '');
     try {
-      await fetch(base + '/stop-engine', { method: 'POST', signal: AbortSignal.timeout(5000) });
+      await fetch(base + '/stop-engine', { method: 'POST', headers: { ...(this.bridgeToken() ? { 'x-svc-token': this.bridgeToken() } : {}) }, signal: AbortSignal.timeout(5000) });
     } catch { /* bridge not up, or an old bridge without /stop-engine: ignore, learning proceeds */ }
   }
 

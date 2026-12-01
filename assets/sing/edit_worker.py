@@ -45,6 +45,7 @@ VOICE_RMS_DB = -17.0  # her volume for preview (RMS of voiced parts); full saves
 
 # Bridge address: localhost 9881 by default; a configured "voice bridge address" overrides via DSH_SING_SVC
 SVC = (os.environ.get("DSH_SING_SVC") or "http://127.0.0.1:9881").rstrip("/")   # Learning and conversion share one bridge (DDSP-SVC 6.3, no more Applio/RVC)
+SVC_TOKEN = os.environ.get("DSH_SING_SVC_TOKEN") or ""
 F0_RATE = 44100.0 / 512.0       # DSVC's internal pitch frame rate (44.1k, block 512): 86.1328125 fps
 _cache: dict = {}
 
@@ -74,7 +75,7 @@ def post_svc(path: str, wav: bytes, fields: dict, timeout: float = 300.0) -> byt
                "Content-Type: audio/wav\r\n\r\n").encode())
     out.write(wav)
     out.write(("\r\n--" + boundary + "--\r\n").encode())
-    req = urllib.request.Request(SVC + path, data=out.getvalue(),
+    req = urllib.request.Request(SVC + path, data=out.getvalue(), headers={"x-svc-token": SVC_TOKEN},
                                  headers={"Content-Type": "multipart/form-data; boundary=" + boundary})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()

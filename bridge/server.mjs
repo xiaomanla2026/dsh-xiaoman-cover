@@ -1,65 +1,53 @@
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, appendFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const PORT = Number(process.env.PORT || 9881);
-const HOME = process.env.SVC_HOME || path.dirname(fileURLToPath(import.meta.url));
+const HOME = path.dirname(fileURLToPath(import.meta.url));
 const WORK = path.join(HOME, 'work');
 const LOG = path.join(HOME, 'svc-bridge.log');
 const ENGINE_LOG = path.join(HOME, 'engine.log');
 
-const DSVC_HOME = process.env.DSVC_HOME || '';
-const DSVC_PY = process.env.DSVC_PY || 'python';
-const DSVC_SERVER = (() => {
-  if (process.env.DSVC_SERVER) return process.env.DSVC_SERVER;
-  if (!DSVC_HOME) return '';
-  // Newer engine installs use the official DDSP-SVC 6.3 ddsp_server.py; older ones use dsvc_server.py
-  const ddsp = path.join(DSVC_HOME, 'ddsp_server.py');
-  return existsSync(ddsp) ? ddsp : path.join(DSVC_HOME, 'dsvc_server.py');
-})();
-const ENGINE = process.env.ENGINE || 'http://127.0.0.1:6844';
-const IDLE_MS = Number(process.env.SVC_IDLE_MS || 10 * 60 * 1000);   // shut the engine down after this much idle time to free VRAM (next conversion pays ~10 s to load again)
+// 2026-11-30 换模型：DDSP-SVC 6.3（原来是 Diffusion-SVC 1 Stable 的 model_10000）
+const DSVC_HOME = 'F:/AI-Song/SVC Fusion/project';
+const DSVC_PY = 'F:/AI-Song/SVC Fusion/project/.conda/python.exe';
+const DSVC_SERVER = path.join(DSVC_HOME, 'ddsp63_server.py');
+const ENGINE = 'http://127.0.0.1:6844';
+/** 闲置多久就把引擎停掉（释放显存）。 */
+const IDLE_MS = Number(process.env.SVC_IDLE_MS || 10 * 60 * 1000);   // 空闲这么久就把引擎退掉、把显存还回去（下次换声再花十几秒加载）
+/** 引擎首次加载模型的等待上限。 */
 const LOAD_WAIT_MS = Number(process.env.SVC_LOAD_WAIT_MS || 240000);
-
-// Works without DSVC_HOME: then the bridge is only a forwarder (relays /convert to an existing service on ENGINE),
-// and does not start an engine itself. If nobody listens there during learning, it reports "no conversion engine configured" instead of the bridge dying.
-const CAN_SPAWN = !!DSVC_HOME;
-if (!CAN_SPAWN) {
-  console.warn('[bridge] 没设 DSVC_HOME：不自己拉引擎，只转发到 ' + ENGINE);
-}
 
 mkdirSync(WORK, { recursive: true });
 
-const LOG_CAP = 5 * 1024 * 1024; // start fresh once a log exceeds 5 MB so it never grows forever
-function appendLog(file, text) {
-  try {
-    if (statSync(file).size > LOG_CAP) writeFileSync(file, '');
-  } catch { /* file does not exist yet */ }
-  appendFileSync(file, text);
+/** 调用凭据：桥只接受带这个头的请求（/health 除外）。首次启动会生成并写进 <HOME>/token。 */
+function loadToken() {
+  if (process.env.SVC_BRIDGE_TOKEN) return process.env.SVC_BRIDGE_TOKEN;
+  const f = path.join(HOME, 'token');
+  try { const t = readFileSync(f, 'utf8').trim(); if (t) return t; } catch {}
+  const t = randomBytes(24).toString('hex');
+  try { writeFileSync(f, t, { mode: 0o600 }); } catch {}
+  return t;
 }
-
-const MAX_BODY = 512 * 1024 * 1024; // a ten-minute 44.1k wav is far below this
-async function readBody(req) {
-  const len = Number(req.headers['content-length'] || 0);
-  if (len > MAX_BODY) throw new Error('请求体太大（' + Math.round(len / 1048576) + 'MB）');
-  const chunks = [];
-  let total = 0;
-  for await (const c of req) {
-    total += c.length;
-    if (total > MAX_BODY) throw new Error('请求体太大');
-    chunks.push(c);
-  }
-  return Buffer.concat(chunks);
+const AUTH_TOKEN = loadToken();
+/** 可以在哪些目录里换模型（只认 .pt/.pth，且必须在这几个根目录下）。 */
+const CKPT_ROOTS = [process.env.SVC_CKPT_ROOT, path.join(DSVC_HOME, 'exp')].filter(Boolean).map((r) => path.resolve(r));
+function ckptAllowed(p) {
+  if (!/\.(pt|pth)$/i.test(p)) return false;
+  const abs = path.resolve(p);
+  return CKPT_ROOTS.some((r) => abs === r || abs.startsWith(r + path.sep));
 }
 
 function log(...args) {
   const line = new Date().toISOString() + ' ' + args.map(String).join(' ');
-  appendLog(LOG, line + '\n');
+  appendFileSync(LOG, line + '\n');
   console.log(line);
 }
 
+/** 串行队列：引擎一次只吃一句。 */
 let chain = Promise.resolve();
 function enqueue(fn) {
   const next = chain.then(fn, fn);
@@ -70,7 +58,7 @@ function enqueue(fn) {
 let engine = null;
 let enginePid = 0;
 let engineReady = false;
-/** Voice model: set by the plugin on POST /reload and used the next time the engine starts (must be sent again after a bridge restart) */
+/** 换声模型：插件 POST /reload 时填进来，下次起引擎用它（桥进程重启后要再送一次） */
 let ckptOverride = '';
 let warming = null;
 let lastUsed = 0;
@@ -93,13 +81,13 @@ async function pidOf() {
   } catch { return 0; }
 }
 
-/** Stop the engine: kill the child process we started; for one running elsewhere (reused), call its /shutdown. Both restart automatically on the next conversion */
+/** 停引擎：自己起的杀子进程；已经在外面跑的（复用的）叫它 /shutdown 自己退。两种下次换声都会自动重起 */
 async function stopEngine(why) {
   log(why + '，stopping engine' + (enginePid ? ' pid=' + enginePid : ''));
   if (engine) {
-    try { engine.kill(); } catch { /* already gone */ }
+    try { engine.kill(); } catch { /* 已经没了 */ }
   } else if (enginePid) {
-    try { await fetch(ENGINE + '/shutdown', { method: 'POST', signal: AbortSignal.timeout(3000) }); } catch { /* engine already gone */ }
+    try { await fetch(ENGINE + '/shutdown', { method: 'POST', signal: AbortSignal.timeout(3000) }); } catch { /* 引擎已经不在 */ }
   }
   engine = null;
   enginePid = 0;
@@ -114,9 +102,6 @@ async function startEngine() {
     log('engine already listening, reuse' + (enginePid ? ' pid=' + enginePid : ''));
     return;
   }
-  if (!CAN_SPAWN) {
-    throw new Error('没配换声引擎：设 DSVC_HOME 指向 Diffusion-SVC 项目，或把 ENGINE 指向你自己的换声服务');
-  }
   log('engine starting (loading model)');
   engine = spawn(DSVC_PY, ['-u', DSVC_SERVER], {
     cwd: DSVC_HOME,
@@ -125,14 +110,8 @@ async function startEngine() {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   enginePid = engine.pid || 0;
-  engine.stdout.on('data', (d) => appendLog(ENGINE_LOG, d.toString()));
-  engine.stderr.on('data', (d) => appendLog(ENGINE_LOG, d.toString()));
-  engine.on('error', (e) => {
-    log('engine spawn error: ' + e.message);
-    engine = null;
-    enginePid = 0;
-    engineReady = false;
-  });
+  engine.stdout.on('data', (d) => appendFileSync(ENGINE_LOG, d.toString()));
+  engine.stderr.on('data', (d) => appendFileSync(ENGINE_LOG, d.toString()));
   engine.on('exit', (c) => {
     log('engine exit code=' + c);
     engine = null;
@@ -173,16 +152,18 @@ async function convert(buf, key, f0) {
   const r = await fetch(ENGINE + '/voiceChangeModel', {
     method: 'POST',
     body: fd,
-    signal: AbortSignal.timeout(300000),
+    // 2026-11-30：整首 4 分钟的歌 DDSP-SVC 6.3（infer_step 50）要 5 分钟以上，原来 300s 会超时
+    // 超时后插件走 passthrough 出原唱（学歌「成功」但没换声）。放到 15 分钟，够整首长歌。
+    signal: AbortSignal.timeout(900000),
   });
   if (!r.ok) throw new Error('engine ' + r.status + ' ' + (await r.text()).slice(0, 300));
   return Buffer.from(await r.arrayBuffer());
 }
 
 setInterval(() => {
-  // Reused external engines count too: engine is null but enginePid is set; shut it down too or it keeps VRAM
+  // 复用的外部引擎也要算：engine 是 null 但 enginePid 有值，一样退掉，不然它一直占着显存
   if (!engineReady) return;
-  // Just started and never used: count idle time from now. Otherwise lastUsed=0 looks like idle forever and the model is stopped right after loading
+  // 刚起还没用过：从现在开始算闲置。否则 lastUsed=0 会被算成闲置了一辈子，模型刚加载完就被停掉
   if (!lastUsed) { lastUsed = Date.now(); return; }
   const idle = Date.now() - lastUsed;
   if (idle < IDLE_MS) return;
@@ -212,6 +193,11 @@ function parseMultipart(buf, boundary) {
 
 const server = createServer(async (req, res) => {
   const url = (req.url || '/').split('?')[0];
+  if (url !== '/health' && String(req.headers['x-svc-token'] || '') !== AUTH_TOKEN) {
+    res.writeHead(401, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'unauthorized' }));
+    return;
+  }
   const json = (code, obj) => {
     res.writeHead(code, { 'content-type': 'application/json' });
     res.end(JSON.stringify(obj));
@@ -220,8 +206,8 @@ const server = createServer(async (req, res) => {
   if (req.method === 'GET' && url === '/health') {
     return json(200, {
       ready: true,
-      engine: 'dsvc',
-      home: DSVC_HOME,
+      engine: 'ddsp63',
+      model: 'xiaoman63',
       engineWarm: engineReady,
       ckpt: ckptOverride || null,
       idleMs: lastUsed ? Date.now() - lastUsed : null,
@@ -235,14 +221,15 @@ const server = createServer(async (req, res) => {
     return json(200, { ok: true });
   }
 
-  // Switch voice model: the plugin sends the trained .pt; kill the old engine and warm up the new model in the background
+  // 换一个音色模型：插件把训练出来的 .pt 发过来，这里杀掉旧引擎、用新模型后台预热
   if (req.method === 'POST' && url === '/reload') {
     let raw = '';
     for await (const c of req) raw += c;
     let ckpt = '';
-    try { ckpt = String(JSON.parse(raw || '{}').ckpt || '').trim(); } catch { /* treat as empty */ }
+    try { ckpt = String(JSON.parse(raw || '{}').ckpt || '').trim(); } catch { /* 当成空 */ }
     if (!ckpt) return json(400, { error: '缺 ckpt：要一个 .pt 的绝对路径' });
     if (!existsSync(ckpt)) return json(400, { error: '这个路径上没有文件：' + ckpt });
+    if (!ckptAllowed(ckpt)) return json(400, { error: 'ckpt 只能是模型目录下的 .pt/.pth：' + CKPT_ROOTS.join(' 或 ') });
     ckptOverride = ckpt;
     if (engine) { try { engine.kill(); } catch {} }
     engine = null;
@@ -254,7 +241,9 @@ const server = createServer(async (req, res) => {
 
   if (req.method === 'POST' && url === '/f0') {
     try {
-      const buf = await readBody(req);
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const buf = Buffer.concat(chunks);
       const bm = /boundary=(.+)$/.exec(String(req.headers['content-type'] || ''));
       if (!bm) return json(400, { error: '不是 multipart 请求' });
       const file = parseMultipart(buf, bm[1].trim()).find((p) => p.name === 'file');
@@ -279,7 +268,9 @@ const server = createServer(async (req, res) => {
   if (req.method === 'POST' && url === '/convert') {
     const started = Date.now();
     try {
-      const buf = await readBody(req);
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const buf = Buffer.concat(chunks);
       const ct = String(req.headers['content-type'] || '');
       const bm = /boundary=(.+)$/.exec(ct);
       if (!bm) return json(400, { error: '不是 multipart 请求' });
