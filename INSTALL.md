@@ -272,7 +272,7 @@ cd D:/dsh-xiaoman-sing && npm install && npm run build
 ## 7. 自检
 
 1. 重启后问 DSH「唱歌插件怎么样了」，它应该报「学歌：准备好了」和歌库数量
-2. 学一首**30 秒左右的短歌**试链路（B 站 BV 号或本地文件都行）
+2. 学一首**30 秒左右的短歌**试链路：歌库页点「本地文件」填音频路径（断网也能学），或问 DSH 用 B 站 BV 号
 3. 看 `~/.dsh/dsh-singinglab/jobs.json`：状态应是 `done`，不是 `failed`
 4. 学完在侧栏「小满的歌」里能播放、能打开修音页
 5. 看听词走的是哪条：问 DSH「唱歌插件怎么样了」，状态里的 `asr.route` 会是 `qwen`（最快）/ `whisper-cpp` / `faster-whisper`（兜底）；`asr.missing` 列出没找到的文件。想让它走 `qwen`，按第 2 节把三件套放进数据目录的 `asr/` 下再重启
