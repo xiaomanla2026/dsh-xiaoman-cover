@@ -41,6 +41,8 @@
 |---|---|
 | ![歌库](docs/screenshots/library.png) | ![播放器](docs/screenshots/player.png) |
 
+「本地文件」入口（断网也能学，填个路径就行）：![本地文件](docs/screenshots/local-file.png)
+
 配套的 QQ 点歌插件（可选，`dsh-xiaoman-sing-qq`）：![QQ 点歌](docs/screenshots/qq.png)
 
 ## 🔀 和原版的区别
