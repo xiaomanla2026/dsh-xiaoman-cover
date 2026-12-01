@@ -269,6 +269,8 @@ export function apply(ctx: HostContext): void {
       onChange: () => {},
     });
     Object.assign(runtime, { studio, learner, library, bili });
+    // DSH 重启会把桥一起带走（它挂在本进程的 job object 里），插件起来时自己补一次
+    void st.ensureBridge();
     setStarted();
   })();
   runtime.ready = ready;

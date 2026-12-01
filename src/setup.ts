@@ -277,6 +277,17 @@ export class Setup {
    * The bridge only forwards and queues; the actual voice-conversion engine (Diffusion-SVC / DDSP) needs the user's own environment,
    * and without it learning still works — output the original voice; the user can fill in their own voice-conversion service address in settings any time.
    */
+  /**
+   * The bridge dies together with DSH when it restarts (its process still sits in DSH's job object).
+   * Plugins call this on start: if the bridge was already installed, bring it back up; never touch
+   * a fresh install (the one-click prep does that).
+   */
+  async ensureBridge(): Promise<string> {
+    if (!existsSync(join(this.home, 'bridge', 'server.mjs'))) return '还没装过桥，跳过';
+    const r = await this.installBridge();
+    return typeof r === 'string' ? r : r.detail;
+  }
+
   private async installBridge(): Promise<string | { detail: string; state: StepState }> {
     const health = async () => {
       try {

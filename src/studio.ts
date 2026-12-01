@@ -103,6 +103,19 @@ export class Studio {
     return this.asrRoute().route === 'qwen';
   }
 
+  /**
+   * On plugin start: the voice-conversion bridge is a child of this DSH process, so every DSH restart
+   * takes it down with it. Bring it back if it was installed before; never install it here.
+   */
+  async ensureBridge(): Promise<void> {
+    try {
+      if (!existsSync(join(this.dataDir, 'bridge', 'server.mjs'))) return;
+      await this.setup.ensureBridge();
+    } catch {
+      // a missing bridge only means the original voice stays — learning must not fail because of it
+    }
+  }
+
   /** for Learner: one sentence saying what's missing */
   async check(): Promise<string | null> {
     const n = await this.needs();
