@@ -109,7 +109,11 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
           <button className="sl-btn sl-btn-primary" disabled={!localPath.trim()} onClick={() => {
             const path = localPath.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
             const base = path.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '');
-            void engine.learn({ file: path, title: localTitle.trim() || base });
+            // 文件名里的「歌手 - 歌名」顺手拆开：卡片能显示歌手，封面也才搜得准
+            const m = /^(.{1,20}?)\s*[-–—]\s*(.{1,60})$/.exec(base);
+            const title = localTitle.trim() || (m ? m[2].trim() : base);
+            const artist = m ? m[1].trim() : '';
+            void engine.learn({ file: path, title, artist });
             setLocalOpen(false);
             setLocalPath('');
             setLocalTitle('');
