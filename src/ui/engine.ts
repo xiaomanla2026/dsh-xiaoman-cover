@@ -64,18 +64,39 @@ class Engine {
   private lastCommand = -1;
   /** 整首取成 blob 再放：流式音频常不认跳转，blob 一定能拖 */
   private blobUrl: string | null = null;
+  /** 两个面板实例（两个窗口/标签）各有一套播放器，同时放就是双声：谁先播谁占着，后来者收到就让位 */
+  private ch: BroadcastChannel | null = null;
+  private tabId = Math.random().toString(36).slice(2);
 
   constructor() {
     this.audio = new Audio();
     this.audio.preload = 'auto';
     this.audio.volume = this.state.volume;
-    this.audio.addEventListener('play', () => this.set({ playing: true }));
+    this.audio.addEventListener('play', () => { this.set({ playing: true }); this.claim('play'); });
     this.audio.addEventListener('pause', () => this.set({ playing: false }));
     this.audio.addEventListener('durationchange', () => this.set({ duration: this.audio.duration || this.state.current?.durationSec || 0 }));
     this.audio.addEventListener('ended', () => this.onEnded());
     this.audio.addEventListener('error', () => {
       if (this.state.current) this.set({ error: '这首放不出来（音频读不到）', playing: false });
     });
+    try {
+      this.ch = new BroadcastChannel('dsh-xiaoman-sing.player');
+      this.ch.onmessage = (ev: MessageEvent) => {
+        const m = ev.data as { type?: string; from?: string } | null;
+        if (!m || m.from === this.tabId) return;
+        // 别的实例在放（或者被停）：这边跟着让出来，免得两个播放器同时响
+        if ((m.type === 'play' || m.type === 'stop') && !this.audio.paused) {
+          this.audio.pause();
+          this.set({ playing: false });
+        }
+      };
+    } catch {
+      this.ch = null;
+    }
+  }
+
+  private claim(type: 'play' | 'stop'): void {
+    try { this.ch?.postMessage({ type, from: this.tabId, at: Date.now() }); } catch { /* 不支持就算了 */ }
   }
 
   /** 学歌状态：有在学的每 1.5 秒问一次，没有就 8 秒一次 */
@@ -305,7 +326,7 @@ class Engine {
     }
     this.wire();
     if (this.audio.paused) void this.audio.play().catch(() => {});
-    else this.audio.pause();
+    else this.pause();
   }
 
   /** 她说「暂停」「下一首」这类：对话里来的播放指令 */
@@ -323,7 +344,7 @@ class Engine {
     }
   }
 
-  pause(): void { if (!this.audio.paused) this.audio.pause(); }
+  pause(): void { if (!this.audio.paused) this.audio.pause(); this.claim('stop'); }
 
   resume(): void {
     if (!this.state.current) { this.toggle(); return; }
@@ -334,6 +355,7 @@ class Engine {
   stop(): void {
     this.audio.pause();
     this.seek(0);
+    this.claim('stop');
   }
 
   seek(sec: number): void {
