@@ -174,7 +174,9 @@ export class Learner {
   learn(req: LearnRequest): Job {
     const page = Math.max(1, Math.floor(req.page ?? 1));
     // 2026-11-29 fork：支持从本地文件学（file 给绝对路径），id 用文件名做 slug
-    const file = req.file ? String(req.file) : '';
+    const file = req.file
+      ? String(req.file).trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim()
+      : '';
     const slug = file ? file.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '').replace(/[^\w\u4e00-\u9fa5-]+/g, '-').slice(0, 48) || '本地歌曲' : '';
     const id = file ? `local-${slug}` : `${req.bvid ?? ''}-p${page}`;
     const active = this.jobs.find((j) => j.id === id && (j.state === 'queued' || j.state === 'running'));

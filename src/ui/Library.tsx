@@ -107,7 +107,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
           <input value={localPath} onChange={(e) => setLocalPath(e.target.value)} placeholder="音频文件的完整路径，例如 F:\音乐\晴天.flac（wav / mp3 / flac / m4a）" />
           <input value={localTitle} onChange={(e) => setLocalTitle(e.target.value)} placeholder="歌名（可选，留空用文件名）" />
           <button className="sl-btn sl-btn-primary" disabled={!localPath.trim()} onClick={() => {
-            const path = localPath.trim();
+            const path = localPath.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
             const base = path.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '');
             void engine.learn({ file: path, title: localTitle.trim() || base });
             setLocalOpen(false);
