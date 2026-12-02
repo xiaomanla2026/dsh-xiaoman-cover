@@ -81,7 +81,7 @@ export const CSS = `
 .sl-lyrics-empty { display: grid; place-items: center; }
 
 /* Lyrics on the glass: white text with a faint blue glow, as if mirrored on the glass */
-.sl-lyrics.is-glass { color: #fff; }
+.sl-lyrics.is-glass { color: #fff; pointer-events: none; }
 /* Leave room on both sides for the glow to spread, otherwise the glow gets cut off in a straight line by the box edge */
 .sl-lyrics.is-glass .sl-lyrics-track { padding: 0 22px 0 26px; }
 .sl-lyrics.is-glass .sl-line { font-size: clamp(18px, 8.4cqw, 48px); font-weight: 750; letter-spacing: .02em;
