@@ -61,6 +61,8 @@ export const api = {
   jobs: (after = 0) => get<{ jobs: Job[]; missing: string | null; commands: Array<{ id: number; type: 'play' | 'edited' | 'pause' | 'resume' | 'stop' | 'next' | 'prev' | 'seek' | 'volume'; songId?: string; value?: number }> }>(`jobs?after=${after}`),
   cancel: (id: string) => post<{ ok: boolean }>('cancel', { id }),
   songDelete: (id: string) => post<{ ok: boolean }>('song-delete', { id }),
+  /** add a local audio file to the library as an original track (no processing) */
+  songImport: (file: string, title?: string) => post<{ ok: boolean; id: string }>('song-import', { file, title }),
   browse: (path?: string) => get<BrowseList>(`browse?path=${encodeURIComponent(path ?? '')}`),
   uploadAudio: async (file: File): Promise<string> => {
     const res = await fetch(`${BASE}/upload-audio`, {

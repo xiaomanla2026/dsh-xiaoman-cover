@@ -28,6 +28,8 @@ export interface SongSummary {
   hasLyrics: boolean;
   keyShift: number;
   learnedAt: number;
+  /** 'original' = a song added as-is (no learning, plays the file); 'cover' = her version */
+  kind: 'cover' | 'original';
 }
 
 /** all the data the page needs to play one song */
@@ -57,6 +59,7 @@ function summarize(id: string, d: any, learnedAt: number): SongDetail {
     bvid: bvidOf(id, source),
     hasLyrics: lyrics.length > 0,
     keyShift: Number(d.keyShift) || 0,
+    kind: d.kind === 'original' ? 'original' : 'cover',
     learnedAt,
     bpm: typeof d.bpm === 'number' ? d.bpm : null,
     beats: Array.isArray(d.beats) ? d.beats : [],
@@ -70,6 +73,7 @@ function summarize(id: string, d: any, learnedAt: number): SongDetail {
 const brief = (s: SongDetail): SongSummary => ({
   id: s.id, title: s.title, artist: s.artist, who: s.who, durationSec: s.durationSec,
   bvid: s.bvid, hasLyrics: s.hasLyrics, keyShift: s.keyShift, learnedAt: s.learnedAt,
+  kind: s.kind,
 });
 
 export class Library {
@@ -140,6 +144,10 @@ export class Library {
     const dir = await this.locate(id);
     if (!dir) return null;
     const file = join(dir, 'mix.mp3');
-    return (await stat(file).then((s) => s.isFile(), () => false)) ? file : null;
+    if (await stat(file).then((s) => s.isFile(), () => false)) return file;
+    // an original track: play the file it was imported from
+    const names = await readdir(dir).catch(() => [] as string[]);
+    const orig = names.find((n) => /^original\.(wav|mp3|flac|m4a|aac|ogg)$/i.test(n));
+    return orig ? join(dir, orig) : null;
   }
 }

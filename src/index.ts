@@ -33,9 +33,9 @@
 
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Bili, guessTitle, parseVideoRef } from './bili';
@@ -355,6 +355,28 @@ export function apply(ctx: HostContext): void {
       return json({ ok: false, error: (err as Error).message }, 500);
     }
     return json({ ok: true });
+  });
+
+  // Add a local audio file to the library as an ORIGINAL track: copied in, never processed. Used by the "+ 原曲" button for machines without a GPU.
+  route('/api/dsh-xiaoman-sing/song-import', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => ({}))) as { file?: string; title?: string };
+    const file = String(body.file ?? '');
+    const ext = (/\.(wav|mp3|flac|m4a|aac|ogg)$/i.exec(file) ?? [''])[0].toLowerCase();
+    if (!file || !ext || !existsSync(file)) return json({ ok: false, error: '没找到这个音频文件' }, 400);
+    const root = songsDirOf(settings);
+    const base = basename(file, ext);
+    const safe = base.replace(/[^\w\u4e00-\u9fa5.-]+/g, '-').slice(0, 50) || 'song';
+    const id = `orig-${safe}`;
+    const dir = join(root, id);
+    const target = join(dir, `original${ext}`);
+    await mkdir(dir, { recursive: true });
+    if (resolve(file) !== resolve(target)) await copyFile(file, target);
+    const title = String(body.title ?? '').trim() || base;
+    let durationSec = 0;
+    // keep the known duration if this file was imported before
+    try { durationSec = Number((JSON.parse(await readFile(join(dir, 'song.json'), 'utf-8')) as { durationSec?: number }).durationSec) || 0; } catch { /* new */ }
+    await writeFile(join(dir, 'song.json'), JSON.stringify({ title, artist: '', who: '本地', kind: 'original', source: 'local', durationSec, learnedAt: Date.now() }, null, 2), 'utf-8');
+    return json({ ok: true, id, title });
   });
 
   // 浏览器原生文件框选好的音频传到这里，落盘后返回路径（浏览器拿不到本地绝对路径，只能这么绕）

@@ -35,6 +35,8 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
   const [localTitle, setLocalTitle] = useState('');
   const searchSeq = useRef(0);
   const [browse, setBrowse] = useState<BrowseList | null>(null);
+  /** true when the browser panel is in "add original" mode: clicking an audio file imports it instead of filling the learn form */
+  const [pickImport, setPickImport] = useState(false);
   const [browseJump, setBrowseJump] = useState('');
   /** open the picker: resume where we last were, otherwise the Music folder */
   const openBrowse = (path?: string) => {
@@ -98,6 +100,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
           <button className="sl-btn sl-studio-btn" onClick={() => engine.openStudio()} title="学歌设置：环境、她的声音、配方">
             <Icon name="gear" size={16} /> 学歌设置{s.learnMissing ? <span className="sl-badge" /> : null}
           </button>
+          <button className="sl-btn sl-studio-btn" onClick={() => { setPickImport(true); openBrowse(); }} title="把电脑里的一首歌原样加进歌库（不处理，只播放）">+ 原曲</button>
           <button className="sl-btn sl-studio-btn" onClick={() => { setLocalOpen(true); openBrowse(); }} title="断网也能学：从电脑里挑一个音频文件">
             <Icon name="folder" size={16} /> 本地浏览
           </button>
@@ -150,6 +153,15 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
                 ))}
                 {browse.files.map((f) => (
                   <button type="button" key={f.path} className="sl-browse-item sl-browse-file" title={f.path} onClick={() => {
+                    if (pickImport) {
+                      // "+ 原曲": copy it in as an original track, no separation, no conversion
+                      void api.songImport(f.path, f.name.replace(/\.[^.]+$/, '')).then(() => {
+                        setPickImport(false);
+                        setBrowse(null);
+                        engine.refresh();
+                      }).catch((err) => { window.alert((err as Error).message); });
+                      return;
+                    }
                     setLocalPath(f.path);
                     setLocalTitle((t) => t.trim() || f.name.replace(/\.[^.]+$/, ''));
                     setBrowse(null);
@@ -288,8 +300,8 @@ function Card({ song, active, playing, onPlay, onDelete }: { song: SongSummary; 
         {!song.hasLyrics ? <span className="sl-card-tag">无歌词</span> : null}
         <span className="sl-card-del" role="button" title="删掉这首歌" onClick={(e) => { e.stopPropagation(); e.preventDefault(); onDelete(); }}>×</span>
       </div>
-      <div className="sl-card-title">{song.title}</div>
-      <div className="sl-card-sub">{song.artist || song.who || ' '}</div>
+      <div className="sl-card-title">{song.title}{song.kind === 'original' ? <span className="sl-card-orig">原唱</span> : null}</div>
+      <div className="sl-card-sub">{song.artist || song.who || (song.kind === 'original' ? '原曲' : ' ')}</div>
     </button>
   );
 }
