@@ -152,6 +152,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
                 onPlay={() => play(song)}
                 onDelete={() => {
                   if (!window.confirm(`删掉《${song.title}》？学过的分轨、混音和修音记录会一起删。`)) return;
+                  if (song.id === currentId) engine.stop();
                   void api.songDelete(song.id)
                     .then(() => engine.refresh())
                     .catch((err) => window.alert(String((err as Error)?.message || err)));
