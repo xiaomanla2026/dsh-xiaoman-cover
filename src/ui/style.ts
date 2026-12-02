@@ -405,6 +405,10 @@ export const CSS = `
   opacity: 0; transform: translateY(6px) scale(.9); transition: opacity .25s, transform .35s var(--ease); }
 .sl-card-item:hover .sl-card-play, .sl-card-item.is-active .sl-card-play { opacity: 1; transform: none; }
 .sl-card-tag { position: absolute; left: 8px; top: 8px; font-size: 11px; padding: 2px 8px; border-radius: 99px; background: rgba(255,255,255,.78); color: var(--ink-2); }
+.sl-card-del { position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; line-height: 1; background: rgba(0,0,0,.45); color: #fff; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.sl-card-item:hover .sl-card-del { opacity: 1; }
+.sl-card-del:hover { background: rgba(200,60,60,.85); }
+.sl-local-browse { flex: 0 0 auto; }
 .sl-card-item.is-active .sl-card-cover { box-shadow: 0 0 0 2.5px var(--sky), 0 16px 30px -18px rgba(20,60,130,.6); }
 .sl-card-title { margin-top: 10px; font-size: 14.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sl-card-sub { margin-top: 3px; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

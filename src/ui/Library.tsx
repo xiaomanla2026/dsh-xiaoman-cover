@@ -105,6 +105,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
       {localOpen ? (
         <div className="sl-local">
           <input value={localPath} onChange={(e) => setLocalPath(e.target.value)} placeholder="音频文件的完整路径，例如 F:\音乐\晴天.flac（wav / mp3 / flac / m4a）" />
+          <button className="sl-btn sl-local-browse" title="打开文件夹挑一个音频文件" onClick={() => { void api.pickAudio().then((f) => { if (f) setLocalPath(f); }); }}>浏览…</button>
           <input value={localTitle} onChange={(e) => setLocalTitle(e.target.value)} placeholder="歌名（可选，留空用文件名）" />
           <button className="sl-btn sl-btn-primary" disabled={!localPath.trim()} onClick={() => {
             const path = localPath.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
@@ -120,7 +121,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
           }}>
             开始学
           </button>
-          <span className="sl-local-hint">断网也能学：分离、换声、听词都在本机跑。路径可以在资源管理器里 Shift+右键文件 →「复制为路径」。</span>
+          <span className="sl-local-hint">断网也能学：分离、换声、听词都在本机跑。点「浏览…」直接挑文件，也可以粘贴路径。</span>
         </div>
       ) : null}
 
@@ -143,7 +144,19 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
           ) : null}
           <div className="sl-grid">
             {shown.map((song) => (
-              <Card key={song.id} song={song} active={song.id === currentId} playing={song.id === currentId && s.playing} onPlay={() => play(song)} />
+              <Card
+                key={song.id}
+                song={song}
+                active={song.id === currentId}
+                playing={song.id === currentId && s.playing}
+                onPlay={() => play(song)}
+                onDelete={() => {
+                  if (!window.confirm(`删掉《${song.title}》？学过的分轨、混音和修音记录会一起删。`)) return;
+                  void api.songDelete(song.id)
+                    .then(() => engine.refresh())
+                    .catch((err) => window.alert(String((err as Error)?.message || err)));
+                }}
+              />
             ))}
           </div>
         </>
@@ -223,7 +236,7 @@ function BiliResults({ result, onClose, onPick }: { result: { q: string; hits: H
   );
 }
 
-function Card({ song, active, playing, onPlay }: { song: SongSummary; active: boolean; playing: boolean; onPlay: () => void }) {
+function Card({ song, active, playing, onPlay, onDelete }: { song: SongSummary; active: boolean; playing: boolean; onPlay: () => void; onDelete: () => void }) {
   const [broken, setBroken] = useState(false);
   return (
     <button className={`sl-card-item ${active ? 'is-active' : ''}`} onClick={onPlay} title={`${song.title} — ${song.artist}`}>
@@ -233,6 +246,7 @@ function Card({ song, active, playing, onPlay }: { song: SongSummary; active: bo
           : <img src={api.coverUrl(song.id)} alt="" loading="lazy" onError={() => setBroken(true)} />}
         <span className="sl-card-play">{playing ? <Eq /> : <Icon name="play" size={20} />}</span>
         {!song.hasLyrics ? <span className="sl-card-tag">无歌词</span> : null}
+        <span className="sl-card-del" role="button" title="删掉这首歌" onClick={(e) => { e.stopPropagation(); e.preventDefault(); onDelete(); }}>×</span>
       </div>
       <div className="sl-card-title">{song.title}</div>
       <div className="sl-card-sub">{song.artist || song.who || ' '}</div>

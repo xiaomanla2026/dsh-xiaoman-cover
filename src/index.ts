@@ -33,7 +33,7 @@
 
 import { createReadStream, existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
 import { Readable } from 'node:stream';
@@ -340,6 +340,41 @@ export function apply(ctx: HostContext): void {
   const idOf = (request: Request) => new URL(request.url).searchParams.get('id');
 
   route('/api/dsh-xiaoman-sing/library', ['GET'], async () => json({ ok: true, songs: await library.list() }));
+
+  /** 删掉一首学过的歌（只删自己歌库目录里的，只读歌库不碰） */
+  route('/api/dsh-xiaoman-sing/song-delete', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => ({}))) as { id?: string };
+    const id = String(body.id ?? '');
+    if (!validId(id)) return json({ ok: false, error: 'bad id' }, 400);
+    const root = songsDirOf(settings);
+    const dir = join(root, id);
+    if (!dir.startsWith(root + sep)) return json({ ok: false, error: 'bad id' }, 400);
+    try {
+      await rm(dir, { recursive: true, force: true });
+    } catch (err) {
+      return json({ ok: false, error: (err as Error).message }, 500);
+    }
+    return json({ ok: true });
+  });
+
+  /** 弹系统「打开文件」对话框，返回选中的音频绝对路径（浏览器拿不到路径，只能让后端弹） */
+  const pickAudio = () =>
+    new Promise<string>((resolve) => {
+      const script = [
+        'Add-Type -AssemblyName System.Windows.Forms;',
+        "$f = New-Object System.Windows.Forms.OpenFileDialog;",
+        "$f.Filter = '音频文件|*.wav;*.mp3;*.flac;*.m4a;*.aac;*.ogg|所有文件|*.*';",
+        "$f.Title = '选一个音频文件';",
+        "if ($f.ShowDialog() -eq 'OK') { [Console]::Out.Write($f.FileName) }",
+      ].join(' ');
+      const child = spawn('powershell', ['-NoProfile', '-STA', '-Command', script], { windowsHide: true });
+      let out = '';
+      child.stdout.on('data', (d) => (out += d));
+      child.on('close', () => resolve(out.trim()));
+      child.on('error', () => resolve(''));
+    });
+
+  route('/api/dsh-xiaoman-sing/pick-audio', ['POST'], async () => json({ ok: true, file: await pickAudio() }));
 
   route('/api/dsh-xiaoman-sing/song', ['GET'], async (request) => {
     const id = idOf(request);
