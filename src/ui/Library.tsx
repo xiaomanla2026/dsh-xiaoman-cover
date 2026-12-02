@@ -31,6 +31,16 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
   const [tab, setTab] = useState<'mine' | 'bili'>('mine');
   const [picking, setPicking] = useState<Hit | null>(null);
   const [localOpen, setLocalOpen] = useState(false);
+  const [probe, setProbe] = useState('');
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      const el = e.target as Element | null;
+      const cls = el ? String((el as Element).className || '').split(' ').slice(0, 2).join('.') : '';
+      setProbe(`${el?.tagName ?? '?'}.${cls} @${Math.round(e.clientX)},${Math.round(e.clientY)}`);
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    return () => window.removeEventListener('pointerdown', onDown, true);
+  }, []);
   const [localPath, setLocalPath] = useState('');
   const [localTitle, setLocalTitle] = useState('');
   const searchSeq = useRef(0);
@@ -98,13 +108,24 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
           </div>
         </div>
       </section>
+      {probe ? <div style={{ fontSize: 12, color: '#b91c1c', padding: '4px 8px' }}>最后点到：{probe}</div> : null}
       <header className="sl-lib-head">
         <div className="sl-lib-title">全部歌曲</div>
         <div className="sl-lib-tools">
-          <button className="sl-btn sl-studio-btn" onClick={() => engine.openStudio()} title="学歌设置：环境、她的声音、配方">
+          <button
+            className="sl-btn sl-studio-btn"
+            style={{ outline: '2px solid rgba(255,0,0,.85)' }}
+            onPointerDown={(e) => { e.currentTarget.style.background = '#22c55e'; }}
+            onPointerUp={(e) => { e.currentTarget.style.background = ''; }}
+            onClick={() => engine.openStudio()} title="学歌设置：环境、她的声音、配方">
             <Icon name="gear" size={16} /> 学歌设置{s.learnMissing ? <span className="sl-badge" /> : null}
           </button>
-          <button className="sl-btn sl-studio-btn" onClick={() => { const next = !localOpen; setLocalOpen(next); if (next) openBrowse(); }} title="从电脑里挑音频：学唱、只加原曲、或者两轨换声">
+          <button
+            className="sl-btn sl-studio-btn"
+            style={{ outline: '2px solid rgba(34,197,94,.85)' }}
+            onPointerDown={(e) => { e.currentTarget.style.background = '#22c55e'; }}
+            onPointerUp={(e) => { e.currentTarget.style.background = ''; }}
+            onClick={() => { const next = !localOpen; setLocalOpen(next); if (next) openBrowse(); }} title="从电脑里挑音频：学唱、只加原曲、或者两轨换声">
             <Icon name="folder" size={16} /> 本地文件
           </button>
           <label className="sl-search">
