@@ -54,31 +54,31 @@
 
 ## 📷 截图
 
-![歌库主页](docs/screenshots/library.jpg)
+![歌库主页](https://cdn.jsdelivr.net/gh/xiaomanla2026/dsh-xiaoman-sing@main/docs/screenshots/library.jpg)
 
 **歌库**：学会的歌和存进来的原曲都在这里；封面按歌名+歌手自动去找，对不上就不硬配。
 
-![播放页](docs/screenshots/player.jpg)
+![播放页](https://cdn.jsdelivr.net/gh/xiaomanla2026/dsh-xiaoman-sing@main/docs/screenshots/player.jpg)
 
 **播放**：歌词映在窗玻璃上，跟着唱；夜里会下雨。
 
-![本地文件](docs/screenshots/local-file.jpg)
+![本地文件](https://cdn.jsdelivr.net/gh/xiaomanla2026/dsh-xiaoman-sing@main/docs/screenshots/local-file.jpg)
 
 **本地文件**：整个磁盘点着挑，断网也能学。
 
-![学歌设置](docs/screenshots/studio.jpg)
+![学歌设置](https://cdn.jsdelivr.net/gh/xiaomanla2026/dsh-xiaoman-sing@main/docs/screenshots/studio.jpg)
 
 **学歌设置**：就绪后只留「她的声音」，别的都收起来。
 
-![链路自定义](docs/screenshots/chain.jpg)
+![链路自定义](https://cdn.jsdelivr.net/gh/xiaomanla2026/dsh-xiaoman-sing@main/docs/screenshots/chain.jpg)
 
 **链路自定义**：推荐 / 快速 / 轻量 / 自定义四档，10 步可加可减可存。
 
-![模型货架](docs/screenshots/shelf.jpg)
+![模型货架](https://cdn.jsdelivr.net/gh/xiaomanla2026/dsh-xiaoman-sing@main/docs/screenshots/shelf.jpg)
 
 **模型货架**：41 个模型，点一下下载，也能把你电脑里已有的导进来。
 
-![QQ 群点歌](docs/screenshots/qq.png)
+![QQ 群点歌](https://cdn.jsdelivr.net/gh/xiaomanla2026/dsh-xiaoman-sing@main/docs/screenshots/qq.png)
 
 **QQ 群点歌**（配套插件）：群里说「唱一首」，学完直接发语音。
 
