@@ -98,11 +98,8 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
           <button className="sl-btn sl-studio-btn" onClick={() => engine.openStudio()} title="学歌设置：环境、她的声音、配方">
             <Icon name="gear" size={16} /> 学歌设置{s.learnMissing ? <span className="sl-badge" /> : null}
           </button>
-          <button className="sl-btn sl-studio-btn" onClick={() => setLocalOpen((v) => !v)} title="断网也能学：学本机的音频文件">
-            <Icon name="folder" size={16} /> 本地文件
-          </button>
-          <button className="sl-btn sl-studio-btn" onClick={() => { setLocalOpen(true); openBrowse(); }} title="从电脑里挑一个音频文件">
-            <Icon name="folder" size={16} /> 浏览…
+          <button className="sl-btn sl-studio-btn" onClick={() => { setLocalOpen(true); openBrowse(); }} title="断网也能学：从电脑里挑一个音频文件">
+            <Icon name="folder" size={16} /> 本地浏览
           </button>
           <label className="sl-search">
             <Icon name="search" size={18} />
@@ -163,7 +160,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
               </div>
             </div>
           ) : null}
-          <span className="sl-local-hint">断网也能学：分离、换声、听词都在本机跑。点「浏览…」直接挑文件，也可以粘贴路径。</span>
+          <span className="sl-local-hint">断网也能学：分离、换声、听词都在本机跑。点「本地浏览」直接挑文件，也可以粘贴路径。</span>
         </div>
       ) : null}
 
