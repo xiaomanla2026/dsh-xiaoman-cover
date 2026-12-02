@@ -36,6 +36,14 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
   const searchSeq = useRef(0);
   const [browse, setBrowse] = useState<BrowseList | null>(null);
   const [browseJump, setBrowseJump] = useState('');
+  /** open the picker: resume where we last were, otherwise the Music folder */
+  const openBrowse = (path?: string) => {
+    const last = (() => { try { return localStorage.getItem('sl-last-browse') ?? undefined; } catch { return undefined; } })();
+    void api.browse(path ?? last).then((b) => {
+      setBrowse(b);
+      try { localStorage.setItem('sl-last-browse', b.dir); } catch { /* private mode */ }
+    }).catch((err) => { window.alert((err as Error).message); });
+  };
   const searchBili = async (text = query) => {
     const t = text.trim();
     if (!t) return;
@@ -93,7 +101,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
           <button className="sl-btn sl-studio-btn" onClick={() => setLocalOpen((v) => !v)} title="断网也能学：学本机的音频文件">
             <Icon name="folder" size={16} /> 本地文件
           </button>
-          <button className="sl-btn sl-studio-btn" onClick={() => { setLocalOpen(true); void api.browse(browse?.dir).then(setBrowse).catch((err) => { window.alert((err as Error).message); }); }} title="从电脑里挑一个音频文件">
+          <button className="sl-btn sl-studio-btn" onClick={() => { setLocalOpen(true); openBrowse(); }} title="从电脑里挑一个音频文件">
             <Icon name="folder" size={16} /> 浏览…
           </button>
           <label className="sl-search">
@@ -128,15 +136,16 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
           {browse ? (
             <div className="sl-browse">
               <div className="sl-browse-head">
-                <span className="sl-browse-dir" title={browse.dir}>{browse.dir}</span>
-                <button type="button" onClick={() => { void api.browse(browse.parent).then(setBrowse).catch(() => {}); }}>↑ 上一层</button>
-                <button type="button" onClick={() => setBrowse(null)}>关</button>
-                <input className="sl-browse-jump" value={browseJump} onChange={(e) => setBrowseJump(e.target.value)} placeholder="目录路径，回车跳过去" onKeyDown={(e) => {
+                <input className="sl-browse-jump" value={browseJump} onChange={(e) => setBrowseJump(e.target.value)} placeholder="粘一个目录（如 F:\\YINYUE），回车跳过去" onKeyDown={(e) => {
                   if (e.key !== 'Enter') return;
                   const p2 = browseJump.trim();
                   if (!p2) return;
-                  void api.browse(p2).then((b) => { setBrowse(b); setBrowseJump(''); }).catch((err) => { window.alert((err as Error).message); });
+                  openBrowse(p2);
+                  setBrowseJump('');
                 }} />
+                <button type="button" onClick={() => { void api.browse(browse.parent).then((b) => { setBrowse(b); try { localStorage.setItem('sl-last-browse', b.dir); } catch { /* ignore */ } }).catch(() => {}); }}>↑ 上一层</button>
+                <button type="button" onClick={() => setBrowse(null)}>关</button>
+                <span className="sl-browse-dir" title={browse.dir}>{browse.dir}</span>
               </div>
               <div className="sl-browse-list">
                 {browse.dirs.map((d) => (
@@ -149,7 +158,8 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
                     setBrowse(null);
                   }}>🎵 {f.name}</button>
                 ))}
-                {!browse.dirs.length && !browse.files.length ? <span className="sl-browse-empty">这个目录里没有音频文件</span> : null}
+                {!browse.dirs.length && !browse.files.length ? <span className="sl-browse-empty">这个目录里没有音频文件，也没有子目录</span> : null}
+                {!browse.files.length && browse.dirs.length ? <span className="sl-browse-empty">这一层没有音频，点文件夹进去（歌通常在 F:\YINYUE 这类目录）</span> : null}
               </div>
             </div>
           ) : null}
