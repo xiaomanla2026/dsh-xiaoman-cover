@@ -1,7 +1,7 @@
 {
   "name": "dsh-xiaoman-sing",
   "version": "0.1.12",
-  "description": "大肥鱼唱歌实验室（小满 fork）：一句话点歌、本机学歌成她的声音。听词用 Qwen3-ASR，分离用 MSST 六轨，换声走 DDSP-SVC 6.3，训练音色在插件里直接做。",
+  "description": "在 DeepSeek Harness 里学唱歌：一句话点歌，B 站或本地音源 → 分离/拆主唱/去混响 → 换声成你的音色 → 混音出歌。一键装好 GPU 环境（NVIDIA CUDA / AMD ROCm），支持训自己的 DDSP-SVC 6.3 音色，QQ 群点歌。",
   "type": "module",
   "license": "MIT",
   "author": "xiaoman (fork of luckui/dsh-singinglab)",
@@ -27,12 +27,16 @@
     "INSTALL.md"
   ],
   "keywords": [
-    "deepseek-harness",
-    "dsh",
     "dsh-plugin",
-    "singing",
-    "karaoke",
+    "deepseek-harness",
+    "deepseek",
     "ai-cover",
+    "singing",
+    "voice-conversion",
+    "ddsp-svc",
+    "msst",
+    "karaoke",
+    "qqbot",
     "music"
   ],
   "dsh": {
