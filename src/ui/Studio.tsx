@@ -352,7 +352,7 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
       </section>
       <section className="sl-studio-card">
         <div className="sl-studio-h">模型货架</div>
-        <div className="sl-studio-sub" style={{ marginBottom: 8 }}>推荐：按下面的「下载」装；自己电脑里已经有模型的话，用最底下的「导入」，插件按文件名和校验自动认——两种来源都行。</div>
+        <div className="sl-studio-sub" style={{ marginBottom: 8 }}>「一键准备」按你当前选的配方装好那几样（推荐配方 = 我们认为最稳的组合）；货架里其他模型是给想折腾的人，能用但不保证效果。自己电脑里已有的，用最底下的「导入」。</div>
         {s.models.map((m) => (
           <div key={m.id} className="sl-shelf-row">
             <div className="sl-shelf-text">
