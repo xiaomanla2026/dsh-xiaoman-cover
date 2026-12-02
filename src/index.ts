@@ -402,6 +402,15 @@ export function apply(ctx: HostContext): void {
       if (/^[a-zA-Z]:$/.test(t)) return `${t.toUpperCase()}\\`;
       return t;
     })();
+    // "@drives" is the top level: the list of drive roots
+    if (pickPath === '@drives') {
+      const drives: string[] = [];
+      for (let c = 65; c <= 90; c++) {
+        const d = String.fromCharCode(c) + ':\\';
+        if (existsSync(d)) drives.push(d);
+      }
+      return json({ ok: true, dir: '', parent: '', dirs: drives, files: [] });
+    }
     const target = pickPath ? resolve(pickPath) : join(homedir(), 'Music');
     const dirs: string[] = [];
     const files: { name: string; path: string; size: number }[] = [];
@@ -418,7 +427,9 @@ export function apply(ctx: HostContext): void {
     } catch (err) {
       return json({ ok: false, error: `读不了这个目录：${(err as Error).message}` }, 400);
     }
-    return json({ ok: true, dir: target, parent: dirname(target), dirs: dirs.sort().slice(0, 300), files: files.slice(0, 500) });
+    // a drive root's parent is the drive list, not itself
+    const atRoot = /^[A-Za-z]:\\?$/.test(target);
+    return json({ ok: true, dir: target, parent: atRoot ? '@drives' : dirname(target), dirs: dirs.sort().slice(0, 300), files: files.slice(0, 500) });
   });
 
   route('/api/dsh-xiaoman-sing/song', ['GET'], async (request) => {

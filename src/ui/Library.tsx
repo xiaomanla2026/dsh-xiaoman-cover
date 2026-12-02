@@ -142,7 +142,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
                 }} />
                 <button type="button" onClick={() => { void api.browse(browse.parent).then((b) => { setBrowse(b); try { localStorage.setItem('sl-last-browse', b.dir); } catch { /* ignore */ } }).catch(() => {}); }}>↑ 上一层</button>
                 <button type="button" onClick={() => setBrowse(null)}>关</button>
-                <span className="sl-browse-dir" title={browse.dir}>{browse.dir}</span>
+                <span className="sl-browse-dir" title={browse.dir || '我的电脑'}>{browse.dir || '我的电脑'}</span>
               </div>
               <div className="sl-browse-list">
                 {browse.dirs.map((d) => (
