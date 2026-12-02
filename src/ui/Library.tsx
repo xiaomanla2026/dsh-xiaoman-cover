@@ -93,6 +93,9 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
           <button className="sl-btn sl-studio-btn" onClick={() => setLocalOpen((v) => !v)} title="断网也能学：学本机的音频文件">
             <Icon name="folder" size={16} /> 本地文件
           </button>
+          <button className="sl-btn sl-studio-btn" onClick={() => { setLocalOpen(true); void api.browse(browse?.dir).then(setBrowse).catch((err) => { window.alert((err as Error).message); }); }} title="从电脑里挑一个音频文件">
+            <Icon name="folder" size={16} /> 浏览…
+          </button>
           <label className="sl-search">
             <Icon name="search" size={18} />
             <input value={query} onChange={(e) => { setQuery(e.target.value); setTab('mine'); }} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void searchBili(); }} placeholder="找歌：她会唱的；回车去 B 站找" />
@@ -107,7 +110,6 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
       {localOpen ? (
         <div className="sl-local">
           <input value={localPath} onChange={(e) => setLocalPath(e.target.value)} placeholder="音频文件的完整路径，例如 F:\音乐\晴天.flac（wav / mp3 / flac / m4a）" />
-          <button className="sl-btn sl-local-browse" title="从电脑里挑一个音频文件" onClick={() => { void api.browse(browse?.dir).then(setBrowse).catch((err) => { window.alert((err as Error).message); }); }}>浏览…</button>
           <input value={localTitle} onChange={(e) => setLocalTitle(e.target.value)} placeholder="歌名（可选，留空用文件名）" />
           <button className="sl-btn sl-btn-primary" disabled={!localPath.trim()} onClick={() => {
             const path = localPath.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
