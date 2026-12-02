@@ -470,6 +470,294 @@
           ]
         }
       ]
+    },
+    {
+      "id": "sep-resurrection-inst",
+      "step": "separate",
+      "name": "BS-Roformer Resurrection 伴奏版（204MB）",
+      "license": "见作者页（pcunwa/BS-Roformer-Resurrection）",
+      "note": "Resurrection 的 Inst 版（伴奏向），204MB。",
+      "msst": {
+        "type": "bs_roformer",
+        "config": "BS-Roformer-Resurrection-Inst-Config.yaml",
+        "checkpoint": "BS-Roformer-Resurrection-Inst.ckpt"
+      },
+      "files": [
+        {
+          "name": "BS-Roformer-Resurrection-Inst.ckpt",
+          "size": 204483033,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/pcunwa/BS-Roformer-Resurrection/resolve/main/BS-Roformer-Resurrection-Inst.ckpt",
+            "https://huggingface.co/pcunwa/BS-Roformer-Resurrection/resolve/main/BS-Roformer-Resurrection-Inst.ckpt"
+          ]
+        },
+        {
+          "name": "BS-Roformer-Resurrection-Inst-Config.yaml",
+          "size": 2632,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/pcunwa/BS-Roformer-Resurrection/resolve/main/BS-Roformer-Resurrection-Inst-Config.yaml",
+            "https://huggingface.co/pcunwa/BS-Roformer-Resurrection/resolve/main/BS-Roformer-Resurrection-Inst-Config.yaml"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "derev-bs-8x384",
+      "step": "dereverb",
+      "name": "BS-RoFormer 去混响（8×384，345MB）",
+      "license": "见作者页（anvuew/dereverb_bs_roformer）",
+      "note": "345MB 的去混响，比 8×256 强一点、慢一点。",
+      "msst": {
+        "type": "bs_roformer",
+        "config": "deverb_bs_roformer_8_384dim_10depth.yaml",
+        "checkpoint": "deverb_bs_roformer_8_384dim_10depth.ckpt"
+      },
+      "files": [
+        {
+          "name": "deverb_bs_roformer_8_384dim_10depth.ckpt",
+          "size": 361499604,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/anvuew/dereverb_bs_roformer/resolve/main/archive/deverb_bs_roformer_8_384dim_10depth.ckpt",
+            "https://huggingface.co/anvuew/dereverb_bs_roformer/resolve/main/archive/deverb_bs_roformer_8_384dim_10depth.ckpt"
+          ]
+        },
+        {
+          "name": "deverb_bs_roformer_8_384dim_10depth.yaml",
+          "size": 2358,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/anvuew/dereverb_bs_roformer/resolve/main/archive/deverb_bs_roformer_8_384dim_10depth.yaml",
+            "https://huggingface.co/anvuew/dereverb_bs_roformer/resolve/main/archive/deverb_bs_roformer_8_384dim_10depth.yaml"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "derev-mel-8x256",
+      "step": "dereverb",
+      "name": "Mel-RoFormer 去混响（8×256×6，419MB）",
+      "license": "见作者页（anvuew/dereverb_mel_band_roformer）",
+      "note": "419MB 的 Mel 去混响。",
+      "msst": {
+        "type": "mel_band_roformer",
+        "config": "deverb_mel_band_roformer_8_256dim_6depth.yaml",
+        "checkpoint": "deverb_mel_band_roformer_8_256dim_6depth.ckpt"
+      },
+      "files": [
+        {
+          "name": "deverb_mel_band_roformer_8_256dim_6depth.ckpt",
+          "size": 438988833,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/anvuew/dereverb_mel_band_roformer/resolve/main/archive%20only/8_256_6/deverb_mel_band_roformer_8_256dim_6depth.ckpt",
+            "https://huggingface.co/anvuew/dereverb_mel_band_roformer/resolve/main/archive%20only/8_256_6/deverb_mel_band_roformer_8_256dim_6depth.ckpt"
+          ]
+        },
+        {
+          "name": "deverb_mel_band_roformer_8_256dim_6depth.yaml",
+          "size": 1880,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/anvuew/dereverb_mel_band_roformer/resolve/main/archive%20only/8_256_6/deverb_mel_band_roformer_8_256dim_6depth.yaml",
+            "https://huggingface.co/anvuew/dereverb_mel_band_roformer/resolve/main/archive%20only/8_256_6/deverb_mel_band_roformer_8_256dim_6depth.yaml"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "derev-mel-8x512",
+      "step": "dereverb",
+      "name": "Mel-RoFormer 去混响（8×512×12，1.6GB）",
+      "license": "见作者页（anvuew/dereverb_mel_band_roformer）",
+      "note": "1.6GB 的大号去混响，质量最好、最慢。",
+      "msst": {
+        "type": "mel_band_roformer",
+        "config": "deverb_mel_band_roformer_8_512dim_12depth.yaml",
+        "checkpoint": "deverb_mel_band_roformer_8_512dim_12depth.ckpt"
+      },
+      "files": [
+        {
+          "name": "deverb_mel_band_roformer_8_512dim_12depth.ckpt",
+          "size": 1708522165,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/anvuew/dereverb_mel_band_roformer/resolve/main/archive%20only/8_512_12/deverb_mel_band_roformer_8_512dim_12depth.ckpt",
+            "https://huggingface.co/anvuew/dereverb_mel_band_roformer/resolve/main/archive%20only/8_512_12/deverb_mel_band_roformer_8_512dim_12depth.ckpt"
+          ]
+        },
+        {
+          "name": "deverb_mel_band_roformer_8_512dim_12depth.yaml",
+          "size": 1880,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/anvuew/dereverb_mel_band_roformer/resolve/main/archive%20only/8_512_12/deverb_mel_band_roformer_8_512dim_12depth.yaml",
+            "https://huggingface.co/anvuew/dereverb_mel_band_roformer/resolve/main/archive%20only/8_512_12/deverb_mel_band_roformer_8_512dim_12depth.yaml"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sep-speech-mel-alice",
+      "step": "separate",
+      "name": "AliceN 说话人声分离（Mel，415MB）",
+      "license": "见作者页（AliceN/Roformer-SpeechSep）",
+      "note": "AliceN 的 Mel 版说话人声分离，415MB。",
+      "msst": {
+        "type": "mel_band_roformer",
+        "config": "config_speech_mel_roformer_AliceN.yaml",
+        "checkpoint": "speech_mel_roformer_AliceN_sdr_16.5716.ckpt"
+      },
+      "files": [
+        {
+          "name": "speech_mel_roformer_AliceN_sdr_16.5716.ckpt",
+          "size": 435091173,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/AliceN/Roformer-SpeechSep/resolve/main/speech_mel_roformer_AliceN_sdr_16.5716.ckpt",
+            "https://huggingface.co/AliceN/Roformer-SpeechSep/resolve/main/speech_mel_roformer_AliceN_sdr_16.5716.ckpt"
+          ]
+        },
+        {
+          "name": "config_speech_mel_roformer_AliceN.yaml",
+          "size": 1172,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/AliceN/Roformer-SpeechSep/resolve/main/config_speech_mel_roformer_AliceN.yaml",
+            "https://huggingface.co/AliceN/Roformer-SpeechSep/resolve/main/config_speech_mel_roformer_AliceN.yaml"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sep-aspiration",
+      "step": "separate",
+      "name": "Aspiration 分离（797MB）",
+      "license": "见作者页（Sucial/Aspiration_Mel_Band_Roformer）",
+      "note": "社区 Aspiration 分离模型，797MB。",
+      "msst": {
+        "type": "mel_band_roformer",
+        "config": "config_aspiration_mel_band_roformer.yaml",
+        "checkpoint": "aspiration_mel_band_roformer_sdr_18.9845.ckpt"
+      },
+      "files": [
+        {
+          "name": "aspiration_mel_band_roformer_sdr_18.9845.ckpt",
+          "size": 835983746,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/Sucial/Aspiration_Mel_Band_Roformer/resolve/main/aspiration_mel_band_roformer_sdr_18.9845.ckpt",
+            "https://huggingface.co/Sucial/Aspiration_Mel_Band_Roformer/resolve/main/aspiration_mel_band_roformer_sdr_18.9845.ckpt"
+          ]
+        },
+        {
+          "name": "config_aspiration_mel_band_roformer.yaml",
+          "size": 1932,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/Sucial/Aspiration_Mel_Band_Roformer/resolve/main/config_aspiration_mel_band_roformer.yaml",
+            "https://huggingface.co/Sucial/Aspiration_Mel_Band_Roformer/resolve/main/config_aspiration_mel_band_roformer.yaml"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sep-aspiration-less-aggr",
+      "step": "separate",
+      "name": "Aspiration 分离（less aggr，797MB）",
+      "license": "见作者页（Sucial/Aspiration_Mel_Band_Roformer）",
+      "note": "Aspiration 保守版，797MB。",
+      "msst": {
+        "type": "mel_band_roformer",
+        "config": "config_aspiration_mel_band_roformer.yaml",
+        "checkpoint": "aspiration_mel_band_roformer_less_aggr_sdr_18.1201.ckpt"
+      },
+      "files": [
+        {
+          "name": "aspiration_mel_band_roformer_less_aggr_sdr_18.1201.ckpt",
+          "size": 835982664,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/Sucial/Aspiration_Mel_Band_Roformer/resolve/main/aspiration_mel_band_roformer_less_aggr_sdr_18.1201.ckpt",
+            "https://huggingface.co/Sucial/Aspiration_Mel_Band_Roformer/resolve/main/aspiration_mel_band_roformer_less_aggr_sdr_18.1201.ckpt"
+          ]
+        },
+        {
+          "name": "config_aspiration_mel_band_roformer.yaml",
+          "size": 1932,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/Sucial/Aspiration_Mel_Band_Roformer/resolve/main/config_aspiration_mel_band_roformer.yaml",
+            "https://huggingface.co/Sucial/Aspiration_Mel_Band_Roformer/resolve/main/config_aspiration_mel_band_roformer.yaml"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kara-becruily-deux",
+      "step": "karaoke",
+      "name": "Mel-RoFormer 拆主唱（becruily deux，415MB）",
+      "license": "见作者页（becruily/mel-band-roformer-deux）",
+      "note": "becruily 的 deux 版拆主唱，415MB。",
+      "msst": {
+        "type": "mel_band_roformer",
+        "config": "config.yaml",
+        "checkpoint": "becruily_deux.ckpt"
+      },
+      "files": [
+        {
+          "name": "becruily_deux.ckpt",
+          "size": 435006815,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/becruily/mel-band-roformer-deux/resolve/main/becruily_deux.ckpt",
+            "https://huggingface.co/becruily/mel-band-roformer-deux/resolve/main/becruily_deux.ckpt"
+          ]
+        },
+        {
+          "name": "config.yaml",
+          "size": 616,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/becruily/mel-band-roformer-deux/resolve/main/config.yaml",
+            "https://huggingface.co/becruily/mel-band-roformer-deux/resolve/main/config.yaml"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sep-vocals-becruily",
+      "step": "separate",
+      "name": "Mel-RoFormer 分离（becruily vocals，871MB）",
+      "license": "见作者页（becruily/mel-band-roformer-vocals）",
+      "note": "becruily 的人声分离，871MB。",
+      "msst": {
+        "type": "mel_band_roformer",
+        "config": "config.yaml",
+        "checkpoint": "mel_band_roformer_vocals_becruily.ckpt"
+      },
+      "files": [
+        {
+          "name": "mel_band_roformer_vocals_becruily.ckpt",
+          "size": 913107578,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/becruily/mel-band-roformer-vocals/resolve/main/mel_band_roformer_vocals_becruily.ckpt",
+            "https://huggingface.co/becruily/mel-band-roformer-vocals/resolve/main/mel_band_roformer_vocals_becruily.ckpt"
+          ]
+        },
+        {
+          "name": "config.yaml",
+          "size": 1723,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/becruily/mel-band-roformer-vocals/resolve/main/config.yaml",
+            "https://huggingface.co/becruily/mel-band-roformer-vocals/resolve/main/config.yaml"
+          ]
+        }
+      ]
     }
   ],
   "steps": [
