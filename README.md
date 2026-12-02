@@ -156,6 +156,11 @@ npm run build        # 产出 lib/index.js、lib/agent.js、lib/client.js
 - 认歌词默认走 Qwen3-ASR（audio.cpp 的 Vulkan 包，N/A/I 卡通吃）；没装听词组件才会回落到 `faster-whisper`——它底下的 CTranslate2 **只支持 NVIDIA 显卡**，AMD / Intel 得按 [INSTALL.md](INSTALL.md) 第 2.1 节换 whisper.cpp 的 Vulkan 后端。
 - 训练音色：A 卡用一键准备装好的 ROCm 版 torch（2.10.0+rocm7.13）就能训。
 
+## 🐞 遇到问题
+
+- 装的时候报错、跑不起来、学出来的声音不对，都可以到 [GitHub Issues](https://github.com/xiaomanla2026/dsh-xiaoman-sing/issues) 提，带上报错原文和显卡型号。
+- 提之前可以先翻一眼 [INSTALL.md](./INSTALL.md) 的常见问题，大半都在里面。
+
 ## 📄 许可
 
 MIT，见 [LICENSE](./LICENSE)。原项目版权归 [luckui](https://github.com/luckui) 所有，本 fork 保留其版权声明。
