@@ -556,6 +556,19 @@
         "pitch": true,
         "key": "auto"
       }
+    },
+    {
+      "id": "light",
+      "name": "轻量",
+      "note": "小模型一套：PolarFormer 分离 + 拆主唱 anvuew + 去混响房间版，约 410MB；比推荐省 2.9GB，质量比推荐差一点，低配机器友好。",
+      "use": {
+        "separate": "sep-polarformer",
+        "karaoke": "kara-anvuew",
+        "dereverb": "derev-room",
+        "lyrics": "whisper-large-v3",
+        "pitch": true,
+        "key": "auto"
+      }
     }
   ]
 }
