@@ -63,6 +63,9 @@ export const api = {
   songDelete: (id: string) => post<{ ok: boolean }>('song-delete', { id }),
   /** add a local audio file to the library as an original track (no processing) */
   songImport: (file: string, title?: string) => post<{ ok: boolean; id: string }>('song-import', { file, title }),
+  /** two-track cover: a vocal track + an accompaniment, only conversion and mixing (no separation) */
+  twoTrack: (b: { vocals: string; inst: string; title: string; key?: number }) => post<{ ok: boolean; id: string }>('two-track', b),
+  twoTrackStatus: (id: string) => get<{ state: string; label?: string; error?: string }>(`two-track-status?id=${encodeURIComponent(id)}`),
   browse: (path?: string) => get<BrowseList>(`browse?path=${encodeURIComponent(path ?? '')}`),
   uploadAudio: async (file: File): Promise<string> => {
     const res = await fetch(`${BASE}/upload-audio`, {

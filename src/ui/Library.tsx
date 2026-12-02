@@ -37,6 +37,10 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
   const [browse, setBrowse] = useState<BrowseList | null>(null);
   /** true when the browser panel is in "add original" mode: clicking an audio file imports it instead of filling the learn form */
   const [pickImport, setPickImport] = useState(false);
+  /** two-track cover: null = not picking, 'vocals' = waiting for the vocal track, 'inst' = waiting for the accompaniment */
+  const [twoStep, setTwoStep] = useState<null | 'vocals' | 'inst'>(null);
+  const [twoVocals, setTwoVocals] = useState('');
+  const [twoBusy, setTwoBusy] = useState<{ id: string; label: string } | null>(null);
   const [browseJump, setBrowseJump] = useState('');
   /** open the picker: resume where we last were, otherwise the Music folder */
   const openBrowse = (path?: string) => {
@@ -101,6 +105,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
             <Icon name="gear" size={16} /> 学歌设置{s.learnMissing ? <span className="sl-badge" /> : null}
           </button>
           <button className="sl-btn sl-studio-btn" onClick={() => { setPickImport(true); openBrowse(); }} title="把电脑里的一首歌原样加进歌库（不处理，只播放）">+ 原曲</button>
+          <button className="sl-btn sl-studio-btn" onClick={() => { setTwoStep('vocals'); openBrowse(); }} title="自己有人声和伴奏两轨：只换声、只混音，不用分离（没显卡也能用）">两轨换声</button>
           <button className="sl-btn sl-studio-btn" onClick={() => { setLocalOpen(true); openBrowse(); }} title="断网也能学：从电脑里挑一个音频文件">
             <Icon name="folder" size={16} /> 本地浏览
           </button>
@@ -145,7 +150,9 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
                 }} />
                 <button type="button" onClick={() => { void api.browse(browse.parent).then((b) => { setBrowse(b); try { localStorage.setItem('sl-last-browse', b.dir); } catch { /* ignore */ } }).catch(() => {}); }}>↑ 上一层</button>
                 <button type="button" onClick={() => setBrowse(null)}>关</button>
-                <span className="sl-browse-dir" title={browse.dir || '我的电脑'}>{browse.dir || '我的电脑'}</span>
+                <span className="sl-browse-dir" title={browse.dir || '我的电脑'}>
+                  {twoStep === 'vocals' ? '第一步：选人声轨' : twoStep === 'inst' ? '第二步：选伴奏轨' : browse.dir || '我的电脑'}
+                </span>
               </div>
               <div className="sl-browse-list">
                 {browse.dirs.map((d) => (
@@ -153,6 +160,30 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
                 ))}
                 {browse.files.map((f) => (
                   <button type="button" key={f.path} className="sl-browse-item sl-browse-file" title={f.path} onClick={() => {
+                    if (twoStep === 'vocals') {
+                      setTwoVocals(f.path);
+                      setTwoStep('inst');
+                      return;
+                    }
+                    if (twoStep === 'inst') {
+                      setTwoStep(null);
+                      const title = f.name.replace(/\.[^.]+$/, '');
+                      void api.twoTrack({ vocals: twoVocals, inst: f.path, title }).then(async ({ id }) => {
+                        setBrowse(null);
+                        setTwoBusy({ id, label: '排队中' });
+                        setTwoVocals('');
+                        // poll until done, then refresh the library
+                        for (let i = 0; i < 3600; i++) {
+                          await new Promise((r) => setTimeout(r, 2000));
+                          const st = await api.twoTrackStatus(id).catch(() => null);
+                          if (!st) continue;
+                          if (st.state === 'done') { setTwoBusy(null); engine.refresh(); break; }
+                          if (st.state === 'failed') { setTwoBusy(null); window.alert('两轨换声失败：' + (st.error ?? st.label ?? '')); break; }
+                          setTwoBusy({ id, label: st.label ?? '换声中' });
+                        }
+                      }).catch((err) => { setTwoBusy(null); window.alert((err as Error).message); });
+                      return;
+                    }
                     if (pickImport) {
                       // "+ 原曲": copy it in as an original track, no separation, no conversion
                       void api.songImport(f.path, f.name.replace(/\.[^.]+$/, '')).then(() => {
@@ -173,6 +204,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
             </div>
           ) : null}
           <span className="sl-local-hint">断网也能学：分离、换声、听词都在本机跑。点「本地浏览」直接挑文件，也可以粘贴路径。</span>
+          {twoBusy ? <span className="sl-local-hint">两轨换声中：{twoBusy.label}（换完会自动出现在歌库）</span> : null}
         </div>
       ) : null}
 

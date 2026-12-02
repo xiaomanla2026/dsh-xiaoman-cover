@@ -357,6 +357,43 @@ export function apply(ctx: HostContext): void {
     return json({ ok: true });
   });
 
+  // Two-track cover: the caller brings a vocal track and an accompaniment, we only convert + mix (no separation, so a CPU-only machine can use it).
+  route('/api/dsh-xiaoman-sing/two-track', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => ({}))) as { vocals?: string; inst?: string; title?: string; key?: number };
+    const vocals = String(body.vocals ?? '');
+    const inst = String(body.inst ?? '');
+    const title = String(body.title ?? '').trim();
+    if (!vocals || !inst || !existsSync(vocals) || !existsSync(inst)) return json({ ok: false, error: '没找到这两个音频文件' }, 400);
+    if (!title) return json({ ok: false, error: '先给这首歌起个名' }, 400);
+    const slug = title.replace(/[^\w\u4e00-\u9fa5.-]+/g, '-').slice(0, 50) || 'song';
+    const id = `two-${slug}`;
+    const root = songsDirOf(settings);
+    const dir = join(root, id);
+    await mkdir(dir, { recursive: true });
+    const py = join(dataDir, 'engine', 'venv', 'Scripts', 'python.exe');
+    const key = Number(body.key) || 0;
+    void spawn(py, [
+      '-u', join(assetsDir, 'sing', 'cover_two.py'),
+      '--vocals', vocals, '--inst', inst, '--title', title, '--outdir', dir, '--key', String(key),
+    ], {
+      cwd: dir,
+      env: { ...process.env, DSH_SING_SVC: studio!.svcBase(), DSH_SING_SVC_TOKEN: (studio as unknown as { bridgeToken?: () => string }).bridgeToken?.() ?? '' },
+      stdio: 'ignore',
+      windowsHide: true,
+    }).unref();
+    return json({ ok: true, id });
+  });
+
+  // progress of a two-track cover: the python script writes status.json in the song directory
+  route('/api/dsh-xiaoman-sing/two-track-status', ['GET'], async (request) => {
+    const id = idOf(request);
+    if (!validId(id)) return json({ ok: false, error: 'bad id' }, 400);
+    const file = join(songsDirOf(settings), id, 'status.json');
+    const raw = await readFile(file, 'utf-8').catch(() => '');
+    if (!raw) return json({ ok: true, state: 'waiting', label: '排队中' });
+    try { return json(JSON.parse(raw)); } catch { return json({ ok: true, state: 'running', label: '换声中' }); }
+  });
+
   // Add a local audio file to the library as an ORIGINAL track: copied in, never processed. Used by the "+ 原曲" button for machines without a GPU.
   route('/api/dsh-xiaoman-sing/song-import', ['POST'], async (request) => {
     const body = (await request.json().catch(() => ({}))) as { file?: string; title?: string };
