@@ -335,7 +335,7 @@ function BiliResults({ result, onClose, onPick }: { result: { q: string; hits: H
 function Card({ song, active, playing, onPlay, onDelete }: { song: SongSummary; active: boolean; playing: boolean; onPlay: () => void; onDelete: () => void }) {
   const [broken, setBroken] = useState(false);
   return (
-    <button className={`sl-card-item ${active ? 'is-active' : ''}`} onClick={onPlay} title={`${song.title} — ${song.artist}`}>
+    <button className={`sl-card-item ${active ? 'is-active' : ''}`} onClick={onPlay} title={`${song.title}${song.artist ? ' — ' + song.artist : ''}${song.who && song.who !== '本地' ? '（B 站：' + song.who + '）' : ''}${song.source ? '\n' + song.source : ''}`}>
       <div className="sl-card-cover">
         {broken
           ? <div className="sl-card-blank"><Icon name="note" size={30} /></div>

@@ -23,6 +23,8 @@ export interface SongSummary {
   artist: string;
   /** Bilibili uploader */
   who: string;
+  /** B 站视频地址或本地文件路径；卡片悬停时给用户看是哪个版本 */
+  source: string;
   durationSec: number;
   bvid: string | null;
   hasLyrics: boolean;
@@ -71,7 +73,7 @@ function summarize(id: string, d: any, learnedAt: number): SongDetail {
 }
 
 const brief = (s: SongDetail): SongSummary => ({
-  id: s.id, title: s.title, artist: s.artist, who: s.who, durationSec: s.durationSec,
+  id: s.id, title: s.title, artist: s.artist, who: s.who, source: s.source, durationSec: s.durationSec,
   bvid: s.bvid, hasLyrics: s.hasLyrics, keyShift: s.keyShift, learnedAt: s.learnedAt,
   kind: s.kind,
 });
@@ -150,4 +152,11 @@ export class Library {
     const orig = names.find((n) => /^original\.(wav|mp3|flac|m4a|aac|ogg)$/i.test(n));
     return orig ? join(dir, orig) : null;
   }
+}
+
+/** 歌名开头的序号去掉：「02 逆光」→「逆光」、「1. 晴天」→「晴天」；纯数字歌名（如「7」）和「2002年的第一场雪」不动 */
+export function cleanTitle(raw: string): string {
+  const t = raw.trim();
+  const m = /^(\d{1,3})(?:[.\-_、:：]\s*|\s+)(\S.*)$/.exec(t);
+  return m ? m[2].trim() : t;
 }

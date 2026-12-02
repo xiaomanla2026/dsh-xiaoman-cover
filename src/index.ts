@@ -47,7 +47,7 @@ import { loadCatalog } from './shelf';
 import { Studio } from './studio';
 import { pushCommand, runtime, setStarted } from './runtime';
 import { compose } from './pitch';
-import { Library, validId } from './library';
+import { Library, cleanTitle, validId } from './library';
 
 export const name = 'dsh-xiaoman-sing';
 export const inject = ['connection'];
@@ -419,7 +419,7 @@ export function apply(ctx: HostContext): void {
     const target = join(dir, `original${ext}`);
     await mkdir(dir, { recursive: true });
     if (resolve(file) !== resolve(target)) await copyFile(file, target);
-    const title = String(body.title ?? '').trim() || base;
+    const title = cleanTitle(String(body.title ?? '').trim() || base);
     let durationSec = 0;
     // keep the known duration if this file was imported before
     try { durationSec = Number((JSON.parse(await readFile(join(dir, 'song.json'), 'utf-8')) as { durationSec?: number }).durationSec) || 0; } catch { /* new */ }

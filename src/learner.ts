@@ -7,6 +7,7 @@
  * Learns locally by default; if remote (user@host:port) is filled in settings, send the audio over to learn on that machine, then fetch the song package back.
  */
 
+import { cleanTitle } from './library';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { constants, setPriority } from 'node:os';
@@ -187,7 +188,7 @@ export class Learner {
     }
     this.jobs = this.jobs.filter((j) => j.id !== id);
     const job: Job = {
-      id, bvid: req.bvid ?? '', page, ...(file ? { file } : {}), title: (req.title ?? '').trim().slice(0, 60) || (file ? slug : req.bvid ?? ''), artist: (req.artist ?? '').trim().slice(0, 40), who: '', cover: '',
+      id, bvid: req.bvid ?? '', page, ...(file ? { file } : {}), title: cleanTitle((req.title ?? '').trim()).slice(0, 60) || (file ? slug : req.bvid ?? ''), artist: (req.artist ?? '').trim().slice(0, 40), who: '', cover: '',
       state: 'queued', label: '排队中', progress: 0, autoplay: req.autoplay ?? true, ...(req.session ? { session: req.session } : {}), ...(req.relearn ? { relearn: true } : {}), queuedAt: Date.now(),
     };
     this.jobs.push(job);
