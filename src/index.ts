@@ -33,9 +33,9 @@
 
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Bili, guessTitle, parseVideoRef } from './bili';
@@ -390,6 +390,28 @@ export function apply(ctx: HostContext): void {
       return json({ ok: false, error: (err as Error).message }, 413);
     }
     return json({ ok: true, path: target, name, size });
+  });
+
+  // 只读列目录：让「浏览…」在插件里直接挑歌（浏览器拿不到系统文件框时用）
+  route('/api/dsh-xiaoman-sing/browse', ['GET'], async (request) => {
+    const raw = new URL(request.url).searchParams.get('path') ?? '';
+    const target = raw.trim() ? resolve(raw.trim()) : join(homedir(), 'Music');
+    const dirs: string[] = [];
+    const files: { name: string; path: string; size: number }[] = [];
+    try {
+      for (const e of await readdir(target, { withFileTypes: true })) {
+        if (e.name.startsWith('.')) continue;
+        const p = join(target, e.name);
+        if (e.isDirectory()) { dirs.push(p); continue; }
+        if (/\.(wav|mp3|flac|m4a|aac|ogg)$/i.test(e.name)) {
+          const st = await stat(p).catch(() => null);
+          if (st) files.push({ name: e.name, path: p, size: st.size });
+        }
+      }
+    } catch (err) {
+      return json({ ok: false, error: `读不了这个目录：${(err as Error).message}` }, 400);
+    }
+    return json({ ok: true, dir: target, parent: dirname(target), dirs: dirs.sort().slice(0, 300), files: files.slice(0, 500) });
   });
 
   route('/api/dsh-xiaoman-sing/song', ['GET'], async (request) => {

@@ -1,7 +1,7 @@
 /** Library: search, sorting, cover grid; a mini player bar at the bottom, click it to go back to now playing. */
 
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { api, type Hit, type SongSummary } from './api';
+import { api, type BrowseList, type Hit, type SongSummary } from './api';
 import { getEngine } from './engine';
 import { Icon } from './icons';
 
@@ -34,7 +34,8 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
   const [localPath, setLocalPath] = useState('');
   const [localTitle, setLocalTitle] = useState('');
   const searchSeq = useRef(0);
-  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [browse, setBrowse] = useState<BrowseList | null>(null);
+  const [browseJump, setBrowseJump] = useState('');
   const searchBili = async (text = query) => {
     const t = text.trim();
     if (!t) return;
@@ -106,18 +107,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
       {localOpen ? (
         <div className="sl-local">
           <input value={localPath} onChange={(e) => setLocalPath(e.target.value)} placeholder="音频文件的完整路径，例如 F:\音乐\晴天.flac（wav / mp3 / flac / m4a）" />
-          <label className="sl-btn sl-local-browse" title="从电脑里挑一个音频文件">
-            浏览…
-            <input ref={fileRef} type="file" accept=".wav,.mp3,.flac,.m4a,.aac,.ogg,audio/*" style={{ display: 'none' }} onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (!f) return;
-              void api.uploadAudio(f).then((p) => {
-                setLocalPath(p);
-                setLocalTitle((t) => t.trim() || f.name.replace(/\.[^.]+$/, ''));
-              }).catch((err) => { window.alert((err as Error).message); });
-            }} />
-          </label>
+          <button className="sl-btn sl-local-browse" title="从电脑里挑一个音频文件" onClick={() => { void api.browse(browse?.dir).then(setBrowse).catch((err) => { window.alert((err as Error).message); }); }}>浏览…</button>
           <input value={localTitle} onChange={(e) => setLocalTitle(e.target.value)} placeholder="歌名（可选，留空用文件名）" />
           <button className="sl-btn sl-btn-primary" disabled={!localPath.trim()} onClick={() => {
             const path = localPath.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
@@ -133,6 +123,34 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
           }}>
             开始学
           </button>
+          {browse ? (
+            <div className="sl-browse">
+              <div className="sl-browse-head">
+                <span className="sl-browse-dir" title={browse.dir}>{browse.dir}</span>
+                <button type="button" onClick={() => { void api.browse(browse.parent).then(setBrowse).catch(() => {}); }}>↑ 上一层</button>
+                <button type="button" onClick={() => setBrowse(null)}>关</button>
+                <input className="sl-browse-jump" value={browseJump} onChange={(e) => setBrowseJump(e.target.value)} placeholder="目录路径，回车跳过去" onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return;
+                  const p2 = browseJump.trim();
+                  if (!p2) return;
+                  void api.browse(p2).then((b) => { setBrowse(b); setBrowseJump(''); }).catch((err) => { window.alert((err as Error).message); });
+                }} />
+              </div>
+              <div className="sl-browse-list">
+                {browse.dirs.map((d) => (
+                  <button type="button" key={d} className="sl-browse-item" onClick={() => { void api.browse(d).then(setBrowse).catch((err) => { window.alert((err as Error).message); }); }}>📁 {d.replace(/^.*[\\/]/, '')}</button>
+                ))}
+                {browse.files.map((f) => (
+                  <button type="button" key={f.path} className="sl-browse-item sl-browse-file" title={f.path} onClick={() => {
+                    setLocalPath(f.path);
+                    setLocalTitle((t) => t.trim() || f.name.replace(/\.[^.]+$/, ''));
+                    setBrowse(null);
+                  }}>🎵 {f.name}</button>
+                ))}
+                {!browse.dirs.length && !browse.files.length ? <span className="sl-browse-empty">这个目录里没有音频文件</span> : null}
+              </div>
+            </div>
+          ) : null}
           <span className="sl-local-hint">断网也能学：分离、换声、听词都在本机跑。点「浏览…」直接挑文件，也可以粘贴路径。</span>
         </div>
       ) : null}

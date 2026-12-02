@@ -409,6 +409,18 @@ export const CSS = `
 .sl-card-item:hover .sl-card-del { opacity: 1; }
 .sl-card-del:hover { background: rgba(200,60,60,.85); }
 .sl-local-browse { flex: 0 0 auto; }
+.sl-browse { flex-basis: 100%; margin-top: 4px; border-radius: 12px; background: rgba(255,255,255,.55); box-shadow: inset 0 0 0 1px rgba(60,120,220,.14); padding: 8px 10px; max-height: 260px; overflow: auto; }
+.sl-browse-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; color: var(--ink-2); }
+.sl-browse-dir { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sl-browse-head button { font-size: 12px; color: var(--ink-2); padding: 2px 8px; border-radius: 8px; }
+.sl-browse-head button:hover { background: rgba(60,120,220,.12); }
+.sl-browse-list { display: flex; flex-direction: column; gap: 1px; }
+.sl-browse-item { text-align: left; font-size: 13px; padding: 4px 8px; border-radius: 8px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sl-browse-item:hover { background: rgba(60,120,220,.12); }
+.sl-browse-empty { font-size: 12px; color: var(--ink-3); padding: 4px 8px; }
+.sl-browse-jump { flex: 0 1 240px; height: 26px; border-radius: 8px; border: 0; padding: 0 8px; font: inherit; font-size: 12px; color: var(--ink); background: rgba(255,255,255,.7); outline: none; }
+.sl-theme-night .sl-browse-jump { background: rgba(255,255,255,.12); color: #e8f2ff; }
+.sl-theme-night .sl-browse { background: rgba(255,255,255,.06); }
 .sl-card-item.is-active .sl-card-cover { box-shadow: 0 0 0 2.5px var(--sky), 0 16px 30px -18px rgba(20,60,130,.6); }
 .sl-card-title { margin-top: 10px; font-size: 14.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sl-card-sub { margin-top: 3px; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

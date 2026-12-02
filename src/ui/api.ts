@@ -5,6 +5,9 @@ export type { Job } from '../learner';
 
 export interface Hit { bvid: string; page: number; title: string; up: string; durationSec: number; views: number; cover: string; guess: string }
 
+/** One directory listing for the in-plugin file picker */
+export interface BrowseList { dir: string; parent: string; dirs: string[]; files: { name: string; path: string; size: number }[] }
+
 export type { LyricLine, Section, SongDetail, SongSummary } from '../library';
 export type { EditOp } from '../editor';
 
@@ -58,6 +61,7 @@ export const api = {
   jobs: (after = 0) => get<{ jobs: Job[]; missing: string | null; commands: Array<{ id: number; type: 'play' | 'edited' | 'pause' | 'resume' | 'stop' | 'next' | 'prev' | 'seek' | 'volume'; songId?: string; value?: number }> }>(`jobs?after=${after}`),
   cancel: (id: string) => post<{ ok: boolean }>('cancel', { id }),
   songDelete: (id: string) => post<{ ok: boolean }>('song-delete', { id }),
+  browse: (path?: string) => get<BrowseList>(`browse?path=${encodeURIComponent(path ?? '')}`),
   uploadAudio: async (file: File): Promise<string> => {
     const res = await fetch(`${BASE}/upload-audio`, {
       method: 'POST',
