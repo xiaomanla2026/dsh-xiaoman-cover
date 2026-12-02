@@ -160,7 +160,7 @@ export function StudioPanel({ open, onClose }: { open: boolean; onClose: () => v
         {loadErr ? <div className="sl-warn is-soft">{loadErr}</div> : null}
 
         {s && !s.ready && s.env.gpu === null ? (
-          <div className="sl-warn">没检测到独立显卡（NVIDIA / AMD）：分离一首歌要几个小时，这套插件不推荐装。学歌、换声、播放还能用，但都会很慢。</div>
+          <div className="sl-warn">没检测到独立显卡（NVIDIA / AMD）：学歌和训音色很慢（分离一首要几小时），不推荐。轻量用法现在就能用：歌库里「+ 原曲」直接听，「两轨换声」自己给人声和伴奏、只换声——这两个不依赖显卡。</div>
         ) : s && !s.ready && s.env.gpu?.vendor === 'amd' ? (
           <div className="sl-warn is-soft">检测到 AMD 显卡：一键准备会自动装 ROCm 版 torch（2.10+rocm7.13），分离、修音、训练都能用上显卡。别自己升到 2.11+，跑 MSST 会报错。</div>
         ) : null}
