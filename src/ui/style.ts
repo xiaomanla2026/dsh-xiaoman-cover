@@ -60,7 +60,7 @@ export const CSS = `
 @keyframes sl-spin { to { transform: rotate(360deg); } }
 
 /* Window glass: lyrics are mirrored on it */
-.sl-glass { position: absolute; container-type: size; pointer-events: auto;
+.sl-glass { position: absolute; container-type: size; pointer-events: none;
   -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 12%, #000 78%, transparent 100%);
           mask-image: linear-gradient(180deg, transparent 0, #000 12%, #000 78%, transparent 100%); }
 
