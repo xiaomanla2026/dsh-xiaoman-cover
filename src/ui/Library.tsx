@@ -151,8 +151,8 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
                   openBrowse(p2);
                   setBrowseJump('');
                 }} />
-                <button type="button" onClick={() => { void api.browse(browse.parent).then((b) => { setBrowse(b); try { localStorage.setItem('sl-last-browse', b.dir); } catch { /* ignore */ } }).catch(() => {}); }}>↑ 上一层</button>
-                <button type="button" onClick={() => { setBrowse(null); setLocalOpen(false); }}>关</button>
+                <button type="button" onClick={(e) => { e.stopPropagation(); void api.browse(browse.parent ?? '@drives').then((b) => { setBrowse(b); try { localStorage.setItem('sl-last-browse', b.dir); } catch { /* ignore */ } }).catch((err) => { window.alert((err as Error).message); }); }}>↑ 上一层</button>
+                <button type="button" onClick={(e) => { e.stopPropagation(); setBrowse(null); setLocalOpen(false); setLocalMode('learn'); }}>关</button>
                 <span className="sl-browse-dir" title={browse.dir || '我的电脑'}>
                   {localMode === 'two' && twoStep === 'vocals' ? '第一步：选人声轨' : localMode === 'two' && twoStep === 'inst' ? '第二步：选伴奏轨' : localMode === 'import' ? '点一首音频，直接加进歌库' : browse.dir || '我的电脑'}
                 </span>

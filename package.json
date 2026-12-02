@@ -1,6 +1,6 @@
 {
   "name": "dsh-xiaoman-sing",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "在 DeepSeek Harness 里学唱歌：一句话点歌，B 站或本地音源 → 分离/拆主唱/去混响 → 换声成你的音色 → 混音出歌。一键装好 GPU 环境（NVIDIA CUDA / AMD ROCm），支持训自己的 DDSP-SVC 6.3 音色，QQ 群点歌。",
   "type": "module",
   "license": "MIT",

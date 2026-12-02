@@ -274,7 +274,7 @@ export const CSS = `
 .sl-theme-night .sl-minidisc-label { background: #1a2550; }
 
 /* Learn settings */
-.sl-studio-wrap { z-index: 9; }
+.sl-studio-wrap { z-index: 30; }
 .sl-studio { width: min(620px, calc(100% - 32px)); max-height: calc(100% - 48px); overflow-y: auto; padding: 20px; border-radius: 26px;
   background: rgba(246,250,255,.94); box-shadow: 0 30px 80px -30px rgba(20,60,140,.7); scrollbar-width: thin; }
 .sl-theme-night .sl-studio { background: rgba(16,24,54,.95); }
@@ -340,7 +340,7 @@ export const CSS = `
 .sl-path-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .sl-path-row > span { flex: 0 0 92px; font-size: 12.5px; color: var(--ink-2); }
 .sl-path-row input { flex: 1; height: 34px; border-radius: 10px; border: 0; padding: 0 10px; font: inherit; font-size: 12.5px; color: var(--ink); background: rgba(30,52,102,.06); }
-.sl-studio-btn { position: relative; height: 36px; padding: 0 14px; font-size: 13px; }
+.sl-studio-btn { position: relative; height: 36px; padding: 0 14px; min-width: 108px; font-size: 13.5px; border-radius: 12px; }
 .sl-badge { position: absolute; top: 4px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: #f0a040; }
 
 /* The two search pages: songs she can sing / songs on Bilibili */
@@ -356,7 +356,7 @@ export const CSS = `
 .sl-library { position: absolute; inset: 0; }
 .sl-lib-scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; padding: 0 clamp(18px, 3.2cqw, 48px);
   scrollbar-width: thin; scrollbar-color: rgba(30,52,102,.25) transparent; }
-.sl-lib-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+.sl-lib-head { position: static; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
   padding: 14px clamp(18px, 3.2cqw, 48px) 14px; margin: 0 calc(-1 * clamp(18px, 3.2cqw, 48px));
   background: linear-gradient(180deg, rgba(240,247,255,.78), rgba(240,247,255,.35)); backdrop-filter: blur(16px) saturate(1.3); -webkit-backdrop-filter: blur(16px) saturate(1.3);
   -webkit-mask-image: linear-gradient(180deg, #000 78%, transparent); mask-image: linear-gradient(180deg, #000 78%, transparent); }
@@ -382,6 +382,8 @@ export const CSS = `
 .sl-brand-name { font-size: 22px; font-weight: 800; letter-spacing: .02em; }
 .sl-brand-sub { font-size: 13px; color: var(--ink-2); margin-top: 2px; }
 .sl-lib-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sl-lib-tools button { position: relative; z-index: 1; }
+.sl-lib-tools button, .sl-lib-tools label, .sl-lib-tools input { pointer-events: auto; }
 .sl-search { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: 99px; width: 240px;
   background: rgba(255,255,255,.7); box-shadow: inset 0 0 0 1px rgba(30,52,102,.1), 0 6px 16px -10px rgba(30,70,140,.4); color: var(--ink-3); transition: box-shadow .2s; }
 .sl-search:focus-within { box-shadow: inset 0 0 0 1.5px var(--sky), 0 6px 16px -10px rgba(30,70,140,.4); }
@@ -419,11 +421,13 @@ export const CSS = `
 .sl-browse-head button {
   font-size: 12px; color: var(--ink); padding: 4px 12px; border-radius: 10px; cursor: pointer; font-weight: 600;
   border: 1px solid rgba(60,120,220,.4); background: rgba(60,120,220,.12);
+  position: relative; z-index: 2; min-width: 64px; min-height: 30px; pointer-events: auto;
 }
 .sl-browse-list { display: flex; flex-direction: column; gap: 1px; }
 .sl-browse-item { text-align: left; font-size: 13px; padding: 4px 8px; border-radius: 8px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sl-browse-item:hover { background: rgba(60,120,220,.12); }
 .sl-browse-empty { font-size: 12px; color: var(--ink-3); padding: 4px 8px; }
+.sl-browse-head button:hover { background: rgba(60,120,220,.22); }
 .sl-browse-head button:active { transform: translateY(1px); }
 .sl-theme-night .sl-browse-head button { border-color: rgba(140,190,255,.45); background: rgba(140,190,255,.14); color: #dbeaff; }
 .sl-theme-night .sl-browse-head button:hover { background: rgba(140,190,255,.26); }
@@ -538,4 +542,5 @@ export const CSS = `
 .sl-ed-actions button:hover:not(:disabled) { background: rgba(255,255,255,.12); }
 .sl-ed-actions button:disabled { opacity: .35; }
 .sl-ed-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 14px; color: #b9c6dc; font-size: 14px; }
+.sl-studio-btn:active { background: rgba(60,120,220,.42) !important; }
 `;

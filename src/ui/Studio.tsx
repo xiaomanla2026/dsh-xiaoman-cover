@@ -334,7 +334,7 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
                 </span>
                 <span className="sl-link-ops">
                   <button className="sl-ctl sl-small" disabled={i === 0} onClick={() => move(i, -1)} title="上移">↑</button>
-                  <button className="sl-ctl sl-small" disabled={i === chain.length - 1} onClick={() => move(i, 1)} title="下移">↓</button>
+                  <button className="sl-ctl sl-small" disabled={i === chain.length - 1 || id === 'load'} onClick={() => move(i, 1)} title="下移">↓</button>
                   <button className="sl-ctl sl-small" disabled={!!def.required} onClick={() => saveChain(chain.filter((x) => x !== id))} title={def.required ? '必选步骤，删不了' : '减掉这一步'}>×</button>
                 </span>
               </div>
