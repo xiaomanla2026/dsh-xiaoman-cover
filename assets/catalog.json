@@ -214,6 +214,102 @@
           ]
         }
       ]
+    },
+    {
+      "id": "derev-bs-anvuew",
+      "step": "dereverb",
+      "name": "BS-RoFormer 去混响（anvuew，小）",
+      "license": "GPL-3.0（anvuew/dereverb_bs_roformer）",
+      "note": "只有 195MB，擦掉人声里的混响；比 870MB 那版小得多，效果稍弱。",
+      "msst": {
+        "type": "bs_roformer",
+        "config": "config.yaml",
+        "checkpoint": "dereverb_bs_roformer_anvuew_sdr_22.5050.ckpt"
+      },
+      "files": [
+        {
+          "name": "dereverb_bs_roformer_anvuew_sdr_22.5050.ckpt",
+          "size": 204496717,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/anvuew/dereverb_bs_roformer/resolve/main/dereverb_bs_roformer_anvuew_sdr_22.5050.ckpt",
+            "https://huggingface.co/anvuew/dereverb_bs_roformer/resolve/main/dereverb_bs_roformer_anvuew_sdr_22.5050.ckpt"
+          ]
+        },
+        {
+          "name": "config.yaml",
+          "size": 1969,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/anvuew/dereverb_bs_roformer/resolve/main/config.yaml",
+            "https://huggingface.co/anvuew/dereverb_bs_roformer/resolve/main/config.yaml"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "deverb-8x256",
+      "step": "dereverb",
+      "name": "BS-RoFormer 去混响（8×256，163MB）",
+      "license": "GPL-3.0（anvuew/dereverb_bs_roformer）",
+      "note": "163MB 的轻量去混响，比 195MB 那版略弱、更快一点点。",
+      "msst": {
+        "type": "bs_roformer",
+        "config": "deverb_bs_roformer_8_256dim_8depth.yaml",
+        "checkpoint": "deverb_bs_roformer_8_256dim_8depth.ckpt"
+      },
+      "files": [
+        {
+          "name": "deverb_bs_roformer_8_256dim_8depth.ckpt",
+          "size": 170770820,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/anvuew/dereverb_bs_roformer/resolve/main/archive/deverb_bs_roformer_8_256dim_8depth.ckpt",
+            "https://huggingface.co/anvuew/dereverb_bs_roformer/resolve/main/archive/deverb_bs_roformer_8_256dim_8depth.ckpt"
+          ]
+        },
+        {
+          "name": "deverb_bs_roformer_8_256dim_8depth.yaml",
+          "size": 2357,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/anvuew/dereverb_bs_roformer/resolve/main/archive/deverb_bs_roformer_8_256dim_8depth.yaml",
+            "https://huggingface.co/anvuew/dereverb_bs_roformer/resolve/main/archive/deverb_bs_roformer_8_256dim_8depth.yaml"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "derev-room",
+      "step": "dereverb",
+      "name": "去混响（房间混响，anvuew，118MB）",
+      "license": "GPL-3.0（anvuew/dereverb_room）",
+      "note": "专门擦单声道人声的房间混响，118MB 最轻。",
+      "msst": {
+        "type": "bs_roformer",
+        "config": "dereverb_room_anvuew.yaml",
+        "checkpoint": "dereverb_room_anvuew_sdr_13.7432.ckpt"
+      },
+      "files": [
+        {
+          "name": "dereverb_room_anvuew_sdr_13.7432.ckpt",
+          "size": 118128452,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/anvuew/dereverb_room/resolve/main/dereverb_room_anvuew_sdr_13.7432.ckpt",
+            "https://huggingface.co/anvuew/dereverb_room/resolve/main/dereverb_room_anvuew_sdr_13.7432.ckpt"
+          ]
+        },
+        {
+          "name": "dereverb_room_anvuew.yaml",
+          "size": 1991,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/anvuew/dereverb_room/resolve/main/dereverb_room_anvuew.yaml",
+            "https://huggingface.co/anvuew/dereverb_room/resolve/main/dereverb_room_anvuew.yaml"
+          ]
+        }
+      ]
     }
   ],
   "steps": [
