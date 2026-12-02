@@ -146,6 +146,11 @@ export class Studio {
     }
   }
 
+  /** 桥的实际地址：设置里填了用填的，否则用桥自己写的 port（可能从 9881 往后让过） */
+  svcBase(): string {
+    return this.setup.resolvedSvcUrl();
+  }
+
   /** the bridge's call token: written by the bridge to <data dir>/bridge/token; empty when there is none */
   bridgeToken(): string {
     try { return readFileSync(join(this.dataDir, 'bridge', 'token'), 'utf8').trim(); } catch { return ''; }
@@ -154,7 +159,8 @@ export class Studio {
   /** env vars for running the learning program: the plugin's own environment needs the bin directory containing ffmpeg */
   private env(managed: boolean): NodeJS.ProcessEnv {
     // voice-conversion bridge address: the python side (svc_convert.py / edit_worker.py) reads this env var, default 9881
-    const svc = this.settings().paths?.svcUrl?.trim();
+    // 桥可能从 9881 往后让过端口：给 python 的地址要跟桥实际监听的一致
+    const svc = this.setup.resolvedSvcUrl();
     // which route lyrics take: if whisper.cpp is filled in use it (Vulkan works on AMD cards), otherwise faster-whisper
     const wcli = this.settings().paths?.whisperCli?.trim();
     const wggml = this.settings().paths?.whisperGgml?.trim();
@@ -211,7 +217,7 @@ export class Studio {
   private syncSvcModel(paths: Partial<ToolPaths>): void {
     const ckpt = (paths.svcCkpt ?? '').trim();
     if (!ckpt) return;
-    const base = (paths.svcUrl?.trim() || 'http://127.0.0.1:9881').replace(/\/+$/, '');
+    const base = this.setup.resolvedSvcUrl();
     void (async () => {
       try {
         const h = await (await fetch(base + '/health', { signal: AbortSignal.timeout(1500) })).json() as { ckpt?: string | null };
@@ -228,7 +234,7 @@ export class Studio {
 
   /** before learning, have the voice-conversion bridge unload the engine to give VRAM back to this run; the conversion step's convert() calls ensureEngine(), and it comes back in a dozen seconds */
   private async restSvc(): Promise<void> {
-    const base = (this.settings().paths?.svcUrl?.trim() || 'http://127.0.0.1:9881').replace(/\/+$/, '');
+    const base = this.setup.resolvedSvcUrl();
     try {
       await fetch(base + '/stop-engine', { method: 'POST', headers: { ...(this.bridgeToken() ? { 'x-svc-token': this.bridgeToken() } : {}) }, signal: AbortSignal.timeout(5000) });
     } catch { /* bridge not up, or an old bridge without /stop-engine: ignore, learning proceeds */ }

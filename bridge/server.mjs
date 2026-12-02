@@ -5,7 +5,8 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-const PORT = Number(process.env.PORT || 9881);
+const BASE_PORT = Number(process.env.PORT || 9881);
+let PORT = BASE_PORT;
 const HOME = path.dirname(fileURLToPath(import.meta.url));
 const WORK = path.join(HOME, 'work');
 const LOG = path.join(HOME, 'svc-bridge.log');
@@ -296,4 +297,24 @@ const server = createServer(async (req, res) => {
   json(404, { error: 'not found' });
 });
 
-server.listen(PORT, '127.0.0.1', () => log('listening on 127.0.0.1:' + PORT));
+// 端口被别的桥占着时自己往后找一个：多开 DSH / 别的插件也起桥，就不会互相顶掉
+server.on('error', (e) => {
+  if (e && e.code === 'EADDRINUSE' && PORT < BASE_PORT + 20) {
+    PORT += 1;
+    log('port ' + (PORT - 1) + ' taken, trying ' + PORT);
+    setTimeout(() => server.listen(PORT, '127.0.0.1'), 60);
+    return;
+  }
+  log('listen fail ' + String((e && e.message) || e));
+  process.exit(1);
+});
+server.on('listening', () => {
+  try {
+    mkdirSync(HOME, { recursive: true });
+    writeFileSync(path.join(HOME, 'port'), String(PORT), 'utf8');
+  } catch {
+    /* 写不了 port 文件也不影响本次运行 */
+  }
+  log('listening on 127.0.0.1:' + PORT);
+});
+server.listen(PORT, '127.0.0.1');

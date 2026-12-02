@@ -12,7 +12,7 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { createWriteStream, existsSync, openSync, statSync } from 'node:fs';
+import { createWriteStream, existsSync, openSync, readFileSync, statSync } from 'node:fs';
 import { chmod, copyFile, cp, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -288,24 +288,39 @@ export class Setup {
     return typeof r === 'string' ? r : r.detail;
   }
 
+  /** 桥的地址：设置里填了就用填的；没填就看桥自己写的 port（它可能从 9881 往后让过端口）；都没有才回到 9881 */
+  resolvedSvcUrl(): string {
+    const explicit = (this.svcUrl?.() ?? '').trim();
+    if (explicit) return explicit.replace(/\/+$/, '');
+    try {
+      const port = readFileSync(join(this.home, 'bridge', 'port'), 'utf8').trim();
+      if (port) return `http://127.0.0.1:${port}`;
+    } catch {
+      /* 还没装过桥 */
+    }
+    return 'http://127.0.0.1:9881';
+  }
+
   private async installBridge(): Promise<string | { detail: string; state: StepState }> {
     const health = async () => {
       try {
-        const base = (this.svcUrl?.() ?? '').replace(/\/+$/, '') || 'http://127.0.0.1:9881';
+        const base = this.resolvedSvcUrl();
         const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(2000) });
         return (await r.json()) as { ready?: boolean; engine?: string; lastError?: string | null };
       } catch {
         return null;
       }
     };
+    const dst = join(this.home, 'bridge');
+    // 只有「自己起的桥」活着才算就绪：9881 上可能是别的 DSH 实例起的桥，口令不通，拿它当自己的会悄悄降级成原声
+    const mine = existsSync(join(dst, 'server.mjs'));
     const alive = await health();
-    if (alive) return alive.ready ? `桥已经在跑（换声引擎 ${alive.engine || '就绪'}）` : '桥已经在跑（引擎空闲，换声时自己起）';
+    if (alive && mine) return alive.ready ? `桥已经在跑（换声引擎 ${alive.engine || '就绪'}）` : '桥已经在跑（引擎空闲，换声时自己起）';
 
     const src = fileURLToPath(new URL('../bridge', import.meta.url));
     if (!existsSync(join(src, 'server.mjs'))) {
       return { detail: '插件包里没有 bridge/，跳过（不影响学歌，会用原声）', state: 'skipped' };
     }
-    const dst = join(this.home, 'bridge');
     await mkdir(dst, { recursive: true });
     for (const f of ['server.mjs', 'dsvc_server.py', 'README.md']) {
       if (existsSync(join(src, f))) await copyFile(join(src, f), join(dst, f));
@@ -317,7 +332,7 @@ export class Setup {
     try {
       // the bridge must be able to launch the engine itself: engine directory, python and port all have to be told to it (otherwise it only forwards)
       const port = (() => {
-        try { return new URL(((this.svcUrl?.() ?? '').trim()) || 'http://127.0.0.1:9881').port || '9881'; } catch { return '9881'; }
+        try { return new URL(this.resolvedSvcUrl()).port || '9881'; } catch { return '9881'; }
       })();
       spawn(bin, [join(dst, 'server.mjs')], {
         detached: true,

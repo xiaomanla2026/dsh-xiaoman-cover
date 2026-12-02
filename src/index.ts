@@ -614,7 +614,7 @@ export function apply(ctx: HostContext): void {
     if (!ckpt) return json({ ok: false, error: '要填一个 .pt 文件的绝对路径' }, 400);
     settings = normalize({ ...settings, paths: { ...settings.paths, svcCkpt: ckpt } });
     await save();
-    const base = (settings.paths.svcUrl || 'http://127.0.0.1:9881').replace(/\/+$/, '');
+    const base = studio!.svcBase();
     try {
       const r = await fetch(base + '/reload', {
         method: 'POST',
