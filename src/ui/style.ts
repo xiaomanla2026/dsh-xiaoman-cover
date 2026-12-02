@@ -405,6 +405,9 @@ export const CSS = `
   opacity: 0; transform: translateY(6px) scale(.9); transition: opacity .25s, transform .35s var(--ease); }
 .sl-card-item:hover .sl-card-play, .sl-card-item.is-active .sl-card-play { opacity: 1; transform: none; }
 .sl-card-tag { position: absolute; left: 8px; top: 8px; font-size: 11px; padding: 2px 8px; border-radius: 99px; background: rgba(255,255,255,.78); color: var(--ink-2); }
+.sl-local-modes { display:flex; gap:6px; margin:0 0 8px; }
+.sl-local-modes button { padding:4px 12px; border-radius:10px; border:1px solid rgba(130,165,220,.34); background:transparent; color:inherit; font-size:13px; cursor:pointer; }
+.sl-local-modes button.is-on { background:#3d6fd8; border-color:#3d6fd8; color:#fff; }
 .sl-card-orig { display:inline-block; margin-left:6px; padding:0 6px; border-radius:8px; font-size:11px; line-height:18px; color:#7a8aa8; background:rgba(120,150,200,.14); vertical-align:middle; }
 .sl-card-del { position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; line-height: 1; background: rgba(0,0,0,.45); color: #fff; cursor: pointer; opacity: 0; transition: opacity .15s; }
 .sl-card-item:hover .sl-card-del { opacity: 1; }

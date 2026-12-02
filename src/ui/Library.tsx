@@ -35,8 +35,8 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
   const [localTitle, setLocalTitle] = useState('');
   const searchSeq = useRef(0);
   const [browse, setBrowse] = useState<BrowseList | null>(null);
-  /** true when the browser panel is in "add original" mode: clicking an audio file imports it instead of filling the learn form */
-  const [pickImport, setPickImport] = useState(false);
+  /** what the local-file panel is for: learn this song / just add the original / make a two-track cover */
+  const [localMode, setLocalMode] = useState<'learn' | 'import' | 'two'>('learn');
   /** two-track cover: null = not picking, 'vocals' = waiting for the vocal track, 'inst' = waiting for the accompaniment */
   const [twoStep, setTwoStep] = useState<null | 'vocals' | 'inst'>(null);
   const [twoVocals, setTwoVocals] = useState('');
@@ -104,10 +104,8 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
           <button className="sl-btn sl-studio-btn" onClick={() => engine.openStudio()} title="学歌设置：环境、她的声音、配方">
             <Icon name="gear" size={16} /> 学歌设置{s.learnMissing ? <span className="sl-badge" /> : null}
           </button>
-          <button className="sl-btn sl-studio-btn" onClick={() => { setPickImport(true); openBrowse(); }} title="把电脑里的一首歌原样加进歌库（不处理，只播放）">+ 原曲</button>
-          <button className="sl-btn sl-studio-btn" onClick={() => { setTwoStep('vocals'); openBrowse(); }} title="自己有人声和伴奏两轨：只换声、只混音，不用分离（没显卡也能用）">两轨换声</button>
-          <button className="sl-btn sl-studio-btn" onClick={() => { setLocalOpen(true); openBrowse(); }} title="断网也能学：从电脑里挑一个音频文件">
-            <Icon name="folder" size={16} /> 本地浏览
+          <button className="sl-btn sl-studio-btn" onClick={() => { const next = !localOpen; setLocalOpen(next); if (next) openBrowse(); }} title="从电脑里挑音频：学唱、只加原曲、或者两轨换声">
+            <Icon name="folder" size={16} /> 本地文件
           </button>
           <label className="sl-search">
             <Icon name="search" size={18} />
@@ -122,6 +120,11 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
 
       {localOpen ? (
         <div className="sl-local">
+          <div className="sl-local-modes" role="tablist">
+            <button className={localMode === 'learn' ? 'is-on' : ''} onClick={() => setLocalMode('learn')}>学这首歌</button>
+            <button className={localMode === 'import' ? 'is-on' : ''} onClick={() => setLocalMode('import')}>只加原曲</button>
+            <button className={localMode === 'two' ? 'is-on' : ''} onClick={() => { setLocalMode('two'); setTwoStep('vocals'); }}>两轨换声</button>
+          </div>
           <input value={localPath} onChange={(e) => setLocalPath(e.target.value)} placeholder="音频文件的完整路径，例如 F:\音乐\晴天.flac（wav / mp3 / flac / m4a）" />
           <input value={localTitle} onChange={(e) => setLocalTitle(e.target.value)} placeholder="歌名（可选，留空用文件名）" />
           <button className="sl-btn sl-btn-primary" disabled={!localPath.trim()} onClick={() => {
@@ -149,9 +152,9 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
                   setBrowseJump('');
                 }} />
                 <button type="button" onClick={() => { void api.browse(browse.parent).then((b) => { setBrowse(b); try { localStorage.setItem('sl-last-browse', b.dir); } catch { /* ignore */ } }).catch(() => {}); }}>↑ 上一层</button>
-                <button type="button" onClick={() => setBrowse(null)}>关</button>
+                <button type="button" onClick={() => { setBrowse(null); setLocalOpen(false); }}>关</button>
                 <span className="sl-browse-dir" title={browse.dir || '我的电脑'}>
-                  {twoStep === 'vocals' ? '第一步：选人声轨' : twoStep === 'inst' ? '第二步：选伴奏轨' : browse.dir || '我的电脑'}
+                  {localMode === 'two' && twoStep === 'vocals' ? '第一步：选人声轨' : localMode === 'two' && twoStep === 'inst' ? '第二步：选伴奏轨' : localMode === 'import' ? '点一首音频，直接加进歌库' : browse.dir || '我的电脑'}
                 </span>
               </div>
               <div className="sl-browse-list">
@@ -160,12 +163,12 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
                 ))}
                 {browse.files.map((f) => (
                   <button type="button" key={f.path} className="sl-browse-item sl-browse-file" title={f.path} onClick={() => {
-                    if (twoStep === 'vocals') {
+                    if (localMode === 'two' && twoStep === 'vocals') {
                       setTwoVocals(f.path);
                       setTwoStep('inst');
                       return;
                     }
-                    if (twoStep === 'inst') {
+                    if (localMode === 'two' && twoStep === 'inst') {
                       setTwoStep(null);
                       const title = f.name.replace(/\.[^.]+$/, '');
                       void api.twoTrack({ vocals: twoVocals, inst: f.path, title }).then(async ({ id }) => {
@@ -184,10 +187,10 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
                       }).catch((err) => { setTwoBusy(null); window.alert((err as Error).message); });
                       return;
                     }
-                    if (pickImport) {
+                    if (localMode === 'import') {
                       // "+ 原曲": copy it in as an original track, no separation, no conversion
                       void api.songImport(f.path, f.name.replace(/\.[^.]+$/, '')).then(() => {
-                        setPickImport(false);
+                        setLocalMode('learn');
                         setBrowse(null);
                         engine.refresh();
                       }).catch((err) => { window.alert((err as Error).message); });
@@ -203,7 +206,12 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
               </div>
             </div>
           ) : null}
-          <span className="sl-local-hint">断网也能学：分离、换声、听词都在本机跑。点「本地浏览」直接挑文件，也可以粘贴路径。</span>
+          <span className="sl-local-hint">
+            {localMode === 'learn' ? '断网也能学：分离、换声、听词都在本机跑。点「本地文件」挑音频，也可以粘贴路径。'
+              : localMode === 'import' ? '「只加原曲」不处理：原样复制进歌库，点开直接听原唱（没显卡也能用）。'
+              : localMode === 'two' ? '「两轨换声」：先选人声轨、再选伴奏轨，只换声和混音，不分离（没显卡也能用）。'
+              : '断网也能学：分离、换声、听词都在本机跑。'}
+          </span>
           {twoBusy ? <span className="sl-local-hint">两轨换声中：{twoBusy.label}（换完会自动出现在歌库）</span> : null}
         </div>
       ) : null}
