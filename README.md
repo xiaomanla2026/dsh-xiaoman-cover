@@ -54,29 +54,49 @@
 
 ## 📷 截图
 
-| 歌库 | 播放器（歌词跟着唱） |
-|---|---|
-| ![歌库](docs/screenshots/library.png) | ![播放器](docs/screenshots/player.png) |
+![歌库主页](docs/screenshots/library.jpg)
 
-「本地文件」入口（断网也能学，填个路径就行）：![本地文件](docs/screenshots/local-file.png)
+**歌库**：学会的歌和存进来的原曲都在这里；封面按歌名+歌手自动去找，对不上就不硬配。
 
-配套的 QQ 点歌插件（可选，`dsh-xiaoman-sing-qq`）：![QQ 点歌](docs/screenshots/qq.png)
+![播放页](docs/screenshots/player.jpg)
 
-## 🔀 和原版的区别
+**播放**：歌词映在窗玻璃上，跟着唱；夜里会下雨。
 
-| | 原版 dsh-singinglab | 这个 fork（dsh-xiaoman-sing） |
+![本地文件](docs/screenshots/local-file.jpg)
+
+**本地文件**：整个磁盘点着挑，断网也能学。
+
+![学歌设置](docs/screenshots/studio.jpg)
+
+**学歌设置**：就绪后只留「她的声音」，别的都收起来。
+
+![链路自定义](docs/screenshots/chain.jpg)
+
+**链路自定义**：推荐 / 快速 / 轻量 / 自定义四档，10 步可加可减可存。
+
+![模型货架](docs/screenshots/shelf.jpg)
+
+**模型货架**：41 个模型，点一下下载，也能把你电脑里已有的导进来。
+
+![QQ 群点歌](docs/screenshots/qq.png)
+
+**QQ 群点歌**（配套插件）：群里说「唱一首」，学完直接发语音。
+
+## 🔀 为什么换掉原版 dsh-singinglab
+
+原版能跑，但它是「作者自己机器上能用」的状态。我们照着自己机器重做了一遍——重点不是功能多，是**装完就能用、哪儿不合适能自己改**。
+
+| 原版 | 我们 | 好处 |
 | --- | --- | --- |
-| 包名 / 工具 | `dsh-singinglab` / `singinglab_*` | `dsh-xiaoman-sing` / `music_*` |
-| 人声分离 | 插件自带 Applio / RVC 环境 | 插件自带 MSST 推理代码 + logic_roformer 六轨（权重一键准备自动下） |
-| 拆主唱 | RVC 货架模型 | becruily `mel_band_roformer` |
-| 去混响 | 无 / 货架 | anvuew `mel_band_roformer`（fp32 权重） |
-| 认歌取词 | whisper 对齐 | Qwen3-ASR 1.7B 听词 + ForcedAligner 对时间（whisper 兜底），识别出歌名取官方 LRC |
-| 换声 | RVC `.pth` | 官方 HTTP 桥 + DDSP-SVC 6.3 引擎（约 770MB，一键准备自动装） |
-| 修音页 | RVC 逐音音高 | 同样逐音音高，但走 SVC 桥，不需要 RVC 权重 |
-| 模型路径 | 写死作者机器 | 设置里 `paths` 十六项可填（含听词三件套），缺了报人话 |
-| 本地文件学歌 | 仅 B 站 | 本地 `wav/mp3/flac/m4a` 也能学 |
-| 训练音色 | 无 | 插件内直接训（官方 DDSP-SVC 6.3，N 卡/A 卡都能跑） |
-| 链路自定义 | 固定链路 | 步骤库 10 步，可加步/减步/换做法、存链路 |
+| 要自己装 Applio / RVC 环境 | 一键准备自动装 uv、Python、PyTorch、引擎、分离模型、听词组件、换声桥（约 15GB） | 装完插件，点一次等着用 |
+| 环境只认 CUDA | 按显卡自动选：N 卡 CUDA、A 卡 ROCm，没独显直接劝别装 | A 卡也能跑 GPU |
+| RVC 换声 | 官方 HTTP 桥 + DDSP-SVC 6.3（770MB 自动装） | 不用 RVC 权重，还能训自己的音色 |
+| whisper 认词 | Qwen3-ASR + ForcedAligner，按静音分段对齐 | 4 分钟整首也能逐行对时间 |
+| 写死 MSST-GUI 路径 | 插件自带 MSST 推理代码 + 货架 41 个模型 | 想换模型直接下，不用装 MSST-GUI |
+| 固定链路 | 步骤库 10 步，可加可减可存 | 想快用快速配方（约 400MB），想好走推荐 |
+| 只能 B 站学 | 本地文件 + 本地目录浏览，断网也能学 | 手里有无损就用无损 |
+| 没有训练 | 插件里直接训 DDSP-SVC 音色 | 自己的声音自己训 |
+| 没有播放器管理 | 原曲进歌库、两轨换声、删歌、QQ 群点歌 | 轻量用法 + 群里点歌 |
 
 ## 🚀 安装
 
