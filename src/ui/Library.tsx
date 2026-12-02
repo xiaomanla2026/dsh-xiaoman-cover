@@ -146,7 +146,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
               </div>
               <div className="sl-browse-list">
                 {browse.dirs.map((d) => (
-                  <button type="button" key={d} className="sl-browse-item" onClick={() => { void api.browse(d).then(setBrowse).catch((err) => { window.alert((err as Error).message); }); }}>📁 {d.replace(/^.*[\\/]/, '')}</button>
+                  <button type="button" key={d} className="sl-browse-item" onClick={() => { void api.browse(d).then(setBrowse).catch((err) => { window.alert((err as Error).message); }); }}>📁 {/^[A-Za-z]:\\?$/.test(d) ? d : d.replace(/^.*[\\/]/, '')}</button>
                 ))}
                 {browse.files.map((f) => (
                   <button type="button" key={f.path} className="sl-browse-item sl-browse-file" title={f.path} onClick={() => {
