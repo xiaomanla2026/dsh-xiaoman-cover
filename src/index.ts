@@ -395,7 +395,14 @@ export function apply(ctx: HostContext): void {
   // 只读列目录：让「浏览…」在插件里直接挑歌（浏览器拿不到系统文件框时用）
   route('/api/dsh-xiaoman-sing/browse', ['GET'], async (request) => {
     const raw = new URL(request.url).searchParams.get('path') ?? '';
-    const target = raw.trim() ? resolve(raw.trim()) : join(homedir(), 'Music');
+    // "F" / "F:" alone should mean the drive root, not a relative path under the profile
+    const pickPath = (() => {
+      const t = raw.trim().replace(/^["'“”]+|["'“”]+$/g, '');
+      if (/^[a-zA-Z]$/.test(t)) return `${t.toUpperCase()}:\\`;
+      if (/^[a-zA-Z]:$/.test(t)) return `${t.toUpperCase()}\\`;
+      return t;
+    })();
+    const target = pickPath ? resolve(pickPath) : join(homedir(), 'Music');
     const dirs: string[] = [];
     const files: { name: string; path: string; size: number }[] = [];
     try {
