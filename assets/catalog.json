@@ -31,7 +31,7 @@
       "step": "separate",
       "name": "BS-RoFormer PolarFormer",
       "license": "MIT（MSST 官方发布）",
-      "note": "把人声和伴奏分开。干净、稳，推荐。",
+      "note": "把人声和伴奏分开。干净、稳，推荐。用在「快速」链路时：不拆主唱和声、不去混响，有和声的歌可能跑调。",
       "msst": {
         "type": "bs_roformer",
         "config": "model_bs_polarformer_float16.yaml",
@@ -291,13 +291,13 @@
     {
       "id": "fast",
       "name": "快速",
-      "note": "只分离人声再换声音，下载最少（不到 1 GB）、学得最快，有和声的歌容易跑调。",
+      "note": "轻量：只用一个小分离模型（PolarFormer 97MB）再换声音，修音高会修跌八度的地方；下载最少、学得最快。缺点：不拆主唱和声（有和声的歌容易跑调）、不去混响（声音会带点原唱的混响）。",
       "use": {
         "separate": "sep-polarformer",
         "karaoke": null,
         "dereverb": null,
         "lyrics": null,
-        "pitch": false,
+        "pitch": true,
         "key": "auto"
       }
     }
