@@ -305,6 +305,17 @@ export function apply(ctx: HostContext): void {
       }
       return null;
     },
+    /** 歌库里已经下载过的原曲文件；没有就 null（不放、不学） */
+    async originalFile(id: string) {
+      await ready;
+      for (const dir of libraryDirs(settings)) {
+        for (const ext of ['flac', 'mp3', 'm4a', 'wav', 'aac', 'ogg']) {
+          const p = join(dir, id, 'original.' + ext);
+          if (existsSync(p)) return p;
+        }
+      }
+      return null;
+    },
     async songs() {
       await ready;
       return library.list();
