@@ -34,6 +34,7 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
   const [localPath, setLocalPath] = useState('');
   const [localTitle, setLocalTitle] = useState('');
   const searchSeq = useRef(0);
+  const fileRef = useRef<HTMLInputElement | null>(null);
   const searchBili = async (text = query) => {
     const t = text.trim();
     if (!t) return;
@@ -105,7 +106,16 @@ export function Library({ onOpenNow, heroImage }: { onOpenNow: () => void; heroI
       {localOpen ? (
         <div className="sl-local">
           <input value={localPath} onChange={(e) => setLocalPath(e.target.value)} placeholder="音频文件的完整路径，例如 F:\音乐\晴天.flac（wav / mp3 / flac / m4a）" />
-          <button className="sl-btn sl-local-browse" title="打开文件夹挑一个音频文件" onClick={() => { void api.pickAudio().then((f) => { if (f) setLocalPath(f); }); }}>浏览…</button>
+          <input ref={fileRef} type="file" accept=".wav,.mp3,.flac,.m4a,.aac,.ogg,audio/*" style={{ display: 'none' }} onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (!f) return;
+            void api.uploadAudio(f).then((p) => {
+              setLocalPath(p);
+              setLocalTitle((t) => t.trim() || f.name.replace(/\.[^.]+$/, ''));
+            }).catch((err) => { window.alert((err as Error).message); });
+          }} />
+          <button className="sl-btn sl-local-browse" title="从电脑里挑一个音频文件" onClick={() => fileRef.current?.click()}>浏览…</button>
           <input value={localTitle} onChange={(e) => setLocalTitle(e.target.value)} placeholder="歌名（可选，留空用文件名）" />
           <button className="sl-btn sl-btn-primary" disabled={!localPath.trim()} onClick={() => {
             const path = localPath.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();

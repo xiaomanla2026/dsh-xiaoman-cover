@@ -58,7 +58,17 @@ export const api = {
   jobs: (after = 0) => get<{ jobs: Job[]; missing: string | null; commands: Array<{ id: number; type: 'play' | 'edited' | 'pause' | 'resume' | 'stop' | 'next' | 'prev' | 'seek' | 'volume'; songId?: string; value?: number }> }>(`jobs?after=${after}`),
   cancel: (id: string) => post<{ ok: boolean }>('cancel', { id }),
   songDelete: (id: string) => post<{ ok: boolean }>('song-delete', { id }),
-  pickAudio: () => post<{ file: string }>('pick-audio', {}).then((r) => r.file),
+  uploadAudio: async (file: File): Promise<string> => {
+    const res = await fetch(`${BASE}/upload-audio`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'x-filename': encodeURIComponent(file.name) },
+      body: file,
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok || !out.ok) throw new Error(out.error ?? `HTTP ${res.status}`);
+    return out.path as string;
+  },
   imgUrl: (u: string) => `${BASE}/img?u=${encodeURIComponent(u)}`,
   assetUrl: (name: string) => `${BASE}/asset?name=${encodeURIComponent(name)}`,
   scene: async (theme: import('./scene').Theme) => {

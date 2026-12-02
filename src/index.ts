@@ -31,7 +31,7 @@
  * Data directory: DSH_HOME/dsh-xiaoman-sing. The library directory defaults to songs inside it; more directories can be added in settings (read-only).
  */
 
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -357,24 +357,40 @@ export function apply(ctx: HostContext): void {
     return json({ ok: true });
   });
 
-  /** 弹系统「打开文件」对话框，返回选中的音频绝对路径（浏览器拿不到路径，只能让后端弹） */
-  const pickAudio = () =>
-    new Promise<string>((resolve) => {
-      const script = [
-        'Add-Type -AssemblyName System.Windows.Forms;',
-        "$f = New-Object System.Windows.Forms.OpenFileDialog;",
-        "$f.Filter = '音频文件|*.wav;*.mp3;*.flac;*.m4a;*.aac;*.ogg|所有文件|*.*';",
-        "$f.Title = '选一个音频文件';",
-        "if ($f.ShowDialog() -eq 'OK') { [Console]::Out.Write($f.FileName) }",
-      ].join(' ');
-      const child = spawn('powershell', ['-NoProfile', '-STA', '-Command', script], { windowsHide: true });
-      let out = '';
-      child.stdout.on('data', (d) => (out += d));
-      child.on('close', () => resolve(out.trim()));
-      child.on('error', () => resolve(''));
-    });
-
-  route('/api/dsh-xiaoman-sing/pick-audio', ['POST'], async () => json({ ok: true, file: await pickAudio() }));
+  // 浏览器原生文件框选好的音频传到这里，落盘后返回路径（浏览器拿不到本地绝对路径，只能这么绕）
+  route('/api/dsh-xiaoman-sing/upload-audio', ['POST'], async (request) => {
+    const name = decodeURIComponent(request.headers.get('x-filename') ?? '');
+    const ext = (/\.(wav|mp3|flac|m4a|aac|ogg)$/i.exec(name) ?? [''])[0].toLowerCase();
+    if (!ext) return json({ ok: false, error: '只能上传 wav / mp3 / flac / m4a 音频' }, 400);
+    if (!request.body) return json({ ok: false, error: '没收到文件' }, 400);
+    const dir = join(dataDir, 'uploads');
+    await mkdir(dir, { recursive: true });
+    const target = join(dir, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`);
+    const MAX = 300 * 1024 * 1024;
+    let size = 0;
+    const out = createWriteStream(target);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        out.on('error', reject);
+        out.on('finish', () => resolve());
+        void (async () => {
+          const reader = request.body!.getReader();
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            size += value.byteLength;
+            if (size > MAX) { await reader.cancel().catch(() => {}); reject(new Error('文件超过 300MB，先切一段再学')); return; }
+            if (!out.write(Buffer.from(value))) await new Promise<void>((r) => out.once('drain', () => r()));
+          }
+          out.end();
+        })().catch(reject);
+      });
+    } catch (err) {
+      await rm(target, { force: true }).catch(() => {});
+      return json({ ok: false, error: (err as Error).message }, 413);
+    }
+    return json({ ok: true, path: target, name, size });
+  });
 
   route('/api/dsh-xiaoman-sing/song', ['GET'], async (request) => {
     const id = idOf(request);
