@@ -310,6 +310,166 @@
           ]
         }
       ]
+    },
+    {
+      "id": "sep-speech-alice",
+      "step": "separate",
+      "name": "AliceN 说话人声分离（102MB）",
+      "license": "见作者页（AliceN/Roformer-SpeechSep）",
+      "note": "专门分说话人声的轻量模型（102MB）；对唱歌一般，适合人声偏说话的音频。",
+      "msst": {
+        "type": "bs_roformer",
+        "config": "config_speech_bs_roformer_AliceN.yaml",
+        "checkpoint": "speech_bs_roformer_AliceN_sdr_20.4440.ckpt"
+      },
+      "files": [
+        {
+          "name": "speech_bs_roformer_AliceN_sdr_20.4440.ckpt",
+          "size": 102387933,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/AliceN/Roformer-SpeechSep/resolve/main/speech_bs_roformer_AliceN_sdr_20.4440.ckpt",
+            "https://huggingface.co/AliceN/Roformer-SpeechSep/resolve/main/speech_bs_roformer_AliceN_sdr_20.4440.ckpt"
+          ]
+        },
+        {
+          "name": "config_speech_bs_roformer_AliceN.yaml",
+          "size": 2004,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/AliceN/Roformer-SpeechSep/resolve/main/config_speech_bs_roformer_AliceN.yaml",
+            "https://huggingface.co/AliceN/Roformer-SpeechSep/resolve/main/config_speech_bs_roformer_AliceN.yaml"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sep-anvuew",
+      "step": "separate",
+      "name": "BS-RoFormer 分离（anvuew，204MB）",
+      "license": "见作者页（anvuew/BS-RoFormer）",
+      "note": "204MB 的通用人声伴奏分离，比 PolarFormer 大一点、质量更稳。",
+      "msst": {
+        "type": "bs_roformer",
+        "config": "config.yaml",
+        "checkpoint": "bs_roformer_anvuew_sdr_12.45.ckpt"
+      },
+      "files": [
+        {
+          "name": "bs_roformer_anvuew_sdr_12.45.ckpt",
+          "size": 204485563,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/anvuew/BS-RoFormer/resolve/main/bs_roformer_anvuew_sdr_12.45.ckpt",
+            "https://huggingface.co/anvuew/BS-RoFormer/resolve/main/bs_roformer_anvuew_sdr_12.45.ckpt"
+          ]
+        },
+        {
+          "name": "config.yaml",
+          "size": 1969,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/anvuew/BS-RoFormer/resolve/main/config.yaml",
+            "https://huggingface.co/anvuew/BS-RoFormer/resolve/main/config.yaml"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sep-resurrection",
+      "step": "separate",
+      "name": "BS-RoFormer Resurrection 分离（204MB）",
+      "license": "见作者页（pcunwa/BS-Roformer-Resurrection）",
+      "note": "204MB 的 Vocals 类分离模型，社区口碑不错。",
+      "msst": {
+        "type": "bs_roformer",
+        "config": "BS-Roformer-Resurrection-Config.yaml",
+        "checkpoint": "BS-Roformer-Resurrection.ckpt"
+      },
+      "files": [
+        {
+          "name": "BS-Roformer-Resurrection.ckpt",
+          "size": 204510749,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/pcunwa/BS-Roformer-Resurrection/resolve/main/BS-Roformer-Resurrection.ckpt",
+            "https://huggingface.co/pcunwa/BS-Roformer-Resurrection/resolve/main/BS-Roformer-Resurrection.ckpt"
+          ]
+        },
+        {
+          "name": "BS-Roformer-Resurrection-Config.yaml",
+          "size": 2633,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/pcunwa/BS-Roformer-Resurrection/resolve/main/BS-Roformer-Resurrection-Config.yaml",
+            "https://huggingface.co/pcunwa/BS-Roformer-Resurrection/resolve/main/BS-Roformer-Resurrection-Config.yaml"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kara-frazer",
+      "step": "karaoke",
+      "name": "BS-RoFormer 拆主唱（frazer，204MB）",
+      "license": "见作者页（becruily/bs-roformer-karaoke）",
+      "note": "204MB 拆主唱/和声，becruily 发布；和 kara-anvuew 二选一。",
+      "msst": {
+        "type": "bs_roformer",
+        "config": "config_karaoke_frazer_becruily.yaml",
+        "checkpoint": "bs_roformer_karaoke_frazer_becruily.ckpt"
+      },
+      "files": [
+        {
+          "name": "bs_roformer_karaoke_frazer_becruily.ckpt",
+          "size": 204436907,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/becruily/bs-roformer-karaoke/resolve/main/bs_roformer_karaoke_frazer_becruily.ckpt",
+            "https://huggingface.co/becruily/bs-roformer-karaoke/resolve/main/bs_roformer_karaoke_frazer_becruily.ckpt"
+          ]
+        },
+        {
+          "name": "config_karaoke_frazer_becruily.yaml",
+          "size": 1903,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/becruily/bs-roformer-karaoke/resolve/main/config_karaoke_frazer_becruily.yaml",
+            "https://huggingface.co/becruily/bs-roformer-karaoke/resolve/main/config_karaoke_frazer_becruily.yaml"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kara-gabox",
+      "step": "karaoke",
+      "name": "BS-Roformer 拆主唱（gabox，204MB）",
+      "license": "见作者页（GaboxR67/MelBandRoformers）",
+      "note": "204MB 拆主唱/和声，GaboxR67 发布。",
+      "msst": {
+        "type": "bs_roformer",
+        "config": "karaoke_bs_roformer.yaml",
+        "checkpoint": "bs_karaoke_gabox_IS.ckpt"
+      },
+      "files": [
+        {
+          "name": "bs_karaoke_gabox_IS.ckpt",
+          "size": 204483448,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/GaboxR67/MelBandRoformers/resolve/main/bsroformers/bs_karaoke_gabox_IS.ckpt",
+            "https://huggingface.co/GaboxR67/MelBandRoformers/resolve/main/bsroformers/bs_karaoke_gabox_IS.ckpt"
+          ]
+        },
+        {
+          "name": "karaoke_bs_roformer.yaml",
+          "size": 1999,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/GaboxR67/MelBandRoformers/resolve/main/bsroformers/karaoke_bs_roformer.yaml",
+            "https://huggingface.co/GaboxR67/MelBandRoformers/resolve/main/bsroformers/karaoke_bs_roformer.yaml"
+          ]
+        }
+      ]
     }
   ],
   "steps": [
