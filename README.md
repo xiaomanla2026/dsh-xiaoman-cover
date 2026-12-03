@@ -7,7 +7,7 @@
 **在 DSH 里点一首歌，她去学，用你自己显卡上的算力唱给你听。**
 
 [![license](https://img.shields.io/badge/license-MIT-2f3f74)](./LICENSE)
-[![version](https://img.shields.io/badge/version-0.2.0-4356b4)](./package.json)
+[![version](https://img.shields.io/badge/version-0.1.0-4356b4)](./package.json)
 [![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-3f9b88)](./README.md)
 
 </div>
