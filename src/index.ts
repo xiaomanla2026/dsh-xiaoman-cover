@@ -576,17 +576,25 @@ export function apply(ctx: HostContext): void {
     },
   };
 
+  const measuringPitch = new Set<string>(); // 后台补测中的歌，别让前端的轮询把它重复测一遍
   route('/api/dsh-xiaoman-cover/edit', ['GET'], async (request) => {
     const id = idOf(request);
     try {
       const { dir, edit, rt } = await editable(id);
-      const info = await worker.call(rt, { cmd: 'info', dir: edit, cfg: rt.cfg });
+      // 这里不再等修音进程（第一次启动要 import numpy/librosa，几十秒），帧数直接从 raw 推（10ms 一帧）
       const [raw, plan, state, song] = await Promise.all([readNpy(join(edit, 'raw.npy')), readNpy(join(edit, 'plan.npy')), readEditState(dir), library.detail(id!)]);
-      if (!raw) return json({ ok: false, error: '没有测到的音高' }, 500);
+      if (!raw) {
+        // 这首以前没留音高：让修音进程在后台现场测一次（几十秒），前端隔几秒再来问，别把这个请求挂住
+        if (id && !measuringPitch.has(id)) {
+          measuringPitch.add(id);
+          void worker.call(rt, { cmd: 'info', dir: edit, cfg: rt.cfg }).catch(() => {}).finally(() => measuringPitch.delete(id));
+        }
+        return json({ ok: false, measuring: true, error: '正在测这首歌的音高，第一次要一两分钟' }, 202);
+      }
       // prepare the voice model and the transposed accompaniment in the background first (queued; the first phrase preview waits for it)
       void worker.call(rt, { cmd: 'warm', dir: edit, cfg: rt.cfg, key: state.key }).catch(() => {});
       return json({
-        ok: true, id, title: song?.title ?? id, artist: song?.artist ?? '', durationSec: info.durationSec, frames: info.frames,
+        ok: true, id, title: song?.title ?? id, artist: song?.artist ?? '', durationSec: Math.round(raw.length / 100 * 10) / 10, frames: raw.length,
         raw: b64(raw), plan: plan ? b64(plan) : null, state, lyrics: song?.lyrics ?? [],
         layers: await stemsIn(edit),
       });

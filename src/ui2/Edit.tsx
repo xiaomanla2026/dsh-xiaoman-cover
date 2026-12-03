@@ -8,7 +8,7 @@ import type { LyricLine } from '../library';
 import { compose, midiOf, noteName, notesOf, FPS, HER_LOW, HER_HIGH } from '../pitch';
 
 /** 一句的迷你音高图：中间那条带子是她能唱的音域，线跑出带子就是出音域 */
-function PitchSpark({ f0, start, end }: { f0: Float32Array; start: number; end: number }) {
+function PitchSpark({ f0, start, end, shift }: { f0: Float32Array; start: number; end: number; shift: number }) {
   const W = 200, H = 34, LO = 46, HI = 84;
   const a = Math.max(0, Math.floor(start * FPS));
   const b = Math.min(f0.length, Math.ceil(end * FPS));
@@ -16,19 +16,31 @@ function PitchSpark({ f0, start, end }: { f0: Float32Array; start: number; end: 
   const ok: string[] = [];
   const bad: string[] = [];
   const step = Math.max(1, Math.floor((b - a) / 60));
-  let prev: { x: number; y: number; bad: boolean } | null = null;
+  // 只标「真唱不住」的地方：擦边 2 个半音内不算（低音滑过去很正常），跑出去还要连续 0.15 秒以上才红
+  // 曲线是原调，她实际唱的是 m + shift，所以判定和带子都要跟着平移
+  const GRACE = 2, MIN_RUN = Math.max(2, Math.ceil(15 / step));
+  const pts: { x: number; y: number; out: boolean }[] = [];
   for (let f = a; f < b; f += step) {
     const hz = f0[f];
-    if (hz <= 0) { prev = null; continue; }
+    if (hz <= 0) { pts.push({ x: NaN, y: NaN, out: false }); continue; }
     const m = midiOf(hz);
-    const cur = { x: ((f - a) / Math.max(1, b - a)) * W, y: y(m), bad: m < HER_LOW - 0.5 || m > HER_HIGH + 0.5 };
-    if (prev) {
-      const d = 'M' + prev.x.toFixed(1) + ' ' + prev.y.toFixed(1) + 'L' + cur.x.toFixed(1) + ' ' + cur.y.toFixed(1);
-      (prev.bad || cur.bad ? bad : ok).push(d);
-    }
-    prev = cur;
+    pts.push({ x: ((f - a) / Math.max(1, b - a)) * W, y: y(m), out: m + shift < HER_LOW - 0.5 - GRACE || m + shift > HER_HIGH + 0.5 + GRACE });
   }
-  const top = y(HER_HIGH), bot = y(HER_LOW);
+  const red = new Array(pts.length).fill(false);
+  for (let i = 0; i < pts.length;) {
+    if (Number.isNaN(pts[i].x) || !pts[i].out) { i++; continue; }
+    let j = i;
+    while (j < pts.length && !Number.isNaN(pts[j].x) && pts[j].out) j++;
+    if (j - i >= MIN_RUN) for (let k = i; k < j; k++) red[k] = true;
+    i = j;
+  }
+  for (let k = 1; k < pts.length; k++) {
+    const p = pts[k - 1], c = pts[k];
+    if (Number.isNaN(p.x) || Number.isNaN(c.x)) continue;
+    const d = 'M' + p.x.toFixed(1) + ' ' + p.y.toFixed(1) + 'L' + c.x.toFixed(1) + ' ' + c.y.toFixed(1);
+    (red[k] || red[k - 1] ? bad : ok).push(d);
+  }
+  const top = y(HER_HIGH - shift), bot = y(HER_LOW - shift);
   return (
     <svg className="xm-spark" viewBox={'0 0 ' + W + ' ' + H} preserveAspectRatio="none">
       <rect x={0} y={top} width={W} height={Math.max(0, bot - top)} className="xm-spark-band" />
@@ -67,18 +79,28 @@ export function EditSheet({ id, onClose }: { id: string; onClose: () => void }) 
   const [sel, setSel] = useState<number | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  const [measuring, setMeasuring] = useState(false);
   const savedOps = useRef('[]');
   const savedKey = useRef(0);
 
   useEffect(() => {
     let alive = true;
+    setErr(null);
+    // 后端要先摸清分轨、还可能等修音进程起来，给个上限，别让用户对着「正在读音高」干等
+    const timer = setTimeout(() => { if (alive) setErr('修音进程太久没回话。第一次打开要等它启动，几十秒；还不行就点重试。'); }, 45_000);
     api.edit(id).then((x) => {
       if (!alive) return;
-      setD(x); setOps(x.state.ops); setKey(x.state.key);
+      setMeasuring(false); setD(x); setOps(x.state.ops); setKey(x.state.key);
       savedOps.current = JSON.stringify(x.state.ops); savedKey.current = x.state.key;
-    }).catch((e: any) => alive && setErr(e?.message ?? String(e)));
-    return () => { alive = false; };
-  }, [id]);
+    }).catch((e: any) => {
+      if (!alive) return;
+      // 这首以前没留音高，后端在后台补测：隔几秒自己再问一次，别当成错误
+      if (e?.measuring) { setMeasuring(true); clearTimeout(timer); setTimeout(() => { if (alive) setTick((t) => t + 1); }, 4000); return; }
+      setErr(e?.message ?? String(e));
+    }).finally(() => clearTimeout(timer));
+    return () => { alive = false; clearTimeout(timer); };
+  }, [id, tick]);
 
   const raw = useMemo(() => (d ? decode(d.raw) : null), [d]);
   const plan = useMemo(() => (d?.plan ? decode(d.plan) : null), [d]);
@@ -98,12 +120,13 @@ export function EditSheet({ id, onClose }: { id: string; onClose: () => void }) 
         const hi = Math.max(...pool.map((n) => n.midi));
         span = noteName(lo) === noteName(hi) ? noteName(lo) : noteName(lo) + '–' + noteName(hi);
         // 按「时长」算：超过一半的时间真在她的音域外才标，扫过去的低音不算
-        const bad = pool.filter((n) => n.midi < HER_LOW - 0.5 || n.midi > HER_HIGH + 0.5);
+        // 判定要算上整首移调：她实际唱的是 midi + key（音名仍按原调显示）
+        const bad = pool.filter((n) => n.midi + key < HER_LOW - 0.5 || n.midi + key > HER_HIGH + 0.5);
         outRange = bad.reduce((s, n) => s + (n.b - n.a), 0) * 2 >= pool.reduce((s, n) => s + (n.b - n.a), 0);
       }
       return { l, span, outRange };
     });
-  }, [d, notes]);
+  }, [d, notes, key]);
 
   const dirty = JSON.stringify(ops) !== savedOps.current || key !== savedKey.current;
 
@@ -150,6 +173,7 @@ export function EditSheet({ id, onClose }: { id: string; onClose: () => void }) 
           <div className="xm-warn is-bad">
             {err}
             {err.includes('重学') ? <div className="xm-sub" style={{ marginTop: 6 }}>这首是以前学的，没留下修音要用的分轨；回歌库用「学一首」重学一遍就能修。</div> : null}
+            {err.includes('重学') ? null : <button className="xm-btn xm-btn-sm" style={{ marginTop: 8 }} onClick={() => setTick((t) => t + 1)}>重试</button>}
           </div>
         ) : null}
 
@@ -160,6 +184,9 @@ export function EditSheet({ id, onClose }: { id: string; onClose: () => void }) 
               <button className="xm-btn xm-btn-sm" onClick={() => setKey((k) => Math.max(-24, k - 1))}>−</button>
               <b className="xm-edit-key">{key > 0 ? '+' : ''}{key}</b>
               <button className="xm-btn xm-btn-sm" onClick={() => setKey((k) => Math.min(24, k + 1))}>＋</button>
+              {d ? (key === d.state.autoKey
+                ? <span className="xm-sub" style={{ margin: 0 }}>学的时候自动选的</span>
+                : <button className="xm-btn xm-btn-sm" onClick={() => setKey(d.state.autoKey)}>回到自动（{d.state.autoKey > 0 ? '+' : ''}{d.state.autoKey}）</button>) : null}
               <button className="xm-btn xm-btn-sm" disabled={!ops.length} onClick={() => { setOps((o) => o.slice(0, -1)); setNote(null); }}>撤销</button>
               <button className="xm-btn xm-btn-sm" disabled={!rows.length} onClick={() => void shuffle()}>{busy === '试听' ? '渲染中…' : '试听这句'}</button>
               <button className={'xm-btn xm-btn-sm' + (dirty ? ' xm-btn-primary' : '')} disabled={!dirty || busy === '保存'} onClick={() => void save()}>{busy === '保存' ? '在存…' : '保存并重唱'}</button>
@@ -176,7 +203,7 @@ export function EditSheet({ id, onClose }: { id: string; onClose: () => void }) 
                     {r.span}
                   </span>
                   {r.outRange ? <span className="xm-edit-badge">出音域</span> : null}
-                  {f0 ? <PitchSpark f0={f0} start={r.l.start} end={r.l.end} /> : null}
+                  {f0 ? <PitchSpark f0={f0} start={r.l.start} end={r.l.end} shift={key} /> : null}
                   {i === sel ? (
                     <span className="xm-edit-ops" onClick={(e) => e.stopPropagation()}>
                       <button className="xm-btn xm-btn-sm" onClick={() => apply({ ...spanOf(r.l), kind: 'shift', semitones: -1 })}>−半音</button>
@@ -191,7 +218,7 @@ export function EditSheet({ id, onClose }: { id: string; onClose: () => void }) 
             </div>
             <div className="xm-sub" style={{ marginTop: 10 }}>点一句展开操作；改完点「保存并重唱」，整首会重新唱一遍（约 20 秒）。</div>
           </>
-        ) : (!err ? <div className="xm-empty">正在读音高…</div> : null)}
+        ) : (!err ? <div className="xm-empty">{measuring ? '这首以前没留音高，正在现场测一次，要一两分钟…' : '正在读音高…（第一次打开要等修音进程启动，几十秒）'}</div> : null)}
       </div>
     </div>
   );

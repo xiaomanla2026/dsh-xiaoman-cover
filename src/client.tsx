@@ -228,7 +228,8 @@ function mountMiniBar(): () => void {
     const s = engine.getState();
     if (!s.current) { host.style.display = 'none'; return; }
     if (s.playing) hidden = false;
-    host.style.display = hidden ? 'none' : 'flex';
+    // 插件面板里有自己的播放条（.xm-mini），这里躲开，别两条一起出现
+    host.style.display = hidden || document.querySelector('.xm-root') ? 'none' : 'flex';
     title.textContent = s.current.title || '正在播放';
     play.textContent = s.playing ? '⏸' : '▶';
     if (!dragging) {
