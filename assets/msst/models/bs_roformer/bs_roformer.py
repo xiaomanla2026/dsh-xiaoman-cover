@@ -92,7 +92,8 @@ class Attention(Module):
             dropout=0.,
             rotary_embed=None,
             flash=True,
-            pope_embed=None
+            pope_embed=None,
+            use_shared_bias=False
     ):
         super().__init__()
         self.heads = heads
@@ -107,12 +108,12 @@ class Attention(Module):
         self.attend = Attend(flash=flash, dropout=dropout)
 
         self.norm = RMSNorm(dim)
-        self.to_qkv = nn.Linear(dim, dim_inner * 3, bias=False)
+        self.to_qkv = nn.Linear(dim, dim_inner * 3, bias=use_shared_bias)
 
         self.to_gates = nn.Linear(dim, heads)
 
         self.to_out = nn.Sequential(
-            nn.Linear(dim_inner, dim, bias=False),
+            nn.Linear(dim_inner, dim, bias=use_shared_bias),
             nn.Dropout(dropout)
         )
 
@@ -212,6 +213,7 @@ class Transformer(Module):
             pope_embed=None,
             flash_attn=True,
             linear_attn=False,
+            use_shared_bias=False,
     ):
         super().__init__()
         self.layers = ModuleList([])
@@ -233,7 +235,8 @@ class Transformer(Module):
                     dropout=attn_dropout,
                     rotary_embed=rotary_embed,
                     pope_embed=pope_embed,
-                    flash=flash_attn
+                    flash=flash_attn,
+                    use_shared_bias=use_shared_bias
                 )
 
             self.layers.append(ModuleList([
@@ -397,6 +400,7 @@ class BSRoformer(Module):
             use_torch_checkpoint=False,
             skip_connection=False,
             use_pope: bool = False,
+            use_shared_bias: bool = False,
     ):
         super().__init__()
 
@@ -416,6 +420,7 @@ class BSRoformer(Module):
             ff_dropout=ff_dropout,
             flash_attn=flash_attn,
             norm_output=False,
+            use_shared_bias=use_shared_bias,
         )
 
         if use_pope:

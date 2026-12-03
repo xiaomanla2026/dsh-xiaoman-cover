@@ -165,6 +165,14 @@ def convert(cfg: dict, source: Path, out: Path, key: int) -> dict:
         fit_rate(dst, sf.info(str(src)).samplerate)
         return json.loads(rows[-1]) if rows else {}
 
+    # 2026-12-04: 整首一次喂引擎会撑爆显存（4 分钟双声道浮点 wav 有 89MB），
+    # 引擎在推理中途被系统杀掉，桥只看到 fetch failed，插件报“没有错误输出”。
+    # 没配 chunkSec 时，超过 90 秒的歌自动按 60 秒分段（峰值显存只跟一段走）。
+    if chunk <= 0:
+        _info = sf.info(str(source))
+        if _info.duration and _info.duration > 90:
+            chunk = 60.0
+
     if chunk > 0:
         data, sr = sf.read(str(source), dtype="float32")
         if getattr(data, "ndim", 1) > 1:

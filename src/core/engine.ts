@@ -62,6 +62,7 @@ class Engine {
   private seenDone = new Set<string>();
   private jobsLoaded = false;
   private lastCommand = -1;
+  private toastTimer = 0;
   /** Fetch the whole song as a blob before playing: streaming audio often ignores seeks, a blob can always scrub */
   private blobUrl: string | null = null;
   /** Two panel instances (two windows/tabs) each have a player, and playing both means double audio: whoever starts first holds it, and newcomers yield when they receive it */
@@ -112,7 +113,10 @@ class Engine {
       }
       if (this.lastCommand < 0) this.lastCommand = 0;
       const fresh = jobs.filter((j) => j.state === 'done' && !this.seenDone.has(j.id));
-      const failed = jobs.filter((j) => j.state === 'failed' && !this.seenDone.has(j.id));
+      // 只提示「刚刚」失败的：jobs.json 里躺着的历史失败记录不该每次打开页面又弹一遍
+      const now = Date.now();
+      const failed = jobs.filter((j) => j.state === 'failed' && !this.seenDone.has(j.id)
+        && now - Number((j as { endedAt?: number }).endedAt ?? 0) < 10 * 60_000);
       for (const j of [...fresh, ...failed]) this.seenDone.add(j.id);
       this.set({ jobs, learnMissing: missing });
       // the first fetch is old history; do not show a toast
@@ -132,7 +136,13 @@ class Engine {
   };
 
   notify(text: string, songId?: string): void {
-    this.set({ toast: { id: Date.now(), text, ...(songId ? { songId } : {}) } });
+    const id = Date.now();
+    this.set({ toast: { id, text, ...(songId ? { songId } : {}) } });
+    // 提示会自己消失：6 秒后清掉；这期间又来了新提示就不动它
+    window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => {
+      if (this.getState().toast?.id === id) this.set({ toast: null });
+    }, 6000);
   }
 
   /** Learned: play it right away if idle; otherwise queue it next and show a toast */

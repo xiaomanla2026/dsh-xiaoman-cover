@@ -131,9 +131,9 @@
     {
       "id": "whisper-large-v3",
       "step": "lyrics",
-      "name": "Whisper large-v3（听歌词）",
+      "name": "Whisper large-v3（兜底·听歌词）",
       "license": "MIT（OpenAI Whisper，faster-whisper 转换）",
-      "note": "听她唱的是什么词，用来挑对的歌词版本、对时间。",
+      "note": "兜底用：设置里 Qwen3-ASR 三件套（ASR 程序 / 模型 / 对时间模型）缺件时才走它。齐全时听词对时用的是 Qwen3-ASR 1.7B + Qwen3-ForcedAligner 0.6B，不下载这个也能用。",
       "files": [
         {
           "name": "model.bin",

@@ -21,6 +21,8 @@ interface StudioState {
   voice: string | null;
   mirror: boolean;
   paths: Record<string, string>;
+  /** 歌词实际走哪条线：Qwen3-ASR + 对齐器（首选）/ whisper.cpp / faster-whisper 兜底 */
+  asr?: { route: 'qwen' | 'whisper-cpp' | 'faster-whisper'; missing?: string[] };
 }
 
 const gb = (b: number) => (b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB');
@@ -413,14 +415,23 @@ export function StudioSheet({ onClose }: { onClose: () => void }) {
             const use = cur?.use;
             if (!use) return null;
             const nm = (id: string | null) => (id ? s.models.find((m) => m.id === id)?.name ?? id : '');
+            const svc = (use as { svc?: { step?: number; chunkSec?: number } }).svc;
+            // 货架上的 whisper-large-v3 只是兜底名；真正跑的是设置里那三件套（Qwen3-ASR + 强制对齐）
+            const showLyrics = (id: unknown, route?: string) => {
+              if (!id) return '关';
+              if (route === 'qwen') return 'Qwen3-ASR 1.7B + 对齐器 0.6B';
+              if (route === 'whisper-cpp') return 'Whisper（Vulkan，兜底）';
+              if (route === 'faster-whisper') return 'faster-whisper（兜底）';
+              return nm(String(id));
+            };
             const rows: Array<[string, string]> = [
               ['分离', nm(use.separate) || '不分离'],
               ['拆主唱', use.karaoke ? nm(use.karaoke) : '不拆（和声留着）'],
               ['去混响', use.dereverb ? nm(use.dereverb) : '不去'],
               ['修音', use.pitch ? '开（自动修正音高）' : '关'],
               ['整首定调', use.key === 'none' ? '不移调' : use.key === 'auto' ? '自动' : '定 ' + use.key + ' 个半音'],
-              ['听词对时', use.lyrics ? nm(use.lyrics) : '关'],
-              ['换声', 'SVC 桥（DDSP-SVC 6.3）'],
+              ['听词对时', showLyrics(use.lyrics, s.asr?.route)],
+              ['换声', 'SVC 桥（DDSP-SVC 6.3）' + (svc?.step ? ` · ${svc.step} 步` : ' · 模型默认 25 步') + (svc?.chunkSec ? ` · ${svc.chunkSec} 秒一段` : ' · 整首一次')],
             ];
             return (
               <div className="xm-recipe-detail">
@@ -428,6 +439,16 @@ export function StudioSheet({ onClose }: { onClose: () => void }) {
                 {rows.map(([k, v]) => (
                   <div key={k} className="xm-recipe-row"><span>{k}</span><b>{v}</b></div>
                 ))}
+                {svc?.step ? (
+                  <div className="xm-warn is-tip" style={{ marginTop: 10 }}>
+                    换声按 <b>{svc.step} 步</b>扩散{svc.chunkSec ? `、${svc.chunkSec} 秒一段` : ''}：实测 60 秒一段，{svc.step >= 40 ? '50 步约 37 秒' : '25 步约 20 秒'}。显卡够就保持 {svc.step} 步，气声和尾音更细；赶时间切「快速」。这个参数不填时，引擎用它自带的 25 步。
+                  </div>
+                ) : null}
+                {s.asr?.route !== 'qwen' && use.lyrics ? (
+                  <div className="xm-warn" style={{ marginTop: 10 }}>
+                    听词现在没用 Qwen：{s.asr?.missing?.length ? `缺 ${s.asr.missing.map((f) => f.split(/[\\/]/).pop()).join('、')}` : '三件套没配齐'}，会退回 {s.asr?.route === 'whisper-cpp' ? 'Whisper（Vulkan）' : 'faster-whisper'}。要 Qwen 路线就在下面「路径」里把 ASR 程序 / 模型 / 对时间模型填好。
+                  </div>
+                ) : null}
                 {use.steps?.length ? <div className="xm-sub">这条链路是自定义的 {use.steps.length} 步，顺序在下面「高级」里看。</div> : null}
               </div>
             );

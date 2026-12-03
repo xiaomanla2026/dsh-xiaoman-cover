@@ -48,12 +48,20 @@ engine = "dsvc"
 try:
     audio = post_multipart(SVC, {"pitch": str(int(args.key)), **({"inferStep": str(args.step)} if getattr(args, "step", 0) else {})}, "file", "input.wav", raw)
 except Exception as exc:  # Bridge down / timeout / 5xx: degrade to no voice conversion
+    # 5xx 时 urllib 只给一句 "HTTP Error 500"，真正原因在响应体里（桥返回 {"error": "..."}）
+    detail = ""
+    try:
+        body = getattr(exc, "read", None)
+        if callable(body):
+            detail = body().decode("utf-8", "replace").strip()[:300]
+    except Exception:
+        pass
     msg = str(exc).lower()
     if any(k in msg for k in ("out of memory", "oom", "memory access", "hip error", " 400")):
         sys.stderr.write("换声显存不够，换更小的分段重试\n")
         sys.exit(3)
     # Zero-config works: without a bridge use the separated lead; learning still completes, just in the original singer's timbre
-    sys.stderr.write("换声桥不可用（" + str(exc) + "），本次不换声，直接用分离出的主唱\n")
+    sys.stderr.write("换声桥不可用（" + str(exc) + ("：" + detail if detail else "") + "），本次不换声，直接用分离出的主唱\n")
     audio = raw
     engine = "passthrough"
 

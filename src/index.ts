@@ -155,11 +155,13 @@ export interface Settings {
   voice: string | null;
   /** model mirror (ours on ModelScope); empty = use the one written in the catalog */
   mirror: string;
+  /** 第一次安装后的引导提示看过没有；只在第一次打开插件时弹一次 */
+  tourSeen: boolean;
   /** local toolchain path (empty = bundled default) */
   paths: ToolPaths;
 }
 
-const DEFAULTS: Settings = { libraries: [], python: '', config: '', remote: '', maxSec: 600, songsDir: '', recipe: { id: 'recommended' }, voice: null, mirror: '', paths: EMPTY_PATHS };
+const DEFAULTS: Settings = { libraries: [], python: '', config: '', remote: '', maxSec: 600, songsDir: '', recipe: { id: 'recommended' }, voice: null, mirror: '', paths: EMPTY_PATHS, tourSeen: false };
 
 // 2026-12-03 改名为 dsh-xiaoman-cover：用自己的家目录；DSH_SING_HOME 可以覆盖。
 const dataDir = (() => {
@@ -187,6 +189,7 @@ function normalize(raw: any): Settings {
     recipe: raw?.recipe && typeof raw.recipe.id === 'string' ? { id: raw.recipe.id, ...(raw.recipe.custom ? { custom: raw.recipe.custom } : {}) } : DEFAULTS.recipe,
     voice: typeof raw?.voice === 'string' && raw.voice ? raw.voice : null,
     mirror: str(raw?.mirror, DEFAULTS.mirror),
+    tourSeen: raw?.tourSeen === true,
     paths: {
       msstPython: str(raw?.paths?.msstPython, EMPTY_PATHS.msstPython),
       msstHome: str(raw?.paths?.msstHome, EMPTY_PATHS.msstHome),
@@ -684,6 +687,12 @@ export function apply(ctx: HostContext): void {
     if (!(await stat(file).then((s) => s.isFile(), () => false))) return json({ ok: false, error: '没有这个文件' }, 404);
     const type = ASSET_TYPES[name.slice(name.lastIndexOf('.')).toLowerCase()] ?? 'application/octet-stream';
     return new Response(await readFile(file), { headers: { 'content-type': type, 'cache-control': 'private, max-age=600' } });
+  });
+
+  // 第一次安装的引导提示：看过一次就记下来，之后不再弹
+  route('/api/dsh-xiaoman-cover/tour', ['POST'], async () => {
+    if (!settings.tourSeen) { settings = { ...settings, tourSeen: true }; await save(); }
+    return json({ ok: true });
   });
 
   route('/api/dsh-xiaoman-cover/settings', ['GET', 'POST'], async (request) => {

@@ -81,7 +81,9 @@ export function chainOf(use: RecipeUse): Array<{ id: string; params?: Record<str
 /** build the prepare.py config; throw a human-readable message when something is missing */
 /** Chunk length for voice conversion: long songs convert piece by piece so VRAM follows the piece, not the song. */
 function svcFor(use: RecipeUse, setup: Setup): { step?: number; chunkSec?: number } {
-  const svc: { step?: number; chunkSec?: number } = { ...(use.svc ?? {}) };
+  // 整首一次性喂给引擎：4 分钟的双声道浮点 wav 有 89MB，显存会跟着整首歌涨，
+  // 引擎在推理中途直接被杀（桥只看到 fetch failed，插件报“没有错误输出”）。默认按 60 秒分段，够了可以自己改。
+  const svc: { step?: number; chunkSec?: number } = { chunkSec: 60, ...(use.svc ?? {}) };
   const mem = setup.gpu?.memoryMB ?? 0;
   if (svc.chunkSec && mem > 0 && mem < 12000) svc.chunkSec = mem < 9000 ? 45 : 75;
   return svc;

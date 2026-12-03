@@ -51,7 +51,8 @@ function log(...args) {
 /** 串行队列：引擎一次只吃一句。 */
 let chain = Promise.resolve();
 function enqueue(fn) {
-  const next = chain.then(fn, fn);
+  busy += 1;
+  const next = chain.then(fn, fn).finally(() => { busy -= 1; });
   chain = next.then(() => undefined, () => undefined);
   return next;
 }
@@ -63,6 +64,8 @@ let engineReady = false;
 let ckptOverride = '';
 let warming = null;
 let lastUsed = 0;
+/** 排队中/进行中的换声数：有活的时候不能按“闲置”停引擎 */
+let busy = 0;
 let lastError = null;
 
 async function probe() {
@@ -164,6 +167,9 @@ async function convert(buf, key, f0) {
 setInterval(() => {
   // 复用的外部引擎也要算：engine 是 null 但 enginePid 有值，一样退掉，不然它一直占着显存
   if (!engineReady) return;
+  // 正在换声时不能停：整首 4 分钟的歌 DDSP-SVC 6.3 要 5 分钟以上，而 lastUsed 只在请求开始那一刻刷新过，
+  // 闲置计时会在转换中途把引擎杀掉（引擎没了 → fetch failed → 插件静默降级成原唱）。
+  if (busy > 0) { lastUsed = Date.now(); return; }
   // 刚起还没用过：从现在开始算闲置。否则 lastUsed=0 会被算成闲置了一辈子，模型刚加载完就被停掉
   if (!lastUsed) { lastUsed = Date.now(); return; }
   const idle = Date.now() - lastUsed;
@@ -235,9 +241,11 @@ const server = createServer(async (req, res) => {
     if (engine) { try { engine.kill(); } catch {} }
     engine = null;
     engineReady = false;
-    log('ckpt -> ' + ckpt + '，后台重新加载');
-    void ensureEngine().catch((e) => log('reload failed ' + String((e && e.message) || e)));
-    return json(200, { ok: true, ckpt, warm: 'background' });
+    // 只换模型、不在这里把引擎拉起来：学歌前插件会先 restSvc（让出显存），
+    // 这里再起一个 18GB 的引擎就会和分离/去混响抢显存（实测会把引擎撑死）。
+    // 真正的加载推迟到下一次 /convert。
+    log('ckpt -> ' + ckpt + '（下次换声时加载）');
+    return json(200, { ok: true, ckpt, warm: false });
   }
 
   if (req.method === 'POST' && url === '/f0') {

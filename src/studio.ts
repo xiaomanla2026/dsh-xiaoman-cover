@@ -305,6 +305,7 @@ export class Studio {
       voice: (await this.voices.get(this.settings().voice))?.id ?? null,
       paths: this.settings().paths,
       asr: this.asrRoute(),
+      tourSeen: this.settings().tourSeen === true,
       mirror: !!this.mirror,
     };
   }

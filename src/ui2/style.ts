@@ -220,6 +220,27 @@ export const CSS = `
 .xm-warn { padding: 10px 14px; border-radius: 14px; font-size: 12px; line-height: 1.6; margin-bottom: 12px; background: rgba(240, 160, 60, .14); color: #8a5a10; box-shadow: inset 0 0 0 1px rgba(240,160,60,.28); }
 .xm-night .xm-warn { color: #ffd291; background: rgba(240,160,60,.12); }
 .xm-warn.is-bad { background: rgba(229, 72, 77, .12); color: #a3262a; box-shadow: inset 0 0 0 1px rgba(229,72,77,.3); }
+.xm-tour { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(12, 16, 32, .46); backdrop-filter: blur(6px); }
+.xm-tour-card { width: min(720px, 94vw); max-height: 88vh; overflow: auto; padding: 26px 30px 22px; border-radius: 22px; background: #fff; color: #24304a; box-shadow: 0 24px 60px rgba(10, 16, 32, .28); line-height: 1.75; }
+.xm-tour-h { font-size: 20px; font-weight: 700; letter-spacing: .3px; }
+.xm-tour-lead { margin: 6px 0 4px; font-size: 13px; color: #5a6784; }
+.xm-tour-sec { margin: 18px 0 6px; font-size: 14px; font-weight: 700; color: #2f3f74; }
+.xm-tour-p { margin: 0; font-size: 13px; color: #3d4863; }
+.xm-tour-list { margin: 0; padding-left: 20px; font-size: 13px; color: #3d4863; }
+.xm-tour-list li { margin: 4px 0; }
+.xm-tour-list code { padding: 1px 6px; border-radius: 6px; background: rgba(47, 63, 116, .09); font-size: 12px; }
+.xm-tour-ok { margin-top: 22px; width: 100%; padding: 12px; border: 0; border-radius: 14px; background: var(--accent, #2f3f74); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
+.xm-tour-ok:hover { filter: brightness(1.06); }
+.xm-tour-list { font-size: 13px; }
+.xm-tour-sec + .xm-tour-p { margin-top: -2px; }
+.xm-tour-foot { margin-top: 8px; text-align: center; font-size: 11px; color: #8a94ab; }
+.xm-night .xm-tour { background: rgba(4, 7, 16, .62); }
+.xm-night .xm-tour-card { background: #141a2b; color: #dfe6f6; box-shadow: 0 24px 60px rgba(0, 0, 0, .55); }
+.xm-night .xm-tour-lead, .xm-night .xm-tour-list, .xm-night .xm-tour-p { color: #aab6d2; }
+.xm-night .xm-tour-sec { color: #cfe0ff; }
+.xm-night .xm-tour-list code { background: rgba(120, 150, 255, .16); }
+.xm-warn.is-tip { background: rgba(47, 63, 116, .08); color: #2f3f74; box-shadow: inset 0 0 0 1px rgba(47,63,116,.18); }
+.xm-night .xm-warn.is-tip { background: rgba(120, 150, 255, .12); color: #cfe0ff; box-shadow: inset 0 0 0 1px rgba(120,150,255,.25); }
 .xm-night .xm-warn.is-bad { color: #ffb4b6; }
 
 /* toast */

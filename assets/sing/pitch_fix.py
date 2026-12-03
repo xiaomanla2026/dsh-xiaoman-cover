@@ -48,8 +48,9 @@ def bridge_f0(x: np.ndarray, url: str = "") -> np.ndarray:
     body = (("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"in.wav\"\r\n"
              "Content-Type: audio/wav\r\n\r\n").encode() + buf.getvalue()
             + ("\r\n--" + boundary + "--\r\n").encode())
-    req = urllib.request.Request(base + "/f0", data=body, headers={"x-svc-token": token},
-                                 headers={"Content-Type": "multipart/form-data; boundary=" + boundary})
+    req = urllib.request.Request(base + "/f0", data=body,
+                                 headers={"x-svc-token": token,
+                                          "Content-Type": "multipart/form-data; boundary=" + boundary})
     with urllib.request.urlopen(req, timeout=600.0) as r:
         j = json.loads(r.read().decode("utf-8"))
     arr = np.frombuffer(base64.b64decode(j["f0"]), dtype=np.float32).astype(np.float64)
