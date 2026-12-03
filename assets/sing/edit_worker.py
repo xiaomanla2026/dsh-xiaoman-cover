@@ -75,8 +75,9 @@ def post_svc(path: str, wav: bytes, fields: dict, timeout: float = 300.0) -> byt
                "Content-Type: audio/wav\r\n\r\n").encode())
     out.write(wav)
     out.write(("\r\n--" + boundary + "--\r\n").encode())
-    req = urllib.request.Request(SVC + path, data=out.getvalue(), headers={"x-svc-token": SVC_TOKEN},
-                                 headers={"Content-Type": "multipart/form-data; boundary=" + boundary})
+    req = urllib.request.Request(SVC + path, data=out.getvalue(),
+                                 headers={"x-svc-token": SVC_TOKEN,
+                                          "Content-Type": "multipart/form-data; boundary=" + boundary})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
 

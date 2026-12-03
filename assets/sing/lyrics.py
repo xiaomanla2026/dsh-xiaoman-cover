@@ -218,7 +218,11 @@ def _cli_run(y16k: np.ndarray, cli: str, ggml: str, extra: list[str]) -> str:
         wav = Path(td) / "in.wav"
         sf.write(str(wav), np.asarray(y16k, dtype=np.float32), SR, subtype="PCM_16")
         cmd = [cli, "-m", ggml, "-f", str(wav), "-np", "-nt", *extra]
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
+        except subprocess.TimeoutExpired:
+            # 2026-12-03: whisper on AMD Vulkan can take 5+ minutes for one song; lyrics must not hold a finished song hostage
+            raise RuntimeError("whisper-cli 补歌词超过 4 分钟，先跳过歌词")
         if r.returncode != 0:
             tail = (r.stderr or r.stdout or "").strip().splitlines()
             raise RuntimeError("whisper-cli 失败：" + (tail[-1] if tail else f"退出码 {r.returncode}"))
@@ -439,7 +443,7 @@ def align(texts: list[str], heard: list[tuple[str, float, float]]) -> tuple[list
 # then whisper does word-level timing; if alignment fails, interpolate from neighbours. It is only a stage text PV, does not affect the product or delivery.
 # dictation / timing goes through audio.cpp (Qwen3-ASR + ForcedAligner). Path priority: env vars > <data dir>/asr/ convention;
 # if any of the three files is missing, fall back to whisper (whisper.cpp or faster-whisper) so nobody else is affected.
-HOME = Path(os.environ.get("DSH_SING_HOME") or (Path.home() / ".dsh" / "dsh-singinglab"))
+HOME = Path(os.environ.get("DSH_SING_HOME") or (Path.home() / ".dsh" / "dsh-xiaoman-cover"))
 ASR_CLI = os.environ.get("DSH_SING_ASR_CLI") or str(HOME / "asr" / "audiocpp_cli.exe")
 ASR_MODEL = os.environ.get("DSH_SING_ASR_MODEL") or str(HOME / "asr" / "qwen3-asr-1.7b-q8_0.gguf")
 ASR_ALIGNER = os.environ.get("DSH_SING_ALIGNER") or str(HOME / "asr" / "qwen3-forced-aligner-0.6b-q8_0.gguf")

@@ -1,5 +1,5 @@
 /**
- * dsh-xiaoman-sing 网页端：
+ * dsh-xiaoman-cover 网页端：
  *   - 侧栏「唱歌」入口 → 播放器（ui/App.tsx）
  *   - 对话里 music_* 工具的卡片：一行说她在干什么，加一个「去唱歌」按钮（切到播放器，不换会话）
  *   - 播放器引擎一进 DSH 就开始听：对话里说「放晴天」、学会一首歌，不打开唱歌页面也能放出来
@@ -7,11 +7,11 @@
  */
 
 import React, { useState } from 'react';
-import { App } from './ui/App';
-import { getEngine } from './ui/engine';
-import { CSS } from './ui/style';
+import { App2 } from './ui2/App';
+import { TOOLCARD_CSS } from './ui2/style';
+import { getEngine } from './core/engine';
 
-export const PANEL_ID = 'dsh-xiaoman-sing';
+export const PANEL_ID = 'dsh-xiaoman-cover';
 
 export const inject = ['slots', 'layout'];
 
@@ -67,7 +67,7 @@ function mountMiniBar(): () => void {
     b.textContent = text;
     b.title = tip;
     Object.assign(b.style, {
-      cursor: 'pointer', border: '0', background: 'rgba(110,150,255,.16)', color: '#dbe6ff',
+      cursor: 'pointer', border: '0', background: 'rgba(58,76,140,.55)', color: '#dbe6ff',
       borderRadius: '9px', width: '26px', height: '26px', fontSize: '12px', lineHeight: '1', padding: '0', flex: 'none',
     });
     b.addEventListener('click', onClick);
@@ -77,6 +77,38 @@ function mountMiniBar(): () => void {
   const play = mk('⏸', '播放 / 暂停', () => engine.toggle());
   const next = mk('⏭', '下一首', () => engine.step(1));
   const stop = mk('■', '停止（回到开头）', () => engine.stop());
+  const volPop = document.createElement('div');
+  Object.assign(volPop.style, {
+    position: 'absolute', right: '44px', bottom: '50px', width: '38px', height: '118px',
+    borderRadius: '14px', background: 'rgba(12,20,40,.94)',
+    boxShadow: '0 14px 34px -14px rgba(0,0,0,.75), inset 0 0 0 1px rgba(140,170,255,.2)',
+    display: 'none', alignItems: 'center', justifyContent: 'center', zIndex: '2',
+  });
+  const volRange = document.createElement('input');
+  volRange.type = 'range';
+  volRange.min = '0';
+  volRange.max = '1';
+  volRange.step = '0.01';
+  volRange.value = String(engine.getState().volume);
+  Object.assign(volRange.style, { width: '94px', transform: 'rotate(-90deg)', accentColor: '#6a7fe0', cursor: 'pointer' });
+  volRange.addEventListener('input', () => {
+    engine.setVolume(Number(volRange.value));
+    vol.textContent = engine.getState().volume > 0 ? '🔊' : '🔇';
+  });
+  volPop.setAttribute('data-nodrag', '1');
+  volPop.append(volRange);
+  host.append(volPop);
+  const vol = mk('🔊', '音量', () => {
+    const open = volPop.style.display !== 'none';
+    if (open) { volPop.style.display = 'none'; return; }
+    const r = host.getBoundingClientRect();
+    const above = r.top > 158;
+    volPop.style.bottom = above ? '50px' : 'auto';
+    volPop.style.top = above ? 'auto' : '50px';
+    volPop.style.display = 'flex';
+    volRange.value = String(engine.getState().volume);
+  });
+
   const close = mk('×', '停止并收起这条', () => { engine.stop(); hidden = true; paint(); });
 
   // 进度：自己画一条，拖动的指针事件挂在 window 上（不吃容器捕获），旁边显示时间
@@ -91,10 +123,76 @@ function mountMiniBar(): () => void {
 
   const btns = document.createElement('div');
   Object.assign(btns.style, { display: 'flex', alignItems: 'center', gap: '6px' });
-  btns.append(prev, play, next, stop, close);
+  btns.append(prev, play, next, vol, stop, close);
   row.append(title, clock);
   host.append(row, btns, bar);
   document.body.append(host);
+  // 可拖动：按住条身任意空白处拖动，位置记在 localStorage
+  (() => {
+    const KEY = 'dsh-xiaoman-cover.mini.pos';
+    host.style.touchAction = 'none';
+    host.style.setProperty('-webkit-app-region', 'no-drag');
+    try {
+      const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (saved && typeof saved.x === 'number') {
+        host.style.left = saved.x + 'px';
+        host.style.top = saved.y + 'px';
+        host.style.right = 'auto';
+        host.style.bottom = 'auto';
+      }
+    } catch {}
+    let moving = false, ox = 0, oy = 0, sx = 0, sy = 0;
+    host.addEventListener('pointerdown', (e) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('button, input, [data-nodrag]') || (bar && bar.contains(t))) return;
+      const r = host.getBoundingClientRect();
+      sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top; moving = true;
+      host.setPointerCapture(e.pointerId);
+      host.style.cursor = 'grabbing';
+    });
+    host.addEventListener('pointermove', (e) => {
+      if (!moving) return;
+      const nx = Math.max(6, Math.min(window.innerWidth - host.offsetWidth - 6, ox + e.clientX - sx));
+      const ny = Math.max(56, Math.min(window.innerHeight - host.offsetHeight - 6, oy + e.clientY - sy));
+      host.style.left = nx + 'px';
+      host.style.top = ny + 'px';
+      host.style.right = 'auto';
+      host.style.bottom = 'auto';
+    });
+    const end = (e: PointerEvent) => {
+      if (!moving) return;
+      moving = false;
+      host.style.cursor = 'grab';
+      try { host.releasePointerCapture(e.pointerId); } catch {}
+      try { localStorage.setItem(KEY, JSON.stringify({ x: parseFloat(host.style.left), y: parseFloat(host.style.top) })); } catch {}
+    };
+    host.addEventListener('pointerup', end);
+    host.addEventListener('pointercancel', end);
+    host.style.cursor = 'grab';
+  })();
+
+    // 跟随主题：.xm-night 挂在 .xm-root 上，这里读 DOM 再套自己的两套色
+    const fillEl = (bar?.firstElementChild?.firstElementChild ?? null) as HTMLElement | null;
+    const applyTheme = () => {
+      const night = !!document.querySelector('.xm-night');
+      host.classList.toggle('is-night', night);
+      host.querySelectorAll('button').forEach((b) => {
+        const el = b as HTMLElement;
+        el.style.background = night ? 'rgba(96,118,208,.34)' : 'rgba(58,76,140,.55)';
+        el.style.color = night ? '#dbe6ff' : '#eaf0ff';
+      });
+      if (fillEl) {
+        fillEl.style.background = night
+          ? 'linear-gradient(90deg, #8b9bf0, #4356b4)'
+          : 'linear-gradient(90deg, #6a7fe0, #46609f)';
+      }
+      host.style.borderColor = night ? 'rgba(150,180,255,.22)' : 'rgba(60,80,140,.35)';
+    };
+    applyTheme();
+    const mo = new MutationObserver(applyTheme);
+    mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+
+
 
   let dragging = false;
   const at = (clientX: number) => {
@@ -143,7 +241,7 @@ function mountMiniBar(): () => void {
   const off = engine.subscribe(paint);
   const timer = window.setInterval(paint, 200);
   paint();
-  return () => { window.clearInterval(timer); off(); host.remove(); };
+  return () => { window.clearInterval(timer); off(); mo.disconnect(); host.remove(); };
 }
 
 const TOOLS = ['music_status', 'music_prepare', 'music_import_voice', 'music_search', 'music_learn', 'music_play',
@@ -192,16 +290,16 @@ function makeToolCard(open: () => void, openEditor: (id: string) => void) {
     const shown = more ? text : lines[0] ?? '';
     const pitchSong = PITCH_TOOLS.has(props.toolName) ? songIdIn(text) : null;
     return (
-      <div className={`sl-toolcard${props.block.isError ? ' is-error' : ''}`}>
-        <span className="sl-toolcard-icon"><DiscIcon size={16} /></span>
-        <div className="sl-toolcard-body">
-          <div className="sl-toolcard-title">{headline(props.toolName, args, done)}{done ? null : <span className="sl-toolcard-dots" />}</div>
-          {shown ? <div className="sl-toolcard-text">{shown}</div> : null}
-          {lines.length > 1 ? <button className="sl-toolcard-more" onClick={() => setMore(!more)}>{more ? '收起' : '详细'}</button> : null}
+      <div className={`xm-toolcard${props.block.isError ? ' is-error' : ''}`}>
+        <span className="xm-toolcard-icon"><DiscIcon size={16} /></span>
+        <div className="xm-toolcard-body">
+          <div className="xm-toolcard-title">{headline(props.toolName, args, done)}{done ? null : <span className="xm-toolcard-dots" />}</div>
+          {shown ? <div className="xm-toolcard-text">{shown}</div> : null}
+          {lines.length > 1 ? <button className="xm-toolcard-more" onClick={() => setMore(!more)}>{more ? '收起' : '详细'}</button> : null}
         </div>
         {pitchSong
-          ? <button className="sl-toolcard-go" onClick={() => openEditor(pitchSong)}>打开修音页</button>
-          : PITCH_TOOLS.has(props.toolName) ? null : <button className="sl-toolcard-go" onClick={open}>去唱歌</button>}
+          ? <button className="xm-toolcard-go" onClick={() => openEditor(pitchSong)}>打开修音页</button>
+          : PITCH_TOOLS.has(props.toolName) ? null : <button className="xm-toolcard-go" onClick={open}>去唱歌</button>}
       </div>
     );
   };
@@ -210,12 +308,13 @@ function makeToolCard(open: () => void, openEditor: (id: string) => void) {
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => {
     const tag = document.createElement('style');
-    tag.dataset.plugin = 'dsh-xiaoman-sing';
-    tag.textContent = CSS;
+    tag.dataset.plugin = 'dsh-xiaoman-cover';
+    tag.textContent = TOOLCARD_CSS;
     document.head.append(tag);
     return () => tag.remove();
-  }, 'dsh-xiaoman-sing styles');
-  ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, App));
+  }, 'dsh-xiaoman-cover styles');
+  const Root: any = App2;
+  ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, Root));
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 3, label: () => '小满的歌' }, DiscIcon));
 
   const Card = makeToolCard(
@@ -225,5 +324,5 @@ export function apply(ctx: ClientContext): void {
   for (const tool of TOOLS) ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({ name: 'tool.call.toolview', key: tool }, Card));
 
   // 播放器引擎常驻：在对话里让她放歌、学会了自动放，都不用先打开唱歌页面
-  ctx.effect(() => { getEngine().startJobs(); return mountMiniBar(); }, 'dsh-xiaoman-sing player');
+  ctx.effect(() => { getEngine().startJobs(); return mountMiniBar(); }, 'dsh-xiaoman-cover player');
 }

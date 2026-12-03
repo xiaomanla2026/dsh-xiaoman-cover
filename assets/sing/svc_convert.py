@@ -22,6 +22,7 @@ SVC_TOKEN = os.environ.get("DSH_SING_SVC_TOKEN") or ""
 ap = argparse.ArgumentParser()
 ap.add_argument("--input", required=True); ap.add_argument("--output", required=True)
 ap.add_argument("--key", type=int, default=0)
+ap.add_argument("--step", type=int, default=0)
 args = ap.parse_args()
 
 
@@ -45,8 +46,12 @@ with open(args.input, "rb") as fh:
 # The bridge expects fields file / pitch (see bridge/server.mjs /convert), not Applio's sample/fPitchChange
 engine = "dsvc"
 try:
-    audio = post_multipart(SVC, {"pitch": str(int(args.key))}, "file", "input.wav", raw)
+    audio = post_multipart(SVC, {"pitch": str(int(args.key)), **({"inferStep": str(args.step)} if getattr(args, "step", 0) else {})}, "file", "input.wav", raw)
 except Exception as exc:  # Bridge down / timeout / 5xx: degrade to no voice conversion
+    msg = str(exc).lower()
+    if any(k in msg for k in ("out of memory", "oom", "memory access", "hip error", " 400")):
+        sys.stderr.write("换声显存不够，换更小的分段重试\n")
+        sys.exit(3)
     # Zero-config works: without a bridge use the separated lead; learning still completes, just in the original singer's timbre
     sys.stderr.write("换声桥不可用（" + str(exc) + "），本次不换声，直接用分离出的主唱\n")
     audio = raw

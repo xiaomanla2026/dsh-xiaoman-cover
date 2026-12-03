@@ -10,7 +10,7 @@
 import { cleanTitle } from './library';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { constants, setPriority } from 'node:os';
+import { constants, setPriority, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -104,6 +104,29 @@ const STEPS: Array<{ step: string; label: string; weight: number }> = [
 const TOTAL = STEPS.reduce((s, x) => s + x.weight, 0);
 const LEARN_TIMEOUT_MS = 25 * 60_000;
 
+/** 2026-12-03: PolarFormer+PoPE once grew to 44 GB and froze Windows; never let a learn child do that again. Cap at 60% of physical RAM, clamped to 6-24 GB. */
+function learnMemLimitMb(): number {
+  const totalMb = Math.round(totalmem() / (1024 * 1024));
+  return Math.max(6 * 1024, Math.min(24 * 1024, Math.round(totalMb * 0.6)));
+}
+
+function watchMemory(child: ChildProcess, onOver: (mb: number) => void): () => void {
+  if (process.platform !== 'win32' || !child.pid) return () => {};
+  const pid = String(child.pid);
+  const timer = setInterval(() => {
+    const ps = spawn('tasklist', ['/FI', 'PID eq ' + pid, '/FO', 'CSV', '/NH'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let buf = '';
+    ps.stdout?.setEncoding('utf8').on('data', (c: string) => { buf += c; });
+    ps.on('error', () => {});
+    ps.on('close', () => {
+      const m = /"([0-9,]+) K"/.exec(buf);
+      const mb = m ? Number(m[1].replace(/,/g, '')) / 1024 : 0;
+      if (mb >= learnMemLimitMb()) onOver(mb);
+    });
+  }, 10_000);
+  return () => clearInterval(timer);
+}
+
 /** stop a learning process: on Windows child.kill() only kills python itself, and the ffmpeg / msst child processes stay in the background eating the GPU for nothing; only taskkill /T uproots them. */
 function killTree(child: ChildProcess): void {
   try {
@@ -151,8 +174,8 @@ export class Learner {
     mkdirSync(options.songsDir, { recursive: true });
     try {
       const saved = JSON.parse(readFileSync(options.stateFile, 'utf8')) as Job[];
-      // re-queue ones that didn't finish last time (DSH was closed)
-      this.jobs = saved.map((j) => (j.state === 'running' ? { ...j, state: 'queued' as const, label: '排队中', progress: 0 } : j));
+      // 2026-12-03: do NOT re-queue unfinished jobs. A crash/OOM loop used to restart itself on every DSH launch and freeze Windows again.
+      this.jobs = saved.map((j) => (j.state === 'running' ? { ...j, state: 'failed' as const, label: '上次没跑完', reason: '上次学歌被中断（重启或崩溃），没有自动续跑；点「重学」再来一次' } : j));
     } catch { /* first run */ }
     void this.next();
   }
@@ -314,7 +337,7 @@ export class Learner {
     const ssh = ['-p', port, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', host];
     const scp = ['-P', port, '-q', '-o', 'BatchMode=yes'];
     const dir = s.config.slice(0, s.config.lastIndexOf('/'));
-    const root = `${dir}/jobs/dsh-xiaoman-sing-${job.id}`;
+    const root = `${dir}/jobs/dsh-xiaoman-cover-${job.id}`;
     writeFileSync(join(out, 'meta.json'), JSON.stringify(meta));
     await run('ssh', [...ssh, `mkdir -p ${root}`]);
     await run('scp', [...scp, audio, join(out, 'meta.json'), `${host}:${root}/`]);
@@ -333,7 +356,8 @@ export class Learner {
       let timedOut = false;
       const timer = setTimeout(() => { timedOut = true; killTree(child); }, LEARN_TIMEOUT_MS);
       this.stopRunning = () => killTree(child);
-      let reason = '', tail = '', buffer = '';
+      let reason = '', tail = '', buffer = '', memOver = 0;
+      const stopMem = watchMemory(child, (mb) => { memOver = Math.round(mb / 1024); killTree(child); });
       child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
         buffer += chunk;
         const lines = buffer.split('\n');
@@ -350,12 +374,17 @@ export class Learner {
         }
       });
       child.stderr.setEncoding('utf8').on('data', (c: string) => { tail = (tail + c).slice(-500); });
-      child.on('error', (err) => { clearTimeout(timer); reject(err); });
+      child.on('error', (err) => { clearTimeout(timer); stopMem(); reject(err); });
       child.on('close', (code) => {
         clearTimeout(timer);
+        stopMem();
+        if (memOver) return reject(new Error('内存超限：学歌程序占用 ' + memOver + ' GB，已自动停下（这个配方不适合这台显卡，换「推荐」配方）'));
         if (code === 0) return resolve();
         if (timedOut) return reject(new Error('学得太久，停了（超过 25 分钟）'));
-        reject(new Error(reason || (code === null ? '学歌进程意外结束' : `学歌程序出错（${code}）：${tail.trim().slice(-200)}`)));
+        const tailText = tail.trim();
+        reject(new Error(reason || (code === null ? '学歌进程意外结束' : tailText
+          ? `学歌程序出错（${code}）：${tailText.slice(-200)}`
+          : `学歌程序出错（${code}），但没有错误输出——多半是显卡显存不够、进程被系统结束了。关掉别的占显存的程序（或换「推荐」配方）再试`)));
       });
     });
   }

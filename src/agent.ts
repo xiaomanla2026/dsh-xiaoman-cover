@@ -13,7 +13,7 @@
  *   music_pitch           pitch editing: inspect the pitches she will sing in a song (one line per lyrics line; with start/end, one line per note)
  *   music_pitch_edit      pitch editing: change pitch (shift, octave, snap, flatten, reset), transpose the whole song; re-sings the whole song after the change (about 20 seconds)
  *   music_pitch_undo      pitch editing: undo the last few steps
- * How to judge and fix pitch is written in the skill singinglab-pitch (read only when needed); edits share the same record as the pitch page, so they are visible and undoable there.
+ * How to judge and fix pitch is written in the skill xiaoman-pitch (read only when needed); edits share the same record as the pitch page, so they are visible and undoable there.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -24,7 +24,7 @@ import { detail, overview, toOp, type PitchChange } from './pitchdesk';
 import { pushCommand, runtime, started } from './runtime';
 import { PITCH_SKILL } from './pitchskill';
 
-export const name = 'dsh-xiaoman-sing-agent';
+export const name = 'dsh-xiaoman-cover-agent';
 export const inject = ['tools'];
 
 interface LiveAgent { followup(message: unknown): void | Promise<void> }
@@ -53,7 +53,7 @@ function tellSession(ctx: AgentContext, job: Job): void {
   const agents = ctx.get?.('agents') as { get?(id: string): LiveAgent | undefined } | undefined;
   const agent = agents?.get?.(job.session);
   if (!agent?.followup) {
-    console.warn(`[dsh-xiaoman-sing] 学完没能告诉会话 ${job.session}：${agents ? '会话不在线' : '拿不到 agents 服务'}`);
+    console.warn(`[dsh-xiaoman-cover] 学完没能告诉会话 ${job.session}：${agents ? '会话不在线' : '拿不到 agents 服务'}`);
     return;
   }
   const took = job.startedAt && job.endedAt ? `（用时 ${clock((job.endedAt - job.startedAt) / 1000)}）` : '';
@@ -63,7 +63,7 @@ function tellSession(ctx: AgentContext, job: Job): void {
       : `[唱歌插件] 《${job.title}》学会了${took}，播放器会自动放（正在放别的就排在下一首）。`
     : `[唱歌插件] 《${job.title}》没学成：${job.reason ?? '原因不明'}`;
   // same as DSH's own user messages: carry id and role, frozen
-  void agent.followup(Object.freeze({ id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'dsh-xiaoman-sing' } }));
+  void agent.followup(Object.freeze({ id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'dsh-xiaoman-cover' } }));
 }
 
 export function apply(ctx: AgentContext): void {
@@ -80,11 +80,11 @@ export function apply(ctx: AgentContext): void {
       off = () => { learner.ended.delete(listener); };
     }).catch(() => { /* don't notify if the plugin isn't up */ });
     return () => { disposed = true; off(); };
-  }, 'dsh-xiaoman-sing: tell the session when a song is learned');
+  }, 'dsh-xiaoman-cover: tell the session when a song is learned');
 
   reg(defineTool({
     name: 'music_status',
-    description: '唱歌插件（dsh-xiaoman-sing）的状态：学歌准备好了没有、还缺什么（环境、模型、她的声音）、显卡、歌库有几首、正在学哪首。用户想听歌、想学歌，或者问唱歌插件怎么样了，先看这个。缺环境或模型就直接 music_prepare，不用问用户（默认就是最好的）；唯一要用户给的是她的声音模型（DDSP-SVC 6.3 训的 .pt）。',
+    description: '唱歌插件（dsh-xiaoman-cover）的状态：学歌准备好了没有、还缺什么（环境、模型、她的声音）、显卡、歌库有几首、正在学哪首。用户想听歌、想学歌，或者问唱歌插件怎么样了，先看这个。缺环境或模型就直接 music_prepare，不用问用户（默认就是最好的）；唯一要用户给的是她的声音模型（DDSP-SVC 6.3 训的 .pt）。',
     parameters: {},
     output: text,
     async execute() {
@@ -280,7 +280,7 @@ export function apply(ctx: AgentContext): void {
 
   reg(defineTool({
     name: 'music_pitch',
-    description: '修音：看一首歌她要唱的音高。不带时间：整首每句歌词一行——时间、唱到哪些音（她实际唱的音，算上了移调）、沙不沙（按她的声音实测）、出没出音域、自动修正改过哪里、改过哪里、这句是第几次出现、在响的段（多半是副歌）还是轻的段。带 start/end（秒）：这一段每个音一行，和原来测到的差多少、比前一个音跳了多少。用户说哪里唱得哑、跑调、高音破了、某句不对，先用这个找到是哪几个音。怎么判断、怎么改见技能 singinglab-pitch。',
+    description: '修音：看一首歌她要唱的音高。不带时间：整首每句歌词一行——时间、唱到哪些音（她实际唱的音，算上了移调）、沙不沙（按她的声音实测）、出没出音域、自动修正改过哪里、改过哪里、这句是第几次出现、在响的段（多半是副歌）还是轻的段。带 start/end（秒）：这一段每个音一行，和原来测到的差多少、比前一个音跳了多少。用户说哪里唱得哑、跑调、高音破了、某句不对，先用这个找到是哪几个音。怎么判断、怎么改见技能 xiaoman-pitch。',
     parameters: {
       song: songParam,
       start: { type: 'number', description: '从第几秒（看一段时带上）' },
@@ -366,5 +366,5 @@ export function apply(ctx: AgentContext): void {
     const skills = ctx.get?.('skills') as SkillRegistry | undefined;
     if (!skills?.register) return () => {};
     return skills.register(PITCH_SKILL);
-  }, 'dsh-xiaoman-sing: pitch skill');
+  }, 'dsh-xiaoman-cover: pitch skill');
 }

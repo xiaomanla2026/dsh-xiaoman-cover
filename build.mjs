@@ -28,7 +28,7 @@ await build({
   jsx: 'automatic',
   external: ['react', 'react/jsx-runtime'],
   minify: true,
-  banner: { js: 'window.__ModuleLoader__.load({id:"dsh-xiaoman-sing",factory:(require)=>{var module={exports:{}};var exports=module.exports;' },
+  banner: { js: 'window.__ModuleLoader__.load({id:"dsh-xiaoman-cover",factory:(require)=>{var module={exports:{}};var exports=module.exports;' },
   footer: { js: 'return module.exports;}});' },
   define: { 'process.env.NODE_ENV': '"production"', __SING_VERSION__: JSON.stringify(pkg.version) },
 });

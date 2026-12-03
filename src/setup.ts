@@ -157,7 +157,7 @@ export class Setup {
   }
 
   /** install from scratch (already-done steps pass quickly); only one run at a time */
-  async install(): Promise<void> {
+  async install(opts: { sep?: boolean; asr?: boolean; dir?: string } = {}): Promise<void> {
     if (this.running) return;
     this.running = true;
     // look at the GPU again on every reinstall (after installing a driver / changing cards, don't keep the stale "no GPU" conclusion)
@@ -231,8 +231,9 @@ export class Setup {
         await cp(this.engineSrc, this.codeDir, { recursive: true });
         return '';
       });
-      await this.step('sep', () => this.installSep());
-      await this.step('asr', () => this.installAsr());
+      await this.step('sep', () => this.installSep({ weights: opts.sep, dir: opts.dir }));
+      if (opts.asr === false) this.mark('asr', 'skipped', '当前配方不用听词组件');
+      else await this.step('asr', () => this.installAsr({ dir: opts.dir }));
       await this.step('bridge', () => this.installBridge());
       await this.step('svc', () => this.installSvc());
       await this.step('check', async () => {
@@ -442,8 +443,9 @@ export class Setup {
 
   /** Lyrics component: audio.cpp's Windows Vulkan package (works on NVIDIA/AMD/Intel, falls back to cpu with CPU only) + two Qwen ggufs.
    *  Failure doesn't affect learning (it falls back to whisper automatically), so mark it skipped and don't abort "one-click prepare". */
-  private async installAsr(): Promise<string | { detail: string; state: StepState }> {
-    const dir = join(this.home, 'asr');
+  private async installAsr(opts: { dir?: string } = {}): Promise<string | { detail: string; state: StepState }> {
+    // 2026-12-03: put it on the drive the user picked for one-click prepare
+    const dir = opts.dir?.trim() ? join(opts.dir.trim(), 'asr') : join(this.home, 'asr');
     const set = this.asrPaths?.();
     if (set && existsSync(set.cli) && existsSync(set.model) && existsSync(set.aligner)) {
       return '设置里已经配好听词路径，不用再下';
@@ -476,12 +478,17 @@ export class Setup {
    * Install separation models: copy MSST's inference code (bundled assets/msst, about 1 MB) to <data dir>/msst/,
    * and download the three weights (six-stem separation / vocal extraction / dereverb, about 3.3 GB) to <data dir>/msst/pretrain/.
    */
-  private async installSep(): Promise<string | { detail: string; state: StepState }> {
-    // one-click prepare only installs into the plugin's own data directory; the user-filled external MSST-GUI directory is read-only (don't overwrite their environment)
+  private async installSep(opts: { weights?: boolean; dir?: string } = {}): Promise<string | { detail: string; state: StepState }> {
+    // 2026-12-03: fast/light recipes only need MSST's inference code; the small PolarFormer weights come from the shelf, so skip the 3.3 GB six-stem download
+    const wantWeights = opts.weights !== false;
+    // one-click prepare installs into the plugin's data directory, or the drive picked on the prepare panel; a user-filled external MSST-GUI directory stays read-only (don't overwrite their environment)
+    const picked = opts.dir?.trim();
     const userDir = this.sepTarget?.()?.trim() ?? '';
-    const dir = join(this.home, 'msst');
+    const dir = picked ? join(picked, 'msst') : join(this.home, 'msst');
+    // a picked install drive wins over a hand-filled MSST directory
+    const useUserDir = !picked && !!userDir && userDir !== dir;
     const pretrain = join(dir, 'pretrain');
-    if (userDir && userDir !== dir && existsSync(join(userDir, 'inference.py')) && existsSync(join(userDir, 'pretrain'))) {
+    if (useUserDir && existsSync(join(userDir, 'inference.py')) && existsSync(join(userDir, 'pretrain'))) {
       return `用你自己的 MSST 目录（${userDir}），不重复装`;
     }
     const src = join(this.engineSrc, '..', 'assets', 'msst');
@@ -489,11 +496,12 @@ export class Setup {
     const modelsOk = SEP_MODELS.every(
       (m) => existsSync(join(pretrain, m.name)) && statSync(join(pretrain, m.name)).size === m.size,
     );
-    if (codeOk && modelsOk) return '分离模型已经装好（六轨分离 + 拆主唱 + 去混响）';
+    if (codeOk && (!wantWeights || modelsOk)) return wantWeights ? '分离模型已经装好（六轨分离 + 拆主唱 + 去混响）' : '分离代码已经放好（权重用配方自带的小模型）';
     if (!existsSync(src)) return { state: 'skipped', detail: '插件包里没带 assets/msst，这个版本装不了分离模型' };
     try {
       await mkdir(pretrain, { recursive: true });
       if (!codeOk) await cp(src, dir, { recursive: true, force: true });
+      if (!wantWeights) return '分离代码放好（快速/轻量配方只下载小模型，不装六轨那 3.3 GB）';
       for (const m of SEP_MODELS) {
         const to = join(pretrain, m.name);
         if (existsSync(to) && statSync(to).size === m.size) continue;
@@ -561,7 +569,14 @@ async function detectGpu(): Promise<Gpu | null> {
   try {
     const out = await run('powershell.exe', ['-NoProfile', '-Command', "Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match 'AMD|Radeon' } | Select-Object -First 1 -ExpandProperty Name"], process.env);
     const name = out.trim();
-    if (name) return { name, memoryMB: 0, driver: '', vendor: 'amd' };
+    let mem = 0;
+    try {
+      // AdapterRAM is 32-bit and caps near 4GB on big cards; the display-adapter class key keeps a 64-bit QWORD (bytes)
+      const q = (await run('powershell.exe', ['-NoProfile', '-Command', "Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0*' -ErrorAction SilentlyContinue | ForEach-Object { $_.'HardwareInformation.qwMemorySize' } | Where-Object { $_ -gt 0 } | Sort-Object -Descending | Select-Object -First 1"], process.env)).trim();
+      const bytes = Number(q);
+      if (Number.isFinite(bytes) && bytes > 0) mem = Math.round(bytes / 1048576);
+    } catch { /* stay 0; the caller then picks the safest chunk size */ }
+    if (name) return { name, memoryMB: mem, driver: '', vendor: 'amd' };
   } catch { /* treat it as absent if we can't find out */ }
   return null;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hostDenied, type HostConnection } from '../src/index';
 
-const req = new Request('http://127.0.0.1:6756/api/dsh-xiaoman-sing/library');
+const req = new Request('http://127.0.0.1:6756/api/dsh-xiaoman-cover/library');
 
 describe('hostDenied 宿主准入', () => {
   it('拿不到 connection 就拒绝', () => {

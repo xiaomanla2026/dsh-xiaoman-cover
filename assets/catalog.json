@@ -27,39 +27,6 @@
       ]
     },
     {
-      "id": "sep-polarformer",
-      "step": "separate",
-      "name": "BS-RoFormer PolarFormer",
-      "license": "MIT（MSST 官方发布）",
-      "note": "把人声和伴奏分开。干净、稳，推荐。用在「快速」链路时：不拆主唱和声、不去混响，有和声的歌可能跑调。",
-      "msst": {
-        "type": "bs_roformer",
-        "config": "model_bs_polarformer_float16.yaml",
-        "checkpoint": "model_bs_polarformer_float16.ckpt",
-        "stem": "vocals"
-      },
-      "files": [
-        {
-          "name": "model_bs_polarformer_float16.ckpt",
-          "size": 102410301,
-          "sha256": "fc8b72c3beb92caad4e14f180979c02ddf18a330182176cf6c7bb0eb6c685e87",
-          "sources": [
-            "{mirror}/sep-polarformer/model_bs_polarformer_float16.ckpt",
-            "https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.20/model_bs_polarformer_float16.ckpt"
-          ]
-        },
-        {
-          "name": "model_bs_polarformer_float16.yaml",
-          "size": 3599,
-          "sha256": "0348205cb562a58e9724870a4cf43e5d2c49ae87258159b2827c4e42ed51b00d",
-          "sources": [
-            "{mirror}/sep-polarformer/model_bs_polarformer_float16.yaml",
-            "https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.20/model_bs_polarformer_float16.yaml"
-          ]
-        }
-      ]
-    },
-    {
       "id": "kara-becruily",
       "step": "karaoke",
       "name": "Mel-RoFormer 拆主唱（becruily）",
@@ -1398,22 +1365,23 @@
     {
       "id": "recommended",
       "name": "推荐",
-      "note": "现在直播里学歌用的这一套，质量最好。",
+      "note": "质量最好，推荐。",
       "use": {
         "separate": "logic-roformer",
         "karaoke": "kara-becruily",
         "dereverb": "derev-anvuew",
         "lyrics": "whisper-large-v3",
         "pitch": true,
-        "key": "auto"
+        "key": "auto",
+        "svc": { "step": 50 }
       }
     },
     {
       "id": "fast",
       "name": "快速",
-      "note": "轻量：只用一个小分离模型（PolarFormer 97MB）再换声音，修音高会修跌八度的地方；下载最少、学得最快。缺点：不拆主唱和声（有和声的歌容易跑调）、不去混响（声音会带点原唱的混响）。",
+      "note": "最快最省，不拆主唱、不去混响。",
       "use": {
-        "separate": "sep-polarformer",
+        "separate": "sep-anvuew",
         "karaoke": null,
         "dereverb": null,
         "lyrics": null,
@@ -1424,14 +1392,15 @@
     {
       "id": "light",
       "name": "轻量",
-      "note": "小模型一套：PolarFormer 分离 + anvuew 拆主唱 + 房间版去混响，约 410MB；不带歌词模型（QQ 音乐有歌词就照样显示，没有就没字幕）。比推荐省 2.9GB，质量差一点，低配机器友好。",
+      "note": "低配友好，省显存，不带歌词；换声 75 秒一段，8G 显卡也能整首换。",
       "use": {
-        "separate": "sep-polarformer",
-        "karaoke": "kara-anvuew",
-        "dereverb": "derev-room",
+        "separate": "sep-anvuew",
+        "karaoke": "kara-becruily",
+        "dereverb": "derev-anvuew",
         "lyrics": null,
         "pitch": true,
-        "key": "auto"
+        "key": "auto",
+        "svc": { "step": 25, "chunkSec": 75 }
       }
     }
   ]

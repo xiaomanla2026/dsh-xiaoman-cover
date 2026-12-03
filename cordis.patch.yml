@@ -2,8 +2,8 @@
 # 不带预设、不带人设：工具挂在根上，用户平时的每个会话（任何模式）都能用。
 - insert:
     # 本体：歌库、播放、学歌、学歌设置的路由
-    - id: dsh-xiaoman-sing
-      name: dsh-xiaoman-sing
+    - id: dsh-xiaoman-cover
+      name: dsh-xiaoman-cover
     # 唱歌工具：music_status / prepare / import_voice / search / learn / play
-    - id: dsh-xiaoman-sing-agent
-      name: dsh-xiaoman-sing/agent
+    - id: dsh-xiaoman-cover-agent
+      name: dsh-xiaoman-cover/agent

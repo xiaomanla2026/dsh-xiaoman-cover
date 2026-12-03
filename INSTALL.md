@@ -23,7 +23,7 @@
 
 | # | 东西 | 大小 | 放哪 | 从哪拿 | 硬件/耗时 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 插件本体（本仓库） | 约 2MB | `D:/dsh-xiaoman-sing` | 本仓库 | 随装随有 |
+| 1 | 插件本体（本仓库） | 约 2MB | `D:/dsh-xiaoman-cover` | 本仓库 | 随装随有 |
 | 2 | 分离三件套：推理代码 + 三个权重 + 三个配置 | 代码 1MB（自带）+ 权重 **3.3GB** | `<数据目录>/msst/` | 「一键准备」自动下（HF / hf-mirror）；手动见第 1 节 | 需独立显卡，显存 ≥8GB |
 | 5 | **听词 + 对时间**：Qwen3-ASR 1.7B + ForcedAligner 0.6B + audio.cpp | **3.6GB**（模型）+ 87MB（程序） | `<数据目录>/asr/` | 「一键准备」自动下；手动见第 2 节；没有就回落 whisper | 有显卡走 GPU，没显卡走 CPU |
 | 6 | 学歌环境（插件自建 venv） | 约 4GB（torch 3GB + 依赖） | `<数据目录>/engine/` | 页面「一键准备」自动装 | 10–20 分钟 |
@@ -106,7 +106,7 @@
 <数据目录>/asr/qwen3-forced-aligner-0.6b-q8_0.gguf
 ```
 
-数据目录默认 `C:/Users/<你>/.dsh/dsh-singinglab`（可用环境变量 `DSH_SING_HOME` 改）。不想放这里也行，在「学歌设置 → 高级设置 → 路径」里填三项：**ASR 程序 / ASR 模型 / 对时间模型**（对应 `paths.asrCli` / `paths.asrModel` / `paths.asrAligner`）。
+数据目录默认 `C:/Users/<你>/.dsh/dsh-xiaoman-cover`（可用环境变量 `DSH_SING_HOME` 改）。不想放这里也行，在「学歌设置 → 高级设置 → 路径」里填三项：**ASR 程序 / ASR 模型 / 对时间模型**（对应 `paths.asrCli` / `paths.asrModel` / `paths.asrAligner`）。
 
 **从哪拿**：
 
@@ -164,7 +164,7 @@ audiocpp_cli.exe --task asr --family qwen3_asr --model qwen3-asr-1.7b-q8_0.gguf 
 **A. link（开发时推荐）**
 
 ```bash
-cd D:/dsh-xiaoman-sing       # ← 换成你自己放它的目录
+cd D:/dsh-xiaoman-cover       # ← 换成你自己放它的目录
 npm install          # 只装 devDependencies，用来构建
 npm run build        # 产出 lib/index.js、lib/agent.js、lib/client.js
 ```
@@ -173,23 +173,23 @@ npm run build        # 产出 lib/index.js、lib/agent.js、lib/client.js
 
 ```bash
 # package.json 的 dependencies 加一行（路径和你 npm run build 的目录一致）
-"dsh-xiaoman-sing": "link:<你 clone 的目录>"   # 例：link:D:/dsh-xiaoman-sing，必须和上面 cd 的目录一致
+"dsh-xiaoman-cover": "link:<你 clone 的目录>"   # 例：link:D:/dsh-xiaoman-cover，必须和上面 cd 的目录一致
 # dsh.profile.bundles 数组里加一项
-"dsh-xiaoman-sing"
+"dsh-xiaoman-cover"
 ```
 
 **B. 直接从仓库装**
 
 ```bash
-git clone https://github.com/xiaomanla2026/dsh-xiaoman-sing.git D:/dsh-xiaoman-sing   # ← 换成你自己的目录
-cd D:/dsh-xiaoman-sing && npm install && npm run build
+git clone https://github.com/xiaomanla2026/dsh-xiaoman-cover.git D:/dsh-xiaoman-cover   # ← 换成你自己的目录
+cd D:/dsh-xiaoman-cover && npm install && npm run build
 ```
 
 装完**重启 DSH**（设置里换插件后必须重启），侧栏会出现「小满的歌」。
 
 ### 4.1 学歌链路可自定义（2026-11-30 起）
 
-学歌是 10 个步骤串成的链路，默认走「推荐链路」。想加一步、减一步，在 `~/.dsh/dsh-singinglab/settings.json` 的 `recipe.custom.steps` 里写数组：
+学歌是 10 个步骤串成的链路，默认走「推荐链路」。想加一步、减一步，在 `~/.dsh/dsh-xiaoman-cover/settings.json` 的 `recipe.custom.steps` 里写数组：
 
 ```json
 {
@@ -219,7 +219,7 @@ cd D:/dsh-xiaoman-sing && npm install && npm run build
 
 装完重启 DSH 后，打开侧栏「小满的歌 → 学歌设置 → 高级设置」，最下面有一块「路径」：十三项都能直接填，点「保存路径」立刻生效。
 
-不想用界面也行：直接编辑 `~/.dsh/dsh-singinglab/settings.json`（没有就新建），加一个 `paths` 对象：
+不想用界面也行：直接编辑 `~/.dsh/dsh-xiaoman-cover/settings.json`（没有就新建），加一个 `paths` 对象：
 
 ```json
 {
@@ -273,7 +273,7 @@ cd D:/dsh-xiaoman-sing && npm install && npm run build
 
 1. 重启后问 DSH「唱歌插件怎么样了」，它应该报「学歌：准备好了」和歌库数量
 2. 学一首**30 秒左右的短歌**试链路：歌库页点「本地文件」填音频路径（断网也能学），或问 DSH 用 B 站 BV 号
-3. 看 `~/.dsh/dsh-singinglab/jobs.json`：状态应是 `done`，不是 `failed`
+3. 看 `~/.dsh/dsh-xiaoman-cover/jobs.json`：状态应是 `done`，不是 `failed`
 4. 学完在侧栏「小满的歌」里能播放、能打开修音页
 5. 看听词走的是哪条：问 DSH「唱歌插件怎么样了」，状态里的 `asr.route` 会是 `qwen`（最快）/ `whisper-cpp` / `faster-whisper`（兜底）；`asr.missing` 列出没找到的文件。想让它走 `qwen`，按第 2 节把三件套放进数据目录的 `asr/` 下再重启
 
@@ -286,7 +286,7 @@ cd D:/dsh-xiaoman-sing && npm install && npm run build
 | 学歌 3 分钟一点没动 | 换声桥没起（`svcUrl` 那个端口没监听） |
 | 学完歌词全是错的 | whisper 权重没配好，认成了别的歌；装第 2 节的 Qwen 三件套更稳 |
 | 认词那一步要好几分钟 | 回落到了 faster-whisper（A 卡纯 CPU 硬算）；装第 2 节 audiocpp_cli + Qwen，或配 whisper.cpp Vulkan |
-| 歌库是 0 首 | 数据目录找不到；看 `DSH_SING_HOME` 和 `~/.dsh/dsh-singinglab/songs` |
+| 歌库是 0 首 | 数据目录找不到；看 `DSH_SING_HOME` 和 `~/.dsh/dsh-xiaoman-cover/songs` |
 
 ## 9. 训练自己的音色（换声那一步的模型）
 

@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 import librosa
@@ -139,10 +140,99 @@ def enginePython(cfg: dict) -> str:
 
 def convert(cfg: dict, source: Path, out: Path, key: int) -> dict:
     """Voice conversion. Returns svc_convert.py's JSON (engine=dsvc means converted; passthrough means the bridge timed out or was down, so the original singer is used)"""
-    text = run([enginePython(cfg), str(Path(__file__).with_name("svc_convert.py")),
-                "--input", str(source), "--output", str(out), "--key", str(key)])
-    report = [line for line in text.splitlines() if line.strip().startswith("{")]
-    return json.loads(report[-1]) if report else {}
+    svc = cfg.get("svc") or {}
+    step = int(svc.get("step") or 0)
+    chunk = float(svc.get("chunkSec") or 0)
+    base = [enginePython(cfg), str(Path(__file__).with_name("svc_convert.py")), "--key", str(key)]
+    if step > 0:
+        base += ["--step", str(step)]
+
+    def fit_rate(dst: Path, want: int) -> None:
+        """The engine renders at its own rate; bring the file back so chunks and the final mix stay in sync."""
+        info = sf.info(str(dst))
+        if not info.frames or info.samplerate == want:
+            return
+        x, _ = sf.read(str(dst), dtype="float32", always_2d=False)
+        if getattr(x, "ndim", 1) > 1:
+            x = x[:, 0]
+        n_new = int(round(len(x) * want / info.samplerate))
+        y = np.interp(np.linspace(0, len(x) - 1, n_new), np.arange(len(x)), x).astype(np.float32)
+        sf.write(str(dst), y, want)
+
+    def once(src: Path, dst: Path) -> dict:
+        text = run(base + ["--input", str(src), "--output", str(dst)])
+        rows = [line for line in text.splitlines() if line.strip().startswith("{")]
+        fit_rate(dst, sf.info(str(src)).samplerate)
+        return json.loads(rows[-1]) if rows else {}
+
+    if chunk > 0:
+        data, sr = sf.read(str(source), dtype="float32")
+        if getattr(data, "ndim", 1) > 1:
+            data = data[:, 0]
+        total = len(data) / float(sr)
+
+        def chunked(seg_len: float) -> dict:
+            # Long song: convert one chunk at a time so peak VRAM follows the chunk, not the song.
+            fade, parts = 0.3, source.parent / "svc_parts"
+            shutil.rmtree(parts, ignore_errors=True)
+            parts.mkdir(parents=True, exist_ok=True)
+            acc = np.zeros(len(data), dtype=np.float32)
+            wsum = np.zeros(len(data), dtype=np.float32)
+            fade_n = int(fade * sr)
+            start, idx, last = 0.0, 0, {}
+            while start < total - 0.05:
+                a = int(round(start * sr))
+                b = min(len(data), int(round(min(total, start + seg_len + fade) * sr)))
+                seg_in, seg_out = parts / ("in%02d.wav" % idx), parts / ("out%02d.wav" % idx)
+                sf.write(str(seg_in), data[a:b], sr)
+                last = once(seg_in, seg_out)
+                seg, _ = sf.read(str(seg_out), dtype="float32")
+                if getattr(seg, "ndim", 1) > 1:
+                    seg = seg[:, 0]
+                n = min(len(seg), len(data) - a)
+                w = np.ones(n, dtype=np.float32)
+                if a > 0:
+                    m = min(fade_n, n)
+                    w[:m] = np.linspace(0.0, 1.0, m, dtype=np.float32)
+                acc[a:a + n] += seg[:n] * w
+                wsum[a:a + n] += w
+                idx += 1
+                start += seg_len
+            sf.write(str(out), acc / np.maximum(wsum, 1e-6), sr)
+            res = dict(last)
+            res["segments"] = idx
+            res["chunkSec"] = seg_len
+            return res
+
+        if total > chunk * 1.3:
+            try:
+                return chunked(chunk)
+            except Exception:
+                # Likely out of VRAM: halve the chunk and try once more before falling back.
+                if chunk > 20:
+                    try:
+                        return chunked(max(20.0, chunk / 2))
+                    except Exception:
+                        pass
+    return once(source, out)
+
+
+def release_engine() -> None:
+    """Voice for this song is done: ask the bridge to drop the model so the VRAM goes back.
+    Best effort - no bridge, an old bridge, or a timeout must never fail the song."""
+    base = (os.environ.get("DSH_SING_SVC") or "").rstrip("/")
+    if not base:
+        return
+    root = base[:-len("/convert")] if base.endswith("/convert") else base
+    try:
+        req = urllib.request.Request(
+            root + "/stop-engine", method="GET",
+            headers={"x-svc-token": os.environ.get("DSH_SING_SVC_TOKEN") or ""},
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            resp.read()
+    except Exception:
+        pass
 
 
 def pitch_fix(cfg: dict, dry: Path, vocals: Path, back: Path, out: Path) -> dict:
@@ -183,6 +273,27 @@ def sections_of(mix: np.ndarray, downbeats: list[float]) -> list[dict]:
     return [{"startSec": round(edges[m["start"]], 3), "endSec": round(edges[m["start"] + m["bars"]], 3), "kind": m["kind"]} for m in merged]
 
 
+def _last_sound_sec(paths: list, floor_db: float = -60.0, win: float = 0.05) -> float:
+    """Where the song's real audio ends (most sources carry a few seconds of silent padding)."""
+    amp = 10 ** (floor_db / 20.0)
+    last = 0.0
+    for p in paths:
+        if p is None or not Path(p).exists():
+            continue
+        y, sr = sf.read(str(p), dtype="float32", always_2d=False)
+        if getattr(y, "ndim", 1) > 1:
+            y = y.mean(axis=1)
+        n = max(1, int(sr * win))
+        k = (len(y) // n) * n
+        if k <= 0:
+            continue
+        rms = np.sqrt((y[:k].reshape(-1, n) ** 2).mean(axis=1))
+        idx = np.where(rms > amp)[0]
+        if len(idx):
+            last = max(last, (int(idx[-1]) + 1) * win)
+    return last
+
+
 def mix_song(cover: Path, inst: Path, back: Path | None, out: Path) -> None:
     """Her voice + accompaniment + harmonies -> mix.mp3 (accompaniment and harmonies must already be transposed)"""
     inputs = ["-i", str(cover), "-i", str(inst)]
@@ -192,7 +303,12 @@ def mix_song(cover: Path, inst: Path, back: Path | None, out: Path) -> None:
         graph += "[2:a]volume=0.4[h];[v][b][h]amix=inputs=3:duration=longest:normalize=0,alimiter=limit=0.95[m]"
     else:
         graph += "[v][b]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[m]"
-    run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[m]", "-c:a", "libmp3lame", "-q:a", "2", str(out)])
+    # 原曲结尾常带几秒淡出和留白，整首保留会让播放器空转：只保留 0.35 秒收尾
+    tail = _last_sound_sec([cover, inst, back]) + 0.35
+    args = ["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[m]"]
+    if tail > 1.0:
+        args += ["-t", f"{tail:.3f}"]
+    run([*args, "-c:a", "libmp3lame", "-q:a", "2", str(out)])
 
 
 def keep_edit(work: Path, out: Path, key: int, scores: dict) -> None:
@@ -333,7 +449,14 @@ def main() -> None:
     emit(step="quality", state="done", **checked)
     cv_path = work / "cover.wav"
     conv_info: dict = {}
-    step("convert", cv_path, lambda: conv_info.update(convert(cfg, dry_path, cv_path, key)))
+    def _convert_and_release() -> None:
+        try:
+            conv_info.update(convert(cfg, dry_path, cv_path, key))
+        finally:
+            # 一首歌换完声就退引擎：显存马上还回去，下一首换声时桥会自己再拉起
+            release_engine()
+
+    step("convert", cv_path, _convert_and_release)
     if conv_info.get("engine") == "passthrough":
         emit(step="convert", state="warning", reason="换声桥超时或没起，这首没换成她的音色（出的是原唱）")
     else:
@@ -404,7 +527,7 @@ def main() -> None:
     _found = {k: v for k, v in found.items() if k not in ("step", "state", "lines")}
     emit(step="lyrics", state="done", lines=len(lines), **_found)
 
-    song = {"format": 1, "title": a.title, "artist": a.artist, "source": a.source, "who": a.who, "durationSec": round(n / SR, 2), "keyShift": key, "keyScores": scores, "quality": checked, "pitchFix": fixed, "model": Path(cfg.get("model") or cfg.get("rvcModel") or "").stem, "voiceEngine": conv_info.get("engine"),
+    song = {"format": 1, "title": a.title, "artist": a.artist, "source": a.source, "who": a.who, "durationSec": round(sf.info(str(out / "mix.mp3")).duration, 2), "keyShift": key, "keyScores": scores, "quality": checked, "pitchFix": fixed, "model": Path(cfg.get("model") or cfg.get("rvcModel") or "").stem, "voiceEngine": conv_info.get("engine"),
             **rhythm, "sections": sections, "lyrics": lines, "lyricsFrom": found, "mouthHz": MOUTH_HZ, "mouth": mouth, "singingScore": gate["score"], "timings": times}
     (out / "song.json").write_text(json.dumps(song, ensure_ascii=False), encoding="utf-8")
     if not cfg.get("keepWork"):

@@ -39,7 +39,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 function readVolume(): number {
   try {
-    const v = Number(localStorage.getItem('dsh-xiaoman-sing.volume'));
+    const v = Number(localStorage.getItem('dsh-xiaoman-cover.volume'));
     return Number.isFinite(v) && v > 0 ? clamp(v, 0, 1) : 0.8;
   } catch {
     return 0.8;
@@ -80,7 +80,7 @@ class Engine {
       if (this.state.current) this.set({ error: '这首放不出来（音频读不到）', playing: false });
     });
     try {
-      this.ch = new BroadcastChannel('dsh-xiaoman-sing.player');
+      this.ch = new BroadcastChannel('dsh-xiaoman-cover.player');
       this.ch.onmessage = (ev: MessageEvent) => {
         const m = ev.data as { type?: string; from?: string } | null;
         if (!m || m.from === this.tabId) return;
@@ -393,7 +393,7 @@ class Engine {
   setVolume(v: number): void {
     const volume = clamp(v, 0, 1);
     this.audio.volume = volume;
-    try { localStorage.setItem('dsh-xiaoman-sing.volume', String(volume)); } catch { /* ignore it if it cannot be saved */ }
+    try { localStorage.setItem('dsh-xiaoman-cover.volume', String(volume)); } catch { /* ignore it if it cannot be saved */ }
     this.set({ volume });
   }
 

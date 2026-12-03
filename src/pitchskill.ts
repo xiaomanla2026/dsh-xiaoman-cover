@@ -1,9 +1,9 @@
 /**
- * Skill singinglab-pitch: the experience 大肥鱼 reads when editing pitch through conversation. Written as facts and examples (she judges for herself), loaded only when needed.
+ * Skill xiaoman-pitch: the experience 大肥鱼 reads when editing pitch through conversation. Written as facts and examples (she judges for herself), loaded only when needed.
  */
 
 export const PITCH_SKILL = {
-  name: 'singinglab-pitch',
+  name: 'xiaoman-pitch',
   description: '唱歌插件修音：用户说她唱的某首歌哑、跑调、高音破了、某句不对时，怎么从音高报告里找到是哪几个音、怎么改。',
   whenToUse: '用户对歌库里某首歌的唱法不满意，或者想改调、改某句的音高时',
   source: 'runtime',

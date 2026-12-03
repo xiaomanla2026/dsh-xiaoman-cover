@@ -1,207 +1,315 @@
 <div align="center">
 
-<img src="./docs/hero.jpg" alt="小满的歌" width="100%">
+<img src="./docs/hero.jpg" alt="小满的歌：歌库页" width="100%">
 
-# 🐟 小满的歌 · dsh-xiaoman-sing
+# 🐟 小满的歌 · dsh-xiaoman-cover
 
-**DeepSeek Harness 的唱歌插件：跟她说想听什么，她去学，在你自己的显卡上唱给你听。**
+**在 DSH 里点一首歌，她去学，用你自己显卡上的算力唱给你听。**
 
-[![license](https://img.shields.io/badge/license-MIT-ff8fb6)](LICENSE)
-[![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-262b45)](https://github.com/deepseek-ai)
+[![license](https://img.shields.io/badge/license-MIT-2f3f74)](./LICENSE)
+[![version](https://img.shields.io/badge/version-0.2.0-4356b4)](./package.json)
+[![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-3f9b88)](./README.md)
 
 </div>
 
 ---
 
-## 30 秒看懂
+## 目录
 
-- **一句话**：在 DSH 里说「唱一首 XX」，她去学，学完用你的声音唱给你听——分离、换声、混音全在你自己的显卡上，音频不上传。
-- **装完就能用**：点一次「一键准备」，自动装好 Python/PyTorch、分离模型（约 3.3GB）、听词组件、换声桥、换声引擎；NVIDIA 走 CUDA、AMD 走官方 ROCm、没独显会提示不推荐。
-- **链路随便改**：取音频 → 分离 → 拆主唱 → 去混响 → 定调 → 换声 → 混音 → 对词，每一步都能换做法、能加能减，存成自己的链路。
-- **能训自己的音色**：插件里直接训 DDSP-SVC 6.3，练完自动接上换声。
-- **断网也能学**：本地浏览面板挑一首就能学，不联网也出歌。
-- **QQ 点歌**：配套 [dsh-xiaoman-sing-qq](https://github.com/xiaomanla2026/dsh-xiaoman-sing-qq)，群里「@她 唱一首 XX」，学完直接发语音条。
-
-| 硬件 | 一首歌大概多久 |
-| --- | --- |
-| NVIDIA 6GB+ 显存，或 AMD RX 6000/7000（ROCm） | 3–9 分钟 |
-| 只有核显 / 纯 CPU | 不推荐：分离这一首就要几个小时，插件会提示 |
+- [这是什么](#这是什么)
+- [第一次用：三步跑起来](#第一次用三步跑起来)
+- [界面导览](#界面导览)
+- [学一首歌](#学一首歌)
+- [修音](#修音)
+- [模型货架](#模型货架)
+- [训练她自己的音色](#训练她自己的音色)
+- [QQ 群点歌](#qq-群点歌)
+- [数据在哪、怎么备份](#数据在哪怎么备份)
+- [配置项](#配置项)
+- [她能做什么（速查）](#她能做什么速查)
+- [已知限制](#已知限制)
+- [遇到问题](#遇到问题)
+- [许可与来路](#许可与来路)
 
 ---
 
-这是 [luckui/dsh-singinglab](https://github.com/luckui/dsh-singinglab)（大肥鱼唱歌实验室，MIT）的 fork。
+## 这是什么
 
-播放器、修音页、歌库、自动定调、自动修音高这些原来的东西都保留；**换掉的是学歌和换声这条链路**——从「插件自带 RVC 环境 + 货架模型」改成「本机 MSST 分离 + becruily 拆主唱 + anvuew 去混响 + Qwen3-ASR 听词取官方词 + DDSP-SVC 6.3 换声」。装完插件点一次「一键准备」，分离模型、听词组件、换声桥、换声引擎都会自动装好；想训自己的音色，插件里有训练页。
+一个装在 DeepSeek Harness 里的唱歌插件。你给它一台 Windows 或 Linux 机器（有独立显卡最快），一段「我想听晴天」，它会把歌找回来、拆成人声和伴奏、换成你指定的音色、按歌词对好时间、混成一首成品，放进歌库。
 
-改的动机很实际：原版把模型路径写死在作者机器上，换一台机器就跑不动；而本机已经有一整套更快、更干净的分离与换声模型。
+整个过程**全部在本机跑**：不上传音频，不依赖云端服务，断网也能学本地文件。
 
-## 🎤 能干什么
+---
 
-- **一句话点歌**：「我想听晴天」。她去 B 站找（或直接用你给的无损文件），学会就放。
-- **学歌全在本地**：分离、拆主唱、去混响、认歌取词、换声、定调，都在你自己的显卡上跑，不上传音频。
-- **断网也能学**：歌库页点「本地浏览」，挑一个音频文件（wav/mp3/flac/m4a）就能学，分离、换声、听词全在本机跑，不联网也能出歌。
-- **本地浏览只读文件名**：面板只列你点开那个目录里的文件名和大小，不读音频内容、不上传、也不自己乱扫盘；只有你点「本地浏览」时才打开。
-- **歌词准**：先用 Qwen3-ASR（没装就自动回落 whisper）听出这首歌在唱什么，认出来之后取**官方歌词**，再把每一行对齐到时间轴上。
-- **自动定调**：按这首歌的最低音和最高音，算出她唱得了的调。
-- **自动修音高**：查出被和声拽低一个八度的地方，自动修好。
-- **装完就能用**：一键准备自动装听词组件（Qwen3-ASR + 对时间模型）、换声桥、换声引擎，不用自己找模型、填路径。
-- **设置页很安静**：一切就绪后只留「她的声音」；训练音色、重新检查这些收在训练卡和「高级设置」里，要用才展开。
-- **链路随便改**：步骤库 10 步，可以加步、减步、换做法，满意的链路能存下来复用（设置里或学歌页都能改）。
-- **QQ 点歌**：配 [dsh-xiaoman-sing-qq](https://github.com/xiaomanla2026/dsh-xiaoman-sing-qq)，群里发「唱 晴天」她自己学会、唱完发回来。
-- **训练自己的音色**：给一段干声，插件里直接训（N 卡/A 卡都能跑，A 卡要 ROCm 版 torch），训完自动成为「她的声音」。
-- **修音页**：频谱上拖音符改音高，逐音生效；也可以直接跟她说「第二段副歌不对」。
-- **会动的播放器**：歌词映在窗玻璃上，海面跟着音乐闪光，夜里会下雨。
+## 第一次用：三步跑起来
 
-## 📷 截图
+### 第一步 · 装插件
 
-![歌库主页](https://cdn.jsdelivr.net/gh/xiaomanla2026/dsh-xiaoman-sing@main/docs/screenshots/library.jpg)
-
-**歌库**：学会的歌和存进来的原曲都在这里；封面按歌名+歌手自动去找，对不上就不硬配。
-
-![播放页](https://cdn.jsdelivr.net/gh/xiaomanla2026/dsh-xiaoman-sing@main/docs/screenshots/player.jpg)
-
-**播放**：歌词映在窗玻璃上，跟着唱；夜里会下雨。
-
-![本地文件](https://cdn.jsdelivr.net/gh/xiaomanla2026/dsh-xiaoman-sing@main/docs/screenshots/local-file.jpg)
-
-**本地文件**：整个磁盘点着挑，断网也能学。
-
-![学歌设置](https://cdn.jsdelivr.net/gh/xiaomanla2026/dsh-xiaoman-sing@main/docs/screenshots/studio.jpg)
-
-**学歌设置**：就绪后只留「她的声音」，别的都收起来。
-
-![链路自定义](https://cdn.jsdelivr.net/gh/xiaomanla2026/dsh-xiaoman-sing@main/docs/screenshots/chain.jpg)
-
-**链路自定义**：推荐 / 快速 / 轻量 / 自定义四档，10 步可加可减可存。
-
-![模型货架](https://cdn.jsdelivr.net/gh/xiaomanla2026/dsh-xiaoman-sing@main/docs/screenshots/shelf.jpg)
-
-**模型货架**：41 个模型，点一下下载，也能把你电脑里已有的导进来。
-
-![QQ 群点歌](https://cdn.jsdelivr.net/gh/xiaomanla2026/dsh-xiaoman-sing@main/docs/screenshots/qq.png)
-
-**QQ 群点歌**（配套插件）：群里说「唱一首」，学完直接发语音。
-
-## 🔀 为什么换掉原版 dsh-singinglab
-
-原版能跑，但它是「作者自己机器上能用」的状态。我们照着自己机器重做了一遍——重点不是功能多，是**装完就能用、哪儿不合适能自己改**。
-
-| 原版 | 我们 | 好处 |
-| --- | --- | --- |
-| 换声靠 RVC 权重（.pth + .index） | 换声走 HTTP 桥 + DDSP-SVC 6.3（约 770MB，一键准备自动装） | 不用 RVC 权重，还能训自己的音色 |
-| 显卡只提 NVIDIA（8GB 以上） | N 卡 CUDA、A 卡 ROCm 自动选，没独显直接劝别装 | A 卡也能跑 GPU |
-| 听词用 whisper | Qwen3-ASR + ForcedAligner，按静音分段对齐 | 4 分钟整首也能逐行对时间 |
-| 货架 4 个模型（PolarFormer / becruily / anvuew / whisper） | 全架构 MSST + 41 个模型货架 | 想换模型（换架构也行）直接下 |
-| 配方三档，步骤固定 | 步骤库 10 步，可加可减可存 | 想快用快速配方（约 400MB），想好走推荐 |
-| 只能 B 站学 | 本地文件 + 本地目录浏览，断网也能学 | 手里有无损就用无损 |
-| 没有训练 | 插件里直接训 DDSP-SVC 音色 | 自己的声音自己训 |
-| 没有原曲 / 两轨换声 / 删歌 / QQ 点歌 | 都有 | 轻量用法 + 群里点歌 |
-| 依赖里带 Applio（RVC 推理） | 已删，只留 MSST 推理 + 换声桥 | 包更小，少一个 RVC 依赖 |
-
-## 🚀 安装
-
-请先读 **[INSTALL.md](./INSTALL.md)**：插件包本身只有代码（2.7MB）；分离模型（约 3.3GB）、听词组件（约 3.6GB）、换声引擎（约 770MB）由「一键准备」自动下，只有音色模型要你自己准备（可以用训练页训）。
-
-```bash
-git clone https://github.com/xiaomanla2026/dsh-xiaoman-sing.git dsh-xiaoman-sing
-cd dsh-xiaoman-sing
-npm install
-npm run build        # 产出 lib/index.js、lib/agent.js、lib/client.js
-```
-
-然后在 DSH 的 profile（`~/.dsh/profiles/desktop`）里登记：
-
-```jsonc
-// package.json
-"dependencies": { "dsh-xiaoman-sing": "link:F:/path/to/dsh-sing-xiaoman" },
-"dsh": { "profile": { "bundles": [ "…", "dsh-xiaoman-sing" ] } }
-```
-
-重启 DSH，侧栏出现「小满的歌」。
-
-## ⚙️ 配置
-
-学歌要用的每一项路径都能在「学歌设置 → 高级设置 → 路径」里填（也可以手改设置文件），不用动代码：
-
-**留空的项 = 用默认**（「一键准备」已经装好的那些在数据目录里，不用填）。只有想换成自己那份时才填：
+在 DSH 的 profile 目录（通常 `~/.dsh/profiles/desktop`）里登记：
 
 ```json
 {
-  "paths": {
-    "msstPython": "",
-    "msstHome": "",
-    "msstEntry": "",
-    "whisperCli": "…/whisper-cli.exe",
-    "whisperGgml": "…/ggml-large-v3.bin",
-    "asrCli": "…/audiocpp_cli.exe",
-    "asrModel": "…/qwen3-asr-1.7b-q8_0.gguf",
-    "asrAligner": "…/qwen3-forced-aligner-0.6b-q8_0.gguf",
-    "logicCfg": "…/configs/logic_pro_config_v1.yaml",
-    "logicCkpt": "…/pretrain/logic_roformer.pt",
-    "karaCfg": "…/configs/config_karaoke_becruily.yaml",
-    "karaCkpt": "…/pretrain/mel_band_roformer_karaoke_becruily.ckpt",
-    "dereverbCfg": "…/configs/dereverb_mel_band_roformer_anvuew.yaml",
-    "dereverbCkpt": "…/pretrain/dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt",
-    "svcUrl": "http://127.0.0.1:9881"
+  "dsh": {
+    "profile": {
+      "bundles": ["dsh-xiaoman-cover"]
+    }
   }
 }
 ```
 
-- `msstEntry` 留空 = 用包里自带的 `assets/sing/run_msst.py`
-- 环境变量优先：`DSH_SING_HOME`（数据目录）、`DSH_SING_SVC`（换声桥地址）
+或者用包管理器加链接：
 
-## 📁 数据放哪
-
-默认沿用 `~/.dsh/dsh-singinglab/`（**故意的**：这样从原版升级过来，歌库、声音、设置都不丢）。
-
-```
-~/.dsh/dsh-singinglab/
-  settings.json     设置（含 paths、配方、用哪个声音）
-  songs/            学会的歌，每首一个目录：song.json + mix.mp3 + 分轨
-  voices/           导入的音色
-  jobs.json         学歌任务队列与进度
+```bash
+pnpm add link:../你的路径/dsh-sing-xiaoman
 ```
 
-想放到别的盘，设 `DSH_SING_HOME`。
+装完**重启 DSH**，左侧栏会出现「小满的歌」。
 
-## 🧰 工具
+### 第二步 · 一键准备（只做一次）
 
-装好后 DSH 会多出 12 个工具：
+点开「小满的歌」→ 右上角设置齿轮 → 看「准备」这一栏。显示「都好了」就跳到第三步；缺东西就跟她说一句：
 
-| 工具 | 干什么 |
+```
+「准备一下学歌环境」
+```
+
+它会自己建一个独立的 Python 环境（不碰你别的环境）、装 PyTorch、按当前配方下载模型。进度在设置页能看到，第一次几分钟到半小时，看网速。
+
+### 第三步 · 给她一个声音
+
+学歌最后一步是「换成谁的声音」，需要一个 **DDSP-SVC 6.3 训出来的 `.pt`**。拿到后在设置页「她的声音」把 `.pt` 拖进去（同目录的 `.index` 会一起带上），起个名字。也可以直接说：
+
+```
+「导入声音：D:/voices/xiaoman.pt，叫小满」
+```
+
+没有音色模型也能学歌，只是用通用声音。想训自己的见[训练她自己的音色](#训练她自己的音色)。
+
+---
+
+## 界面导览
+
+### 歌库页
+
+<img src="./docs/hero.jpg" alt="歌库页" width="100%">
+
+| 区域 | 干什么 |
 | --- | --- |
-| `music_status` | 环境齐不齐、歌库几首、正在学哪首 |
-| `music_prepare` | 装学歌环境、下模型（后台） |
-| `music_import_voice` | 导入音色 |
-| `music_search` | 歌库 + B 站搜歌 |
-| `music_learn` | 学一首（BV 号或本地文件） |
-| `music_play` | 放一首 |
-| `music_control` | 暂停 / 继续 / 停 / 上一首 / 下一首 / 跳秒 / 音量 |
-| `music_pitch` | 看某首歌的音高报告 |
-| `music_pitch_edit` | 改音高（移调、对准、拉直） |
-| `music_pitch_undo` | 撤销修音 |
-| `music_train` | 用干声训一个音色模型（后台） |
-| `music_train_status` | 看训练进度 |
+| 横幅 | 今天的问候、她学会几首、「开始听」「随便来一首」 |
+| 搜索框 | 按歌名/歌手过滤；也可以直接打 BV 号或本地路径 |
+| 排序 | 最近学会 / 最早学会 / 按歌名 |
+| `+ 学一首` | 打 B 站链接或本地文件，交给后台学 |
+| 齿轮 | 学歌设置（声音、配方、链路、模型货架） |
+| 卡片 | 点一下开始唱；右下角小三角是正在播的那首 |
 
-## ⚠️ 已知限制
+### 播放页
 
-- **只在 Windows 上实测过**；Linux 要自己改路径写法。
-- **要有独立显卡**（NVIDIA 或 AMD）：分离一首歌 3–9 分钟；没独显会退回 CPU，一首歌要几个小时，插件会直接提示不推荐装。
-- **显存**：分离和换声都吃显存，建议 12GB 以上；8GB 能跑，排队久一点。
-- **换声模型（.pth）要你自己提供**：插件不附带任何人的声音。分离权重、听词组件、换声引擎由「一键准备」自动下；whisper 只是听词兜底，装好听词组件就不会再去下它。
-- **修音页需要换声桥在跑**；不修音、只学歌的话，没桥也能用（自动降级成不换声，出的是原唱）。
-- **A 卡**：一键准备会自动装 AMD 官方的 ROCm 版 torch（2.10 + rocm7.13，国内镜像约 14 秒）；2.11+ 的 ROCm 轮子跑 MSST 会炸，别自己升。
-- **听词**：默认 Qwen3-ASR（audio.cpp 的 Vulkan 包，N/A/I 卡通吃）；条件不满足才回落到 whisper，而 whisper 底下的 CTranslate2 只认 NVIDIA，AMD / Intel 要按 [INSTALL.md](INSTALL.md) 2.1 换 whisper.cpp 后端。
-- **训练音色**：N 卡、A 卡都能训（A 卡用一键准备装好的 ROCm torch）；纯 CPU 不建议。
-- **只给伴奏做不了「让她唱」**——那是歌声合成（SVS），另一套工程，没做。
+<img src="./docs/player-day.jpg" alt="播放页（白天）" width="100%">
 
-## 🐞 遇到问题
+<img src="./docs/player-night.jpg" alt="播放页（雨夜）" width="100%">
 
-- 装的时候报错、跑不起来、学出来的声音不对，都可以到 [GitHub Issues](https://github.com/xiaomanla2026/dsh-xiaoman-sing/issues) 提，带上报错原文和显卡型号。
-- 提之前可以先翻一眼 [INSTALL.md](./INSTALL.md) 的常见问题，大半都在里面。
+- 歌词在左边，当前行高亮；没有歌词会显示「这首没有歌词」。
+- 顶部三个按钮：`← 歌库` 返回、主题开关、`修音`。
+- 底部播放条：上一首、播放/暂停、下一首、进度、停止；点音量图标弹出竖着的音量条。
+- 右上角是歌名和原唱。
 
-## 📄 许可
+### 深色主题
 
-MIT，见 [LICENSE](./LICENSE)。原项目版权归 [luckui](https://github.com/luckui) 所有，本 fork 保留其版权声明。
+<img src="./docs/screenshots/library-night.jpg" alt="深色主题" width="100%">
 
-原版 README 存档在 [README-upstream.md](./README-upstream.md)。我们自己的改动记录在 [README-xiaoman.md](./README-xiaoman.md)。
+主题默认**按钟点自动切**：19:00 之后是雨夜，07:00 之后是白天。点播放页顶部的主题按钮可以手动切到白天/雨夜，再点一次回到「自动」。
+
+### 学歌设置
+
+<img src="./docs/screenshots/settings.jpg" alt="学歌设置" width="100%">
+
+一页看清四件事：环境准备好没有、现在用哪个声音、配方是什么（每一步跑什么模型）、模型货架里有哪些可换。
+
+---
+## 学一首歌
+
+三种给法，选一种。
+
+### 从 B 站学
+
+```
+「学一下 晴天 周杰伦」
+```
+
+她会先在你已学会的歌里找，没有就搜 B 站，挑一个「有人声唱整首」的视频（跳过纯音乐、教学、合集）。也可以直接给 BV 号：
+
+```
+「学 BV1xx411c7mD」
+```
+
+### 从本地文件学
+
+```
+「学本地文件 D:/music/晴天.flac，周杰伦，学完叫晴天」
+```
+
+支持 wav / mp3 / flac / m4a。**音源顺序**：无损库（flac）优先，B 站兜底——同一首歌，flac 学出来的成品明显干净。
+
+### 学的时候发生了什么
+
+一条默认链路，七步，全部本机 GPU：
+
+| 步骤 | 在做什么 | 默认模型 |
+| --- | --- | --- |
+| 分离 | 人声和伴奏拆开，再拆贝斯、鼓、钢琴、其他 | Logic BS-RoFormer 六轨 |
+| 拆主唱 | 从人声里分出主唱和和声 | Mel-RoFormer（becruily） |
+| 去混响 | 去掉主唱里的空间混响 | Mel-RoFormer（anvuew） |
+| 修音 | 自动修正音高，把跑调的音拉回来 | 内置 |
+| 整首定调 | 算这首歌该升/降多少，让她唱得舒服 | 自动 |
+| 听词对时 | 认歌、取官方歌词、对齐每一句的时间 | Whisper large-v3 |
+| 换声 | 把主唱换成她的声音 | DDSP-SVC 6.3（SVC 桥） |
+
+每一步都能在设置页里点开换模型、改参数；改坏了可以用「恢复默认」。
+
+### 配方：推荐 / 快速 / 轻量
+
+| 配方 | 适合 | 一首大概 | 说明 |
+| --- | --- | --- | --- |
+| **推荐** | 8GB 以上显存的 N 卡或 A 卡 | 3–9 分钟 | 六轨分离 + 拆主唱 + 去混响，质量最好 |
+| **快速** | 想快一点 | 1–4 分钟 | 少几步，成品略糊 |
+| **轻量** | 小显存机器 | 2–6 分钟 | 模型小、下载少，能跑就行 |
+
+学完会在当前会话弹一条通知；正在放别的歌时会排到下一首。
+
+---
+
+## 修音
+
+学完的歌，哪句哑、跑调、高音破了，不用重学。
+
+**先看哪里不对：**
+
+```
+「听听《晴天》唱得怎么样」
+```
+
+她会按句列出：时间、唱到哪些音、沙不沙、出没出音域、自动修正改过哪里。
+
+**再改：**
+
+```
+「《晴天》1:12 到 1:28 升两个半音」
+「整首降一个半音」
+「撤销上一步」
+```
+
+改完整首重新唱、重新混音，大约 20 秒，播放器里直接换成新的。播放页顶部 `修音` 能看到同一份记录、能撤销。
+
+> 注意：早期学的歌没留修音要用的分轨，要修音得先**重学一遍**（学歌时勾「重学」），旧的那版会一直留到新版本学成。
+
+---
+
+## 模型货架
+
+设置页最下面「模型货架」，现在上架 40 个：分离、拆主唱、去混响、识别、换声，按用途分组。每个都写清楚是什么、多大、适不适合你这张卡。选中就用，没装的会按需下载（hf-mirror 优先，不动再走 HF）。
+
+---
+
+## 训练她自己的音色
+
+准备一段干净的人声（清唱、朗读都行，越干净越好，至少 3 个 wav，放一个目录）：
+
+```
+「训一个音色，目录 D:/dataset/xiaoman，练 100 轮」
+```
+
+后台走「预处理 → 训练」，N 卡 CUDA、A 卡 ROCm 都能跑；没显卡只能 CPU，会很慢。训完给出 `model_*.pt` 的路径，在设置页「她的声音」里选它。
+
+---
+
+## QQ 群点歌
+
+装 `dsh-xiaoman-sing-qq`，把主插件挂上去，在群里：
+
+```
+@她 学一下 晴天
+@她 唱 晴天
+```
+
+<img src="./docs/screenshots/qq.png" alt="QQ 群点歌" width="100%">
+
+整首歌按 50 秒左右切成几段语音发出来（最后一段是尾巴），带冷却，避免刷屏。
+
+---
+
+## 数据在哪、怎么备份
+
+```
+~/.dsh/dsh-xiaoman-cover/
+  settings.json     设置：声音、配方、路径
+  songs/            学好的歌，一首一个目录（成品、分轨、歌词、修音记录）
+  voices/           导入的音色模型
+  models/           模型货架下载的模型
+  engine/ msst/     Python 环境和分离模型
+  svc/              DDSP-SVC 换声用的代码和权重
+  bridge/           换声桥（HTTP，本机 9881）
+  jobs.json         学歌队列
+  covers/           封面缓存
+```
+
+**备份**：整个 `dsh-xiaoman-cover` 目录复制走就是完整备份；只想要歌就拷 `songs/`。
+
+---
+
+## 配置项
+
+| 项 | 意思 |
+| --- | --- |
+| 她的声音 | 换声用哪个 `.pt` |
+| 配方 | 推荐 / 快速 / 轻量 |
+| 链路 | 每一步用哪个模型、什么参数 |
+| 歌库目录 | 默认在数据目录 `songs/`，可以指到别的盘 |
+| 换声桥地址 | 默认 `http://127.0.0.1:9881`，token 在同目录 `token` 文件 |
+
+---
+
+## 她能做什么（速查）
+
+| 你说 | 她做 |
+| --- | --- |
+| 我想听晴天 | 找歌、学、学会就放 |
+| 学一下这首歌 <BV号> | 后台学，学会通知 |
+| 学本地文件 D:/x.flac | 断网也能学 |
+| 暂停 / 下一首 / 声音小点 | 控制播放器 |
+| 听听《晴天》唱得怎么样 | 逐句音高体检 |
+| 《晴天》1:12 升两个半音 | 修音，重新出成品 |
+| 训一个音色 D:/dataset | 训练 DDSP-SVC |
+| 导入声音 D:/x.pt | 换她的声音 |
+| 现在插件状态怎么样 | 环境、模型、显卡、歌库 |
+
+---
+
+## 已知限制
+
+- **没独显也能学，只是慢**：只有核显或纯 CPU 时，快速 / 轻量配方照样能跑，一首要几十分钟到几小时；训练音色模型基本不行（那是按天算的）。
+- **显存**：六轨分离在 24GB 卡上峰值约 5–6GB，段越长涨得越多。VM 里跑要开 GPU 直通。
+- **歌词**：靠 Whisper 认歌取官方词，生僻歌、小众翻唱可能取不到，界面上会写「这首没有歌词」。
+- **换声**：只认 DDSP-SVC 6.3 的 `.pt`，RVC 的 `.pth` 不通用。
+- **长度**：默认一首最长 10 分钟，超了会截。
+
+---
+
+## 遇到问题
+
+**侧栏没有「小满的歌」**：先看 DSH 的插件列表里有没有 `dsh-xiaoman-cover`，没有就是没装进 profile；装了还不出来，重启一次 DSH。
+
+**学歌卡住不动**：设置页看「准备」是不是缺东西，再看后台任务那条进度是在下模型（慢）还是报错了。
+
+**换声桥没起来**：`http://127.0.0.1:9881/health` 应该返回 `ready: true`；不是的话把报错发我。
+
+**播放没声音**：先看播放条右下角的音量，再看系统默认输出设备；歌本身有声音的话，多半是客户端静音了。
+
+---
+
+## 许可与来路
+
+MIT。
+
+- 分离 [MSST](https://github.com/Anjok07/ultimatevocalremovergui)，换声 [DDSP-SVC 6.3](https://github.com/yxlllc/DDSP-SVC)，识别 Whisper large-v3。
+- 改动记录在 [README-xiaoman.md](./README-xiaoman.md)，上游对照留在 [README-upstream.md](./README-upstream.md)。
+- 界面结构参考过早期的 [dsh-singinglab](https://github.com/luckui/dsh-sing)。分离、拆主唱、去混响、修音、换声这一整条链路，是我们还没有插件的时候，用将近一个月在本地脚本上把各种翻唱路线一条条试出来、把人声模型一个个训出来的。

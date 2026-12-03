@@ -25,7 +25,7 @@ export interface EditData {
   savedAt?: number;
 }
 
-const BASE = '/api/dsh-xiaoman-sing';
+const BASE = '/api/dsh-xiaoman-cover';
 
 async function post<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`${BASE}/${path}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -80,9 +80,4 @@ export const api = {
   },
   imgUrl: (u: string) => `${BASE}/img?u=${encodeURIComponent(u)}`,
   assetUrl: (name: string) => `${BASE}/asset?name=${encodeURIComponent(name)}`,
-  scene: async (theme: import('./scene').Theme) => {
-    const res = await fetch(`${BASE}/asset?name=scene-${theme}.json`, { credentials: 'same-origin' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return res.json() as Promise<import('./scene').SceneSpec>;
-  },
 };

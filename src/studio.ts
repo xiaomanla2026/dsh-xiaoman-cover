@@ -50,7 +50,9 @@ export class Studio {
         aligner: p.asrAligner?.trim() || asr('qwen3-forced-aligner-0.6b-q8_0.gguf'),
       };
     }, () => this.settings().paths?.msstHome ?? '', () => this.settings().paths?.svcUrl ?? '');
-    this.shelf = new Shelf(catalog, join(dataDir, 'models'), onChange, () => {
+    // 2026-12-03: let people keep the shelf on another drive; empty keeps the data directory
+    const modelsDir = this.settings().paths?.modelsDir?.trim();
+    this.shelf = new Shelf(catalog, modelsDir || join(dataDir, 'models'), onChange, () => {
       const p = this.settings().paths;
       return join(p.msstHome || join(dataDir, 'msst'), 'pretrain');
     });
@@ -81,9 +83,17 @@ export class Studio {
     if (this.manual) return [];
     const out: Need[] = [];
     if (!(await this.setup.ready()).ok) out.push({ kind: 'env', name: '学歌环境（Python + PyTorch，约 5 GB）', bytes: 5e9 });
-    // separation model: learning a song starts by separating accompaniment and vocals; without it everything is stuck at step one; a half-filled path in settings also counts as missing
-    if (await this.msstMissing()) out.push({ kind: 'msst', name: '分离模型（六轨分离 + 拆主唱 + 去混响，约 3.3 GB）', bytes: 3.3e9 });
-    for (const id of modelsFor(this.recipe().use)) {
+    // 2026-12-03: what the current recipe needs decides the download — the recommended one wants the six-stem set, fast/light only the small PolarFormer
+    const use = this.recipe().use;
+    if (use.separate === 'logic-roformer') {
+      if (await this.msstMissing()) out.push({ kind: 'msst', name: '六轨分离模型（logic，约 3.3 GB）', bytes: 3.3e9 });
+      // 2026-12-03: prepare() also installs the optional ASR set for this recipe — list it (unless a Qwen route is already wired) so the button size isn't a surprise
+      if (this.asrRoute().route !== 'qwen') out.push({ kind: 'asr', name: '听词组件（Qwen3 ASR + 对齐，可选，约 3.6 GB）', bytes: 3.6e9 });
+    } else if (!(await this.shelf.installed(use.separate))) {
+      const m = this.shelf.model(use.separate);
+      out.push({ kind: 'model', id: use.separate, name: m?.name ?? use.separate, bytes: this.shelf.bytes(use.separate) });
+    }
+    for (const id of modelsFor(use)) {
       if (this.lyricCovered() && id === 'whisper-large-v3') continue;
       if (!(await this.shelf.installed(id))) out.push({ kind: 'model', id, name: this.shelf.model(id)?.name ?? id, bytes: this.shelf.bytes(id) });
     }
@@ -95,6 +105,8 @@ export class Studio {
   private async msstMissing(): Promise<boolean> {
     const user = this.settings().paths?.msstHome?.trim() ?? '';
     if (user && msstComplete(user)) return false;
+    const inst = this.settings().paths?.installDir?.trim();
+    if (inst && msstComplete(join(inst, 'msst'))) return false;
     return !msstComplete(join(this.dataDir, 'msst'));
   }
 
@@ -117,7 +129,21 @@ export class Studio {
   }
 
   /** for Learner: one sentence saying what's missing */
+  /** some separators need flash-attn (PolarFormer); refuse on unsupported cards instead of eating all RAM */
+  async recipeCompat(): Promise<string | null> {
+    const recipe = this.recipe();
+    const sep = (recipe.use as { separate?: string | null }).separate;
+    if (!sep) return null;
+    const m = this.catalog.models.find((x) => x.id === sep);
+    if (!m || m.requires !== 'flash-attn') return null;
+    const gpu = await this.setup.ensureGpu();
+    if (gpu?.vendor === 'nvidia') return null;
+    return `「${recipe.name}」配方要用 ${m.name} 分离人声，它依赖 flash-attn，只有 NVIDIA 显卡跑得动；这台是 ${gpu?.name ?? '没有独显'}，硬跑几秒就会吃光内存。到「配方」里换成「推荐」（Logic BS-RoFormer 六轨，质量更好）。`;
+  }
+
   async check(): Promise<string | null> {
+    const compat = await this.recipeCompat();
+    if (compat) return compat;
     const n = await this.needs();
     if (!n.length) return null;
     const first = n[0];
@@ -131,7 +157,11 @@ export class Studio {
     this.prepareError = null;
     try {
       // run every time (each step is idempotent): if some step failed last time, it can be fixed this time; ready() only handles the environment, not separation/lyrics models
-      await this.setup.install();
+      const use = this.recipe().use;
+      const sixStem = use.separate === 'logic-roformer';
+      // 2026-12-03: don't pull the six-stem 3.3 GB set and the 3.6 GB ASR set when the recipe only needs the small separator
+      const installDir = this.settings().paths?.installDir?.trim();
+      await this.setup.install({ sep: sixStem, asr: sixStem, dir: installDir || undefined });
       const bad = this.setup.steps.filter((x) => x.state === 'failed');
       if (bad.length) this.prepareError = bad.map((x) => `${x.name}：${x.detail ?? '没装成'}`).join('；');
       for (const id of modelsFor(this.recipe().use)) {
@@ -243,7 +273,8 @@ export class Studio {
   /** which route lyrics/timing currently take: qwen (default) / whisper.cpp / faster-whisper, with missing files listed */
   private asrRoute() {
     const p = this.settings().paths ?? {};
-    const asr = (name: string) => join(this.setup.root, '..', 'asr', name);
+    const asrBase = this.settings().paths?.installDir?.trim() ? join(this.settings().paths!.installDir.trim(), 'asr') : join(this.setup.root, '..', 'asr');
+    const asr = (name: string) => join(asrBase, name);
     const cli = p.asrCli?.trim() || asr('audiocpp_cli.exe');
     const model = p.asrModel?.trim() || asr('qwen3-asr-1.7b-q8_0.gguf');
     const aligner = p.asrAligner?.trim() || asr('qwen3-forced-aligner-0.6b-q8_0.gguf');

@@ -1,34 +1,34 @@
 /**
- * dsh-xiaoman-sing host side: routes for library, audio and covers. The web side (client.tsx) is the player.
+ * dsh-xiaoman-cover host side: routes for library, audio and covers. The web side (client.tsx) is the player.
  *
- *   GET  /api/dsh-xiaoman-sing/library          library list (summaries, newest first)
- *   GET  /api/dsh-xiaoman-sing/song?id=…        one song: lyrics (per-character timing), beats, sections
- *   GET  /api/dsh-xiaoman-sing/audio?id=…       her mixed mix.mp3, supports Range (seek bar)
- *   GET  /api/dsh-xiaoman-sing/cover?id=…       cover (Bilibili video cover, cached locally on first fetch)
- *   GET  /api/dsh-xiaoman-sing/settings         settings; POST the same path to change settings
- *   POST /api/dsh-xiaoman-sing/search  {q}      search videos on Bilibili (if q is a BV number or link, return that video directly)
- *   POST /api/dsh-xiaoman-sing/learn   {bvid, page?, title, artist?, autoplay?, relearn?}   learn one (queued); relearn = relearn even if already known
- *   GET  /api/dsh-xiaoman-sing/jobs             learning progress: learning now, queued, recently finished
- *   POST /api/dsh-xiaoman-sing/cancel  {id}     cancel one
- *   GET  /api/dsh-xiaoman-sing/studio           whether learning is ready, what's missing, status of environment/models/voices/recipe
- *   POST /api/dsh-xiaoman-sing/prepare          one-click prepare: install environment, download models the current recipe needs (done in background, progress via studio)
- *   GET  /api/dsh-xiaoman-sing/train            timbre model training status (queued/preprocessing/training/done)
- *   POST /api/dsh-xiaoman-sing/train-start      start training: {datasetDir, name?, epochs?} (clean vocal directory)
- *   POST /api/dsh-xiaoman-sing/recipe  {id, custom?}   switch recipe
- *   POST /api/dsh-xiaoman-sing/model   {id}     download a model
- *   POST /api/dsh-xiaoman-sing/import  {dirs}   import models from files already on the computer
- *   POST /api/dsh-xiaoman-sing/voice?kind=model|index&name=…&id=…   upload a voice file (the request body is the file)
- *   POST /api/dsh-xiaoman-sing/voice-import {path, name?}   import a voice from a path on the computer
- *   POST /api/dsh-xiaoman-sing/voice-use {id} / voice-remove {id} / voice-rename {id, name}
+ *   GET  /api/dsh-xiaoman-cover/library          library list (summaries, newest first)
+ *   GET  /api/dsh-xiaoman-cover/song?id=…        one song: lyrics (per-character timing), beats, sections
+ *   GET  /api/dsh-xiaoman-cover/audio?id=…       her mixed mix.mp3, supports Range (seek bar)
+ *   GET  /api/dsh-xiaoman-cover/cover?id=…       cover (Bilibili video cover, cached locally on first fetch)
+ *   GET  /api/dsh-xiaoman-cover/settings         settings; POST the same path to change settings
+ *   POST /api/dsh-xiaoman-cover/search  {q}      search videos on Bilibili (if q is a BV number or link, return that video directly)
+ *   POST /api/dsh-xiaoman-cover/learn   {bvid, page?, title, artist?, autoplay?, relearn?}   learn one (queued); relearn = relearn even if already known
+ *   GET  /api/dsh-xiaoman-cover/jobs             learning progress: learning now, queued, recently finished
+ *   POST /api/dsh-xiaoman-cover/cancel  {id}     cancel one
+ *   GET  /api/dsh-xiaoman-cover/studio           whether learning is ready, what's missing, status of environment/models/voices/recipe
+ *   POST /api/dsh-xiaoman-cover/prepare          one-click prepare: install environment, download models the current recipe needs (done in background, progress via studio)
+ *   GET  /api/dsh-xiaoman-cover/train            timbre model training status (queued/preprocessing/training/done)
+ *   POST /api/dsh-xiaoman-cover/train-start      start training: {datasetDir, name?, epochs?} (clean vocal directory)
+ *   POST /api/dsh-xiaoman-cover/recipe  {id, custom?}   switch recipe
+ *   POST /api/dsh-xiaoman-cover/model   {id}     download a model
+ *   POST /api/dsh-xiaoman-cover/import  {dirs}   import models from files already on the computer
+ *   POST /api/dsh-xiaoman-cover/voice?kind=model|index&name=…&id=…   upload a voice file (the request body is the file)
+ *   POST /api/dsh-xiaoman-cover/voice-import {path, name?}   import a voice from a path on the computer
+ *   POST /api/dsh-xiaoman-cover/voice-use {id} / voice-remove {id} / voice-rename {id, name}
  *
  * Pitch page (only songs that left an edit/ when learned can be edited, see editor.ts):
- *   GET  /api/dsh-xiaoman-sing/edit?id=…                 pitch (measured raw, auto-corrected plan, base64 float32, 10 ms per frame), key, edits made, lyrics
- *   GET  /api/dsh-xiaoman-sing/edit-spec?id=…&layer=…    spectrogram PNG, stems from each learning step: orig original / inst accompaniment / vocals vocals (with harmony) / lead main vocal / back harmony / dry dry vocal
- *   GET  /api/dsh-xiaoman-sing/edit-audio?id=…&name=…    audio of the stems above; accomp accompaniment + harmony (&key= shift to this key); phrase the just-rendered line
- *   POST /api/dsh-xiaoman-sing/edit-phrase {id, start, end, f0, key}   render this line with her voice (mixed with the accompaniment)
- *   POST /api/dsh-xiaoman-sing/edit-save   {id, f0, key, ops}           re-convert and re-mix the whole song, replacing mix.mp3
+ *   GET  /api/dsh-xiaoman-cover/edit?id=…                 pitch (measured raw, auto-corrected plan, base64 float32, 10 ms per frame), key, edits made, lyrics
+ *   GET  /api/dsh-xiaoman-cover/edit-spec?id=…&layer=…    spectrogram PNG, stems from each learning step: orig original / inst accompaniment / vocals vocals (with harmony) / lead main vocal / back harmony / dry dry vocal
+ *   GET  /api/dsh-xiaoman-cover/edit-audio?id=…&name=…    audio of the stems above; accomp accompaniment + harmony (&key= shift to this key); phrase the just-rendered line
+ *   POST /api/dsh-xiaoman-cover/edit-phrase {id, start, end, f0, key}   render this line with her voice (mixed with the accompaniment)
+ *   POST /api/dsh-xiaoman-cover/edit-save   {id, f0, key, ops}           re-convert and re-mix the whole song, replacing mix.mp3
  *
- * Data directory: DSH_HOME/dsh-xiaoman-sing. The library directory defaults to songs inside it; more directories can be added in settings (read-only).
+ * Data directory: DSH_HOME/dsh-xiaoman-cover. The library directory defaults to songs inside it; more directories can be added in settings (read-only).
  */
 
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
@@ -49,7 +49,7 @@ import { pushCommand, runtime, setStarted } from './runtime';
 import { compose } from './pitch';
 import { Library, cleanTitle, validId } from './library';
 
-export const name = 'dsh-xiaoman-sing';
+export const name = 'dsh-xiaoman-cover';
 export const inject = ['connection'];
 
 export interface HostConnection {
@@ -62,18 +62,17 @@ export interface HostConnection {
 
 /**
  * Host admission: goes through the same gate as the host's own API (Host/Origin fence + browser login).
- * 0.2.2 and earlier used requestRejection (403/401/undefined); since 0.2.3 it uses admit ({ rejection } / { peer }).
- * No connection, a missing API or a throw all reject directly — never fall back to checking only Host, Origin or the loopback address.
+ * 0.2.2 and earlier used requestRejection (403/401/undefined). 0.2.3+ already admits every exact Fetch
+ * route through the WebServer as an owner Peer before calling the handler (client-connection,
+ * createSharedFetchHandler), and the Fetch request it hands over no longer carries Host facts, so
+ * connection.admit() would reject every legitimate page. Trust that admission instead of re-checking.
+ * No connection or a throw still rejects directly.
  */
 export function hostDenied(connection: HostConnection | undefined, request: Request): number | undefined {
   if (!connection) return 403;
   try {
     if (typeof connection.requestRejection === 'function') return connection.requestRejection(request) || undefined;
-    if (typeof connection.admit === 'function') {
-      const answer = connection.admit(request);
-      if (answer && typeof answer.rejection === 'number') return answer.rejection;
-      return answer === undefined ? 403 : undefined;
-    }
+    if (typeof connection.admit === 'function') return undefined;
   } catch {
     return 403;
   }
@@ -84,7 +83,7 @@ interface HostContext {
   effect(effect: () => () => void, label?: string): unknown;
   get(name: string): unknown;
   connection: HostConnection;
-  /** service for other plugins: another plugin gets it with ctx.get('dsh-xiaoman-sing') */
+  /** service for other plugins: another plugin gets it with ctx.get('dsh-xiaoman-cover') */
   provide(name: string, value: unknown): unknown;
 }
 
@@ -122,6 +121,10 @@ export interface ToolPaths {
   asrModel: string;
   /** Qwen3-ForcedAligner gguf (timing); empty = <data dir>/asr/qwen3-forced-aligner-0.6b-q8_0.gguf */
   asrAligner: string;
+  /** where shelf models are downloaded/read; empty = <data dir>/models (changing it needs a DSH restart) */
+  modelsDir: string;
+  /** where one-click prepare puts the big things (msst code+weights, asr set); empty = the data directory */
+  installDir: string;
 }
 
 /** ../assets next to lib/index.js */
@@ -130,7 +133,7 @@ const assetsDir = fileURLToPath(new URL('../assets/', import.meta.url));
 const engineDir = fileURLToPath(new URL('../engine/', import.meta.url));
 
 const EMPTY_PATHS: ToolPaths = {
-  msstPython: '', msstHome: '', msstEntry: '', logicCfg: '', logicCkpt: '', karaCfg: '', karaCkpt: '', dereverbCfg: '', dereverbCkpt: '', svcUrl: '', svcCkpt: '', whisperCli: '', whisperGgml: '', asrCli: '', asrModel: '', asrAligner: '',
+  msstPython: '', msstHome: '', msstEntry: '', logicCfg: '', logicCkpt: '', karaCfg: '', karaCkpt: '', dereverbCfg: '', dereverbCkpt: '', svcUrl: '', svcCkpt: '', whisperCli: '', whisperGgml: '', asrCli: '', asrModel: '', asrAligner: '', modelsDir: '', installDir: '',
 };
 
 export interface Settings {
@@ -158,8 +161,13 @@ export interface Settings {
 
 const DEFAULTS: Settings = { libraries: [], python: '', config: '', remote: '', maxSec: 600, songsDir: '', recipe: { id: 'recommended' }, voice: null, mirror: '', paths: EMPTY_PATHS };
 
-// 2026-11-29 forked from dsh-singinglab: reuse the old home directory (library/voices/models all live there); DSH_SING_HOME can override
-const dataDir = process.env.DSH_SING_HOME ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-singinglab');
+// 2026-12-03 改名为 dsh-xiaoman-cover：用自己的家目录；DSH_SING_HOME 可以覆盖。
+const dataDir = (() => {
+  const override = process.env.DSH_SING_HOME;
+  if (override) return override;
+  const root = process.env.DSH_HOME ?? join(homedir(), '.dsh');
+  return join(root, 'dsh-xiaoman-cover');
+})();
 const ASSET_TYPES: Record<string, string> = {
   '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
 };
@@ -197,6 +205,8 @@ function normalize(raw: any): Settings {
       asrCli: str(raw?.paths?.asrCli, EMPTY_PATHS.asrCli),
       asrModel: str(raw?.paths?.asrModel, EMPTY_PATHS.asrModel),
       asrAligner: str(raw?.paths?.asrAligner, EMPTY_PATHS.asrAligner),
+      modelsDir: str(raw?.paths?.modelsDir, EMPTY_PATHS.modelsDir),
+      installDir: str(raw?.paths?.installDir, EMPTY_PATHS.installDir),
     },
   };
 }
@@ -275,9 +285,9 @@ export function apply(ctx: HostContext): void {
   })();
   runtime.ready = ready;
 
-  // for other plugins: plugins like QQ song request use ctx.get('dsh-xiaoman-sing') to search, learn, check progress and fetch results directly.
+  // for other plugins: plugins like QQ song request use ctx.get('dsh-xiaoman-cover') to search, learn, check progress and fetch results directly.
   // no HTTP: the DSH port changes on every restart, so taking the service in-process never breaks when the port changes.
-  ctx.provide('dsh-xiaoman-sing', {
+  const capsule = {
     ready,
     async search(query: string) {
       await ready;
@@ -320,11 +330,18 @@ export function apply(ctx: HostContext): void {
       await ready;
       return library.list();
     },
-  });
+  };
+  ctx.provide('dsh-xiaoman-cover', capsule);
+  // 兼容旧名：QQ 点歌插件（0.1.13）用 ctx.get('dsh-xiaoman-sing') 找主插件，改名后不能断它
+  try {
+    ctx.provide('dsh-xiaoman-sing', capsule);
+  } catch {
+    /* 旧名被别人占了就算了 */
+  }
 
-  ctx.effect(() => () => learner?.close(), 'dsh-xiaoman-sing learner');
+  ctx.effect(() => () => learner?.close(), 'dsh-xiaoman-cover learner');
   const worker = new EditWorker(join(assetsDir, 'sing', 'edit_worker.py'));
-  ctx.effect(() => () => worker.close(), 'dsh-xiaoman-sing edit worker');
+  ctx.effect(() => () => worker.close(), 'dsh-xiaoman-cover edit worker');
 
   const denyByHost = (request: Request): number | undefined => {
     try {
@@ -347,13 +364,13 @@ export function apply(ctx: HostContext): void {
           return json({ ok: false, error: (err as Error).message }, 500);
         }
       },
-    }), `dsh-xiaoman-sing ${path}`);
+    }), `dsh-xiaoman-cover ${path}`);
   const idOf = (request: Request) => new URL(request.url).searchParams.get('id');
 
-  route('/api/dsh-xiaoman-sing/library', ['GET'], async () => json({ ok: true, songs: await library.list() }));
+  route('/api/dsh-xiaoman-cover/library', ['GET'], async () => json({ ok: true, songs: await library.list() }));
 
   /** 删掉一首学过的歌（只删自己歌库目录里的，只读歌库不碰） */
-  route('/api/dsh-xiaoman-sing/song-delete', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/song-delete', ['POST'], async (request) => {
     const body = (await request.json().catch(() => ({}))) as { id?: string };
     const id = String(body.id ?? '');
     if (!validId(id)) return json({ ok: false, error: 'bad id' }, 400);
@@ -369,7 +386,7 @@ export function apply(ctx: HostContext): void {
   });
 
   // Two-track cover: the caller brings a vocal track and an accompaniment, we only convert + mix (no separation, so a CPU-only machine can use it).
-  route('/api/dsh-xiaoman-sing/two-track', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/two-track', ['POST'], async (request) => {
     const body = (await request.json().catch(() => ({}))) as { vocals?: string; inst?: string; title?: string; key?: number };
     const vocals = String(body.vocals ?? '');
     const inst = String(body.inst ?? '');
@@ -396,7 +413,7 @@ export function apply(ctx: HostContext): void {
   });
 
   // progress of a two-track cover: the python script writes status.json in the song directory
-  route('/api/dsh-xiaoman-sing/two-track-status', ['GET'], async (request) => {
+  route('/api/dsh-xiaoman-cover/two-track-status', ['GET'], async (request) => {
     const id = idOf(request);
     if (!validId(id)) return json({ ok: false, error: 'bad id' }, 400);
     const file = join(songsDirOf(settings), id, 'status.json');
@@ -406,7 +423,7 @@ export function apply(ctx: HostContext): void {
   });
 
   // Add a local audio file to the library as an ORIGINAL track: copied in, never processed. Used by the "+ 原曲" button for machines without a GPU.
-  route('/api/dsh-xiaoman-sing/song-import', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/song-import', ['POST'], async (request) => {
     const body = (await request.json().catch(() => ({}))) as { file?: string; title?: string };
     const file = String(body.file ?? '');
     const ext = (/\.(wav|mp3|flac|m4a|aac|ogg)$/i.exec(file) ?? [''])[0].toLowerCase();
@@ -428,7 +445,7 @@ export function apply(ctx: HostContext): void {
   });
 
   // 浏览器原生文件框选好的音频传到这里，落盘后返回路径（浏览器拿不到本地绝对路径，只能这么绕）
-  route('/api/dsh-xiaoman-sing/upload-audio', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/upload-audio', ['POST'], async (request) => {
     const name = decodeURIComponent(request.headers.get('x-filename') ?? '');
     const ext = (/\.(wav|mp3|flac|m4a|aac|ogg)$/i.exec(name) ?? [''])[0].toLowerCase();
     if (!ext) return json({ ok: false, error: '只能上传 wav / mp3 / flac / m4a 音频' }, 400);
@@ -463,7 +480,7 @@ export function apply(ctx: HostContext): void {
   });
 
   // 只读列目录：让「浏览…」在插件里直接挑歌（浏览器拿不到系统文件框时用）
-  route('/api/dsh-xiaoman-sing/browse', ['GET'], async (request) => {
+  route('/api/dsh-xiaoman-cover/browse', ['GET'], async (request) => {
     const raw = new URL(request.url).searchParams.get('path') ?? '';
     // "F" / "F:" alone should mean the drive root, not a relative path under the profile
     const pickPath = (() => {
@@ -502,14 +519,14 @@ export function apply(ctx: HostContext): void {
     return json({ ok: true, dir: target, parent: atRoot ? '@drives' : dirname(target), dirs: dirs.sort().slice(0, 300), files: files.slice(0, 500) });
   });
 
-  route('/api/dsh-xiaoman-sing/song', ['GET'], async (request) => {
+  route('/api/dsh-xiaoman-cover/song', ['GET'], async (request) => {
     const id = idOf(request);
     if (!validId(id)) return json({ ok: false, error: 'bad id' }, 400);
     const song = await library.detail(id);
     return song ? json({ ok: true, song }) : json({ ok: false, error: '歌库里没有这首' }, 404);
   });
 
-  route('/api/dsh-xiaoman-sing/audio', ['GET'], async (request) => {
+  route('/api/dsh-xiaoman-cover/audio', ['GET'], async (request) => {
     const id = idOf(request);
     if (!validId(id)) return json({ ok: false, error: 'bad id' }, 400);
     const file = await library.audioPath(id);
@@ -556,7 +573,7 @@ export function apply(ctx: HostContext): void {
     },
   };
 
-  route('/api/dsh-xiaoman-sing/edit', ['GET'], async (request) => {
+  route('/api/dsh-xiaoman-cover/edit', ['GET'], async (request) => {
     const id = idOf(request);
     try {
       const { dir, edit, rt } = await editable(id);
@@ -575,7 +592,7 @@ export function apply(ctx: HostContext): void {
     }
   });
 
-  route('/api/dsh-xiaoman-sing/edit-spec', ['GET'], async (request) => {
+  route('/api/dsh-xiaoman-cover/edit-spec', ['GET'], async (request) => {
     const layer = new URL(request.url).searchParams.get('layer') ?? 'vocals';
     if (!STEMS.some(([k]) => k === layer)) return json({ ok: false, error: 'bad layer' }, 400);
     const { edit, rt } = await editable(idOf(request));
@@ -583,7 +600,7 @@ export function apply(ctx: HostContext): void {
     return new Response(await readFile(out.file) as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/png', 'cache-control': 'private, max-age=600' } });
   });
 
-  route('/api/dsh-xiaoman-sing/edit-audio', ['GET'], async (request) => {
+  route('/api/dsh-xiaoman-cover/edit-audio', ['GET'], async (request) => {
     const q = new URL(request.url).searchParams;
     const { edit, rt } = await editable(idOf(request));
     const name = q.get('name');
@@ -597,7 +614,7 @@ export function apply(ctx: HostContext): void {
     return json({ ok: false, error: 'bad name' }, 400);
   });
 
-  route('/api/dsh-xiaoman-sing/edit-phrase', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/edit-phrase', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { id?: string; start?: number; end?: number; f0?: string; key?: number };
     const { edit, rt } = await editable(body.id ?? null);
     const f0 = f0In(body.f0);
@@ -606,7 +623,7 @@ export function apply(ctx: HostContext): void {
     return json({ ok: true, start: out.start, end: out.end, renderSec: out.renderSec });
   });
 
-  route('/api/dsh-xiaoman-sing/edit-save', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/edit-save', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { id?: string; f0?: string; key?: number; ops?: EditOp[] };
     const { dir, edit, rt } = await editable(body.id ?? null);
     const f0 = f0In(body.f0);
@@ -618,7 +635,7 @@ export function apply(ctx: HostContext): void {
     return json({ ok: true, sec: out.sec, editedAt: out.editedAt });
   });
 
-  route('/api/dsh-xiaoman-sing/cover', ['GET'], async (request) => {
+  route('/api/dsh-xiaoman-cover/cover', ['GET'], async (request) => {
     const id = idOf(request);
     if (!validId(id)) return json({ ok: false, error: 'bad id' }, 400);
     const song = await library.detail(id);
@@ -660,7 +677,7 @@ export function apply(ctx: HostContext): void {
   });
 
   // artwork bundled with the plugin (scene illustrations, scene.json), in the assets directory inside the package
-  route('/api/dsh-xiaoman-sing/asset', ['GET'], async (request) => {
+  route('/api/dsh-xiaoman-cover/asset', ['GET'], async (request) => {
     const name = new URL(request.url).searchParams.get('name');
     if (!name || !/^[\w.-]{1,80}$/.test(name) || name.startsWith('.')) return json({ ok: false, error: 'bad name' }, 400);
     const file = join(assetsDir, name);
@@ -669,7 +686,7 @@ export function apply(ctx: HostContext): void {
     return new Response(await readFile(file), { headers: { 'content-type': type, 'cache-control': 'private, max-age=600' } });
   });
 
-  route('/api/dsh-xiaoman-sing/settings', ['GET', 'POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/settings', ['GET', 'POST'], async (request) => {
     if (request.method === 'POST') {
       const body = await request.json().catch(() => ({})) as Partial<Settings>;
       settings = normalize({ ...settings, ...body, paths: { ...settings.paths, ...(body.paths ?? {}) } });
@@ -680,7 +697,7 @@ export function apply(ctx: HostContext): void {
   });
 
   // covers for Bilibili search results: fetched here (only Bilibili's image CDN is accepted); the browser often can't reach the CDN directly
-  route('/api/dsh-xiaoman-sing/img', ['GET'], async (request) => {
+  route('/api/dsh-xiaoman-cover/img', ['GET'], async (request) => {
     const u = new URL(request.url).searchParams.get('u') ?? '';
     if (!/^https:\/\/i\d\.hdslb\.com\/bfs\/[\w/.-]+\.(?:jpe?g|png|webp)$/i.test(u)) return json({ ok: false, error: 'bad url' }, 400);
     const res = await fetch(`${u}@480w_300h_1c.jpg`, { headers: { Referer: 'https://www.bilibili.com/' }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
@@ -688,7 +705,7 @@ export function apply(ctx: HostContext): void {
     return new Response(new Uint8Array(await res.arrayBuffer()), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
   });
 
-  route('/api/dsh-xiaoman-sing/search', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/search', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { q?: string };
     const q = String(body.q ?? '').trim().slice(0, 80);
     if (!q) return json({ ok: false, error: '要搜什么？' }, 400);
@@ -704,7 +721,7 @@ export function apply(ctx: HostContext): void {
     return json({ ok: true, hits: hits.map((h) => ({ ...h, page: 1, guess: guessTitle(h.title, q) })) });
   });
 
-  route('/api/dsh-xiaoman-sing/learn', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/learn', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { bvid?: string; file?: string; page?: number; title?: string; artist?: string; autoplay?: boolean; relearn?: boolean };
     const local = String(body.file ?? '').trim();
     const ref = local ? null : parseVideoRef(String(body.bvid ?? ''));
@@ -715,7 +732,7 @@ export function apply(ctx: HostContext): void {
     return json({ ok: true, job });
   });
 
-  route('/api/dsh-xiaoman-sing/player', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/player', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { action?: string; song?: string; value?: number };
     const action = String(body.action ?? '').trim();
     const allowed = ['play', 'pause', 'resume', 'stop', 'next', 'prev', 'seek', 'volume'] as const;
@@ -724,17 +741,17 @@ export function apply(ctx: HostContext): void {
     return json({ ok: true });
   });
 
-  route('/api/dsh-xiaoman-sing/jobs', ['GET'], async (request) => {
+  route('/api/dsh-xiaoman-cover/jobs', ['GET'], async (request) => {
     // the page sends the last command id it has executed; only new ones are returned here (she says "play this song")
     const after = Number(new URL(request.url).searchParams.get('after') ?? 0);
     return json({ ok: true, jobs: learner?.jobs ?? [], missing: await studio!.check(), commands: runtime.commands.filter((c) => c.id > after) });
   });
 
   // ── song-learning setup ──
-  route('/api/dsh-xiaoman-sing/studio', ['GET'], async () => json({ ok: true, ...(await studio!.status()) }));
+  route('/api/dsh-xiaoman-cover/studio', ['GET'], async () => json({ ok: true, ...(await studio!.status()) }));
 
   // voice-conversion model: hand the trained .pt to the bridge. The bridge restarts the engine with the new model, and the next song learned uses this timbre
-  route('/api/dsh-xiaoman-sing/svc-model', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/svc-model', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { path?: string };
     const ckpt = (body.path ?? '').trim();
     if (!ckpt) return json({ ok: false, error: '要填一个 .pt 文件的绝对路径' }, 400);
@@ -756,14 +773,14 @@ export function apply(ctx: HostContext): void {
     }
   });
 
-  route('/api/dsh-xiaoman-sing/prepare', ['POST'], async () => {
+  route('/api/dsh-xiaoman-cover/prepare', ['POST'], async () => {
     void studio!.prepare();
     return json({ ok: true, started: true });
   });
 
   // ── train timbre model (official 6.3: proprocess → train_reflow) ──
-  route('/api/dsh-xiaoman-sing/train', ['GET'], async () => json({ ok: true, ...studio!.trainer.snapshot() }));
-  route('/api/dsh-xiaoman-sing/train-start', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/train', ['GET'], async () => json({ ok: true, ...studio!.trainer.snapshot() }));
+  route('/api/dsh-xiaoman-cover/train-start', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { datasetDir?: string; name?: string; epochs?: number };
     try {
       const job = studio!.trainer.start({ datasetDir: String(body.datasetDir ?? ''), name: body.name, epochs: body.epochs });
@@ -773,7 +790,7 @@ export function apply(ctx: HostContext): void {
     }
   });
 
-  route('/api/dsh-xiaoman-sing/recipe', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/recipe', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as RecipeChoice;
     if (typeof body.id !== 'string') return json({ ok: false, error: '要哪个配方？' }, 400);
     settings = normalize({ ...settings, recipe: body });
@@ -781,21 +798,21 @@ export function apply(ctx: HostContext): void {
     return json({ ok: true, recipe: studio!.recipe(), needs: await studio!.needs() });
   });
 
-  route('/api/dsh-xiaoman-sing/model', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/model', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { id?: string };
     if (!body.id || !studio!.shelf.model(body.id)) return json({ ok: false, error: '货架上没有这个模型' }, 404);
     void studio!.shelf.download(body.id, studio!.mirror).catch(() => {});
     return json({ ok: true, started: true });
   });
 
-  route('/api/dsh-xiaoman-sing/import', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/import', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { dirs?: string[] };
     const dirs = (body.dirs ?? []).filter((d) => typeof d === 'string' && d.trim());
     if (!dirs.length) return json({ ok: false, error: '要从哪个文件夹导入？' }, 400);
     return json({ ok: true, imported: await studio!.shelf.importFrom(dirs) });
   });
 
-  route('/api/dsh-xiaoman-sing/voice', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/voice', ['POST'], async (request) => {
     const q = new URL(request.url).searchParams;
     const kind = q.get('kind') === 'index' ? 'index' : 'model';
     const name = (q.get('name') ?? 'voice').slice(0, 80);
@@ -809,7 +826,7 @@ export function apply(ctx: HostContext): void {
     return json({ ok: true, id });
   });
 
-  route('/api/dsh-xiaoman-sing/voice-import', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/voice-import', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { path?: string; name?: string };
     if (!body.path) return json({ ok: false, error: '模型文件在哪？' }, 400);
     const id = await studio!.voices.importPath(body.path, body.name);
@@ -818,27 +835,27 @@ export function apply(ctx: HostContext): void {
     return json({ ok: true, id });
   });
 
-  route('/api/dsh-xiaoman-sing/voice-use', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/voice-use', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { id?: string };
     settings = normalize({ ...settings, voice: body.id ?? null });
     await save();
     return json({ ok: true });
   });
 
-  route('/api/dsh-xiaoman-sing/voice-remove', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/voice-remove', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { id?: string };
     if (body.id) await studio!.voices.remove(body.id);
     if (settings.voice === body.id) { settings = normalize({ ...settings, voice: null }); await save(); }
     return json({ ok: true });
   });
 
-  route('/api/dsh-xiaoman-sing/voice-rename', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/voice-rename', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { id?: string; name?: string };
     if (body.id && body.name) await studio!.voices.rename(body.id, body.name);
     return json({ ok: true });
   });
 
-  route('/api/dsh-xiaoman-sing/cancel', ['POST'], async (request) => {
+  route('/api/dsh-xiaoman-cover/cancel', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { id?: string };
     return json({ ok: !!learner?.cancel(String(body.id ?? '')) });
   });

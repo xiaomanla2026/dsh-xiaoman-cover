@@ -1,15 +1,12 @@
 from functools import partial
 
 import torch
-from torch import nn, einsum, Tensor
+from torch import nn, einsum, tensor, Tensor
 from torch.nn import Module, ModuleList
 import torch.nn.functional as F
 
 from models.bs_roformer.attend import Attend
-try:
-    from models.bs_roformer.attend_sage import Attend as AttendSage
-except:
-    pass
+
 from torch.utils.checkpoint import checkpoint
 
 from beartype.typing import Tuple, Optional, List, Callable
@@ -22,6 +19,13 @@ from einops.layers.torch import Rearrange
 
 from librosa import filters
 
+try:
+    from PoPE_pytorch import PoPE, flash_attn_with_pope
+    _HAS_POPE = True
+except Exception:
+    PoPE = None
+    flash_attn_with_pope = None
+    _HAS_POPE = False
 
 # helper functions
 
@@ -96,7 +100,7 @@ class Attention(Module):
             dropout=0.,
             rotary_embed=None,
             flash=True,
-            sage_attention=False,
+            pope_embed=None,
     ):
         super().__init__()
         self.heads = heads
@@ -104,11 +108,12 @@ class Attention(Module):
         dim_inner = heads * dim_head
 
         self.rotary_embed = rotary_embed
+        self.pope_embed = pope_embed
+        assert not (self.rotary_embed is not None and self.pope_embed is not None), \
+            "cannot have both rotary and pope embeddings"
 
-        if sage_attention:
-            self.attend = AttendSage(flash=flash, dropout=dropout)
-        else:
-            self.attend = Attend(flash=flash, dropout=dropout)
+        self.attend = Attend(flash=flash, dropout=dropout)
+
         self.norm = RMSNorm(dim)
         self.to_qkv = nn.Linear(dim, dim_inner * 3, bias=False)
 
@@ -124,11 +129,19 @@ class Attention(Module):
 
         q, k, v = rearrange(self.to_qkv(x), 'b n (qkv h d) -> qkv b h n d', qkv=3, h=self.heads)
 
-        if exists(self.rotary_embed):
+        if exists(self.pope_embed):
+            assert _HAS_POPE, "PoPE requested but PoPE_pytorch is not installed"
+            out = flash_attn_with_pope(
+                q, k, v,
+                pos_emb=self.pope_embed(q.shape[-2]),
+                softmax_scale=self.scale
+            )
+        elif exists(self.rotary_embed):
             q = self.rotary_embed.rotate_queries_or_keys(q)
             k = self.rotary_embed.rotate_queries_or_keys(k)
-
-        out = self.attend(q, k, v)
+            out = self.attend(q, k, v)
+        else:
+            out = self.attend(q, k, v)
 
         gates = self.to_gates(x)
         out = out * rearrange(gates, 'b n h -> b h n 1').sigmoid()
@@ -151,8 +164,7 @@ class LinearAttention(Module):
             heads=8,
             scale=8,
             flash=False,
-            dropout=0.,
-            sage_attention=False
+            dropout=0.
     ):
         super().__init__()
         dim_inner = dim_head * heads
@@ -165,18 +177,11 @@ class LinearAttention(Module):
 
         self.temperature = nn.Parameter(torch.ones(heads, 1, 1))
 
-        if sage_attention:
-            self.attend = AttendSage(
-                scale=scale,
-                dropout=dropout,
-                flash=flash
-            )
-        else:
-            self.attend = Attend(
-                scale=scale,
-                dropout=dropout,
-                flash=flash
-            )
+        self.attend = Attend(
+            scale=scale,
+            dropout=dropout,
+            flash=flash
+        )
 
         self.to_out = nn.Sequential(
             Rearrange('b h d n -> b n (h d)'),
@@ -212,9 +217,9 @@ class Transformer(Module):
             ff_mult=4,
             norm_output=True,
             rotary_embed=None,
+            pope_embed=None,
             flash_attn=True,
             linear_attn=False,
-            sage_attention=False,
     ):
         super().__init__()
         self.layers = ModuleList([])
@@ -226,8 +231,7 @@ class Transformer(Module):
                     dim_head=dim_head,
                     heads=heads,
                     dropout=attn_dropout,
-                    flash=flash_attn,
-                    sage_attention=sage_attention
+                    flash=flash_attn
                 )
             else:
                 attn = Attention(
@@ -236,8 +240,8 @@ class Transformer(Module):
                     heads=heads,
                     dropout=attn_dropout,
                     rotary_embed=rotary_embed,
-                    flash=flash_attn,
-                    sage_attention=sage_attention
+                    pope_embed=pope_embed,
+                    flash=flash_attn
                 )
 
             self.layers.append(ModuleList([
@@ -378,6 +382,7 @@ class MelBandRoformer(Module):
             stft_win_length=2048,
             stft_normalized=False,
             stft_window_fn: Optional[Callable] = None,
+            zero_dc = True,
             mask_estimator_depth=1,
             multi_stft_resolution_loss_weight=1.,
             multi_stft_resolutions_window_sizes: Tuple[int, ...] = (4096, 2048, 1024, 512, 256),
@@ -388,7 +393,7 @@ class MelBandRoformer(Module):
             mlp_expansion_factor=4,
             use_torch_checkpoint=False,
             skip_connection=False,
-            sage_attention=False,
+            use_pope: bool = False,
     ):
         super().__init__()
 
@@ -400,9 +405,6 @@ class MelBandRoformer(Module):
 
         self.layers = ModuleList([])
 
-        if sage_attention:
-            print("Use Sage Attention")
-
         transformer_kwargs = dict(
             dim=dim,
             heads=heads,
@@ -410,21 +412,38 @@ class MelBandRoformer(Module):
             attn_dropout=attn_dropout,
             ff_dropout=ff_dropout,
             flash_attn=flash_attn,
-            sage_attention=sage_attention,
         )
 
-        time_rotary_embed = RotaryEmbedding(dim=dim_head)
-        freq_rotary_embed = RotaryEmbedding(dim=dim_head)
+        if use_pope:
+            assert _HAS_POPE, "PoPE requested but PoPE_pytorch is not installed"
+            time_pope_embed = PoPE(dim=dim_head, heads=heads)
+            freq_pope_embed = PoPE(dim=dim_head, heads=heads)
+            time_rotary_embed = None
+            freq_rotary_embed = None
+        else:
+            time_rotary_embed = RotaryEmbedding(dim=dim_head)
+            freq_rotary_embed = RotaryEmbedding(dim=dim_head)
+            time_pope_embed = freq_pope_embed = None
 
         for _ in range(depth):
             tran_modules = []
             if linear_transformer_depth > 0:
                 tran_modules.append(Transformer(depth=linear_transformer_depth, linear_attn=True, **transformer_kwargs))
             tran_modules.append(
-                Transformer(depth=time_transformer_depth, rotary_embed=time_rotary_embed, **transformer_kwargs)
+                Transformer(
+                    depth=time_transformer_depth,
+                    rotary_embed=time_rotary_embed,
+                    pope_embed=time_pope_embed,
+                    **transformer_kwargs
+                )
             )
             tran_modules.append(
-                Transformer(depth=freq_transformer_depth, rotary_embed=freq_rotary_embed, **transformer_kwargs)
+                Transformer(
+                    depth=freq_transformer_depth,
+                    rotary_embed=freq_rotary_embed,
+                    pope_embed=freq_pope_embed,
+                    **transformer_kwargs
+                )
             )
             self.layers.append(nn.ModuleList(tran_modules))
 
@@ -498,6 +517,10 @@ class MelBandRoformer(Module):
 
             self.mask_estimators.append(mask_estimator)
 
+        # whether to zero out dc
+
+        self.zero_dc = zero_dc
+
         # for the multi-resolution stft loss
 
         self.multi_stft_resolution_loss_weight = multi_stft_resolution_loss_weight
@@ -516,6 +539,7 @@ class MelBandRoformer(Module):
             self,
             raw_audio,
             target=None,
+            active_stem_ids=None,
             return_loss_breakdown=False
     ):
         """
@@ -617,11 +641,19 @@ class MelBandRoformer(Module):
             if self.skip_connection:
                 store[i] = x
 
-        num_stems = len(self.mask_estimators)
-        if self.use_torch_checkpoint:
-            masks = torch.stack([checkpoint(fn, x, use_reentrant=False) for fn in self.mask_estimators], dim=1)
+        if active_stem_ids is None:
+            heads = self.mask_estimators
+            stem_ids = list(range(len(self.mask_estimators)))
         else:
-            masks = torch.stack([fn(x) for fn in self.mask_estimators], dim=1)
+            heads = [self.mask_estimators[i] for i in active_stem_ids]
+            stem_ids = active_stem_ids
+
+        num_stems = len(heads)
+
+        if self.use_torch_checkpoint:
+            masks = torch.stack([checkpoint(fn, x, use_reentrant=False) for fn in heads], dim=1)
+        else:
+            masks = torch.stack([fn(x) for fn in heads], dim=1)
         masks = rearrange(masks, 'b n t (f c) -> b n f t c', c=2)
 
         # modulate frequency representation
@@ -654,6 +686,10 @@ class MelBandRoformer(Module):
 
         stft_repr = rearrange(stft_repr, 'b n (f s) t -> (b n s) f t', s=self.audio_channels)
 
+        if self.zero_dc:
+            # whether to dc filter
+            stft_repr[:, 0] = 0.
+
         recon_audio = torch.istft(stft_repr, **self.stft_kwargs, window=stft_window, return_complex=False,
                                   length=istft_length)
 
@@ -675,7 +711,9 @@ class MelBandRoformer(Module):
 
         target = target[..., :recon_audio.shape[-1]]  # protect against lost length on istft
 
-        loss = F.l1_loss(recon_audio, target)
+        target_sel = target[:, stem_ids]
+
+        loss = F.l1_loss(recon_audio, target_sel)
 
         multi_stft_resolution_loss = 0.
 
@@ -688,8 +726,14 @@ class MelBandRoformer(Module):
                 **self.multi_stft_kwargs,
             )
 
-            recon_Y = torch.stft(rearrange(recon_audio, '... s t -> (... s) t'), **res_stft_kwargs)
-            target_Y = torch.stft(rearrange(target, '... s t -> (... s) t'), **res_stft_kwargs)
+            recon_Y = torch.stft(
+                rearrange(recon_audio, 'b n s t -> (b n s) t'),
+                **res_stft_kwargs
+            )
+            target_Y = torch.stft(
+                rearrange(target_sel, 'b n s t -> (b n s) t'),
+                **res_stft_kwargs
+            )
 
             multi_stft_resolution_loss = multi_stft_resolution_loss + F.l1_loss(recon_Y, target_Y)
 

@@ -16,6 +16,8 @@ export interface CatalogModel {
   name: string;
   license: string;
   note: string;
+  /** runtime requirement beyond CUDA/ROCm, e.g. "flash-attn" */
+  requires?: string;
   msst?: { type: string; config: string; checkpoint: string; stem?: string };
   /** where to put an extra copy after download (optional; no catalog entry uses it yet) */
   place?: Record<string, string>;
@@ -32,6 +34,8 @@ export interface RecipeUse {
   karaoke: string | null;
   dereverb: string | null;
   lyrics: string | null;
+  /** Voice conversion settings: infer_step and chunk length (seconds). */
+  svc?: { step?: number; chunkSec?: number };
   pitch: boolean;
   key: 'auto' | 'none' | number;
   /**
@@ -50,7 +54,7 @@ export interface ModelStatus {
   error?: string;
 }
 
-const UA = 'dsh-xiaoman-sing';
+const UA = 'dsh-xiaoman-cover';
 
 export class Shelf {
   private busy = new Map<string, { done: number; total: number; file: string }>();
