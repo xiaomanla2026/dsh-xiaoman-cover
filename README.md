@@ -230,7 +230,7 @@ pnpm add link:../你的路径/dsh-sing-xiaoman
 
 ## QQ 群点歌
 
-装 `dsh-xiaoman-sing-qq`，把主插件挂上去，在群里：
+装 `dsh-xiaoman-cover-qq`，把主插件挂上去，在群里：
 
 ```
 @她 学一下 晴天
