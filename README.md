@@ -312,4 +312,4 @@ MIT。
 
 - 分离 [MSST](https://github.com/Anjok07/ultimatevocalremovergui)，换声 [DDSP-SVC 6.3](https://github.com/yxlllc/DDSP-SVC)，识别 Whisper large-v3。
 - 改动记录在 [README-xiaoman.md](./README-xiaoman.md)，上游对照留在 [README-upstream.md](./README-upstream.md)。
-- 界面结构参考过早期的 [dsh-singinglab](https://github.com/luckui/dsh-sing)。分离、拆主唱、去混响、修音、换声这一整条链路，是我们还没有插件的时候，用将近一个月在本地脚本上把各种翻唱路线一条条试出来、把人声模型一个个训出来的。
+- 界面结构参考过 [luckui/dsh-sing](https://github.com/luckui/dsh-sing)，谢谢他开源。
