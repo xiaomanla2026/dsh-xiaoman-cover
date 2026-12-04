@@ -316,7 +316,7 @@ export class Learner {
     if (plan.remote) await this.prepareRemote(job, out, audio, meta, plan, maxSec);
     else {
       await this.runPrepare(job, plan.python, [this.options.script, '--config', plan.config, '--audio', audio, '--out', out,
-        '--title', meta.title, '--artist', meta.artist, '--source', meta.source, '--who', meta.who, '--max-sec', String(maxSec),
+        '--title', meta.title, '--artist', meta.artist, '--source', meta.source, '--who', meta.who, '--max-sec', String(maxSec), '--no-lyrics',
         ...(plan.key !== null ? ['--key', String(plan.key)] : [])], plan.env);
     }
     rmSync(audio, { force: true });
@@ -328,6 +328,12 @@ export class Learner {
       }
       rmSync(out, { recursive: true, force: true });
     }
+    // 歌词不挡播放：换声混音完就算学完，歌词放到后台补（QQ 点歌能更早判断）
+    try {
+      const lyr = spawn(plan.python, [this.options.script, '--lyrics-only', '--config', plan.config, '--out', final,
+        '--title', meta.title, '--artist', meta.artist], { stdio: 'ignore', windowsHide: true, env: plan.env });
+      lyr.unref();
+    } catch { /* 补歌词失败不影响歌已经能播 */ }
   }
 
   /** send the audio over, run prepare.py on that machine (the same prepare.py must sit next to sing.json on that machine), and fetch the song package back */

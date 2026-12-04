@@ -344,7 +344,7 @@ def mouth_of(vocal: np.ndarray) -> list[float]:
     return [round(float(v), 2) for v in np.clip(rms / top, 0, 1)]
 
 
-STEP_IDS = {"load", "separate", "karaoke", "dereverb", "lyrics", "pitch", "key", "convert", "analyze", "mix"}
+STEP_IDS = {"load", "separate", "karaoke", "dereverb", "lyrics", "pitch", "key", "convert", "analyze", "mix", "denoise", "deess", "enhance", "loudnorm"}
 
 
 def default_chain(cfg: dict) -> list:
@@ -361,18 +361,93 @@ def default_chain(cfg: dict) -> list:
     return ch
 
 
+def run_lyrics(cfg: dict, a, dry, orig_sr: int) -> tuple[list, dict]:
+    """对齐歌词：找官方 LRC → 核对版本 → 拟合偏移；听不出就退回 ASR 逐行对齐。"""
+    try:
+        import lyrics as lyric_finder
+        y16 = librosa.resample(dry, orig_sr=orig_sr, target_sr=lyric_finder.SR)
+        heard_text = ""
+        try:
+            heard_text = lyric_finder.asr_text(y16) or ""
+        except Exception:
+            heard_text = ""
+        if not heard_text and cfg.get("whisperModel"):
+            heard_text = lyric_finder.transcribe(y16, cfg["whisperModel"]) or ""
+        if not heard_text:
+            raise RuntimeError("听不出人声里的词，没法核对歌词")
+        lines, found = lyric_finder.pick(a.title, lyric_finder.features(y16, lyric_finder.SR), heard_text, artist=getattr(a, "artist", None))
+        # 2026-11-30: official lyrics unavailable (English/obscure/cover-only) -> listen with local Qwen3-ASR, then word-level align
+        if not found.get("found") and found.get("id") and len(lines or []) >= 4:
+            found = {**found, "found": True, "method": "lrc-offset", "reason": None}
+        if not found.get("found"):
+            texts = lyric_finder.split_lines(lyric_finder.asr_text(y16))
+            if len(texts) >= 2:
+                try:
+                    heard = (lyric_finder.aligner_units(" ".join(texts), y16, lyric_finder.guess_language(texts))
+                         or lyric_finder.heard_units(y16, cfg["whisperModel"], lyric_finder.guess_language(texts)))
+                except Exception:
+                    heard = []
+                lines, rep = lyric_finder.align(texts, heard)
+                found = {**rep, "found": True, "source": "qwen3-asr", "method": "asr", "reason": None}
+        # words match but line starts are soft -> word-level align to the dry vocal
+        if found.get("id") and found.get("method") != "lrc-offset" and (not lines or found.get("hit", 0) < 0.7):
+            texts = lyric_finder.text_lines(found)
+            if len(texts) >= 4:
+                heard = (lyric_finder.aligner_units(" ".join(texts), y16, lyric_finder.guess_language(texts))
+                         or lyric_finder.heard_units(y16, cfg["whisperModel"], lyric_finder.guess_language(texts)))
+                aligned, rep = lyric_finder.align(texts, heard)
+                if rep["linesMatched"] >= len(texts) * 0.5:
+                    lines, found = aligned, {**found, **rep, "found": True, "reason": None}
+    except Exception as err:
+        lines, found = [], {"found": False, "reason": f"{type(err).__name__}: {err}"[:200]}
+    return lines, found
+
+
+def _ff_filter(src: Path, dst: Path, af: str, codec: list | None = None) -> None:
+    """过一遍 ffmpeg 音频滤镜，输出自己再替换回去（噪声/齿音/响度这类后处理）"""
+    cmd = ["ffmpeg", "-v", "error", "-y", "-i", str(src), "-af", af]
+    if codec:
+        cmd += codec
+    cmd += [str(dst)]
+    run(cmd)
+    dst.replace(src)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True); ap.add_argument("--audio", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--title", default=""); ap.add_argument("--artist", default=""); ap.add_argument("--source", default=""); ap.add_argument("--who", default="")
     ap.add_argument("--max-sec", type=float, default=360); ap.add_argument("--key", type=int)
     ap.add_argument("--meta", help="JSON 文件：title、artist、source、who（远程学歌用，避开命令行转义）")
+    ap.add_argument("--no-lyrics", action="store_true", help="先不测歌词：换声混音完就算学完，歌词留到 --lyrics-only 补")
+    ap.add_argument("--lyrics-only", action="store_true", help="只补歌词：读 out/song.json 和 edit/dry.flac，更新歌词后退出")
     a = ap.parse_args()
     if a.meta:
         for k, v in json.loads(Path(a.meta).read_text(encoding="utf-8")).items():
             setattr(a, k, v)
     cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
-    out = Path(a.out); work = out / "work"; work.mkdir(parents=True, exist_ok=True)
+    out = Path(a.out)
+    if a.lyrics_only:
+        # 补歌词：歌已经能播，这里只更新 song.json 里的歌词
+        song_p = out / "song.json"
+        if not song_p.exists():
+            emit(step="lyrics", state="failed", reason="没有 song.json"); raise SystemExit(1)
+        song = json.loads(song_p.read_text(encoding="utf-8"))
+        src = out / "edit" / "dry.flac"
+        if not src.exists():
+            src = out / "mix.mp3"
+        dry, orig_sr = sf.read(str(src), dtype="float32", always_2d=False)
+        if getattr(dry, "ndim", 1) > 1:
+            dry = dry.mean(axis=1)
+        t = time.time()
+        lines, found = run_lyrics(cfg, a, dry, orig_sr)
+        song["lyrics"] = lines; song["lyricsFrom"] = found
+        song.setdefault("timings", {})["lyrics"] = round(time.time() - t, 1)
+        song_p.write_text(json.dumps(song, ensure_ascii=False), encoding="utf-8")
+        emit(step="lyrics", state="done", lines=len(lines), **{k: v for k, v in found.items() if k not in ("step", "state", "lines")})
+        emit(step="done", state="done", total=song["timings"].get("lyrics", 0), out=str(out))
+        return
+    work = out / "work"; work.mkdir(parents=True, exist_ok=True)
     times: dict[str, float] = {}
     # Pipeline: if the config gives steps, follow them (only steps registered in steps.json); otherwise use the default recommendation
     chain = [s["id"] for s in cfg["steps"]] if cfg.get("steps") else default_chain(cfg)
@@ -399,6 +474,13 @@ def main() -> None:
         t = time.time(); fn()
         times[name] = round(time.time() - t, 1)
         emit(step=name, state="done", sec=times[name]); return target
+
+
+    def post_step(name: str, fn) -> None:
+        # 后处理步骤：同一个文件就地改，不走缓存判定
+        emit(step=name, state="start")
+        t = time.time(); fn(); times[name] = round(time.time() - t, 1)
+        emit(step=name, state="done", sec=times[name])
 
     mix_path = work / "mix.wav"
     step("load", mix_path, lambda: run(["ffmpeg", "-v", "error", "-y", "-i", a.audio, "-t", str(a.max_sec), "-ac", "2", "-ar", str(SR), str(mix_path)]))
@@ -469,6 +551,14 @@ def main() -> None:
         emit(step="convert", state="warning", reason="换声桥超时或没起，这首没换成她的音色（出的是原唱）")
     else:
         emit(step="convert", state="report", engine=conv_info.get("engine"))
+    # 可选的人声后处理（默认链路不开，用户在「加一步」里自己选）
+    if on("denoise"):
+        post_step("denoise", lambda: _ff_filter(cv_path, work / "cv.dn.wav", "afftdn=nf=-25"))
+    if on("deess"):
+        post_step("deess", lambda: _ff_filter(cv_path, work / "cv.ds.wav", "deesser=i=0.5"))
+    if on("enhance"):
+        post_step("enhance", lambda: _ff_filter(cv_path, work / "cv.eq.wav",
+            "highpass=f=70,equalizer=f=2500:t=q:w=1.2:g=2.5,acompressor=threshold=-20dB:ratio=2.5:attack=15:release=120:makeup=2"))
 
     mix, _ = sf.read(mix_path, dtype="float32"); voc, _ = sf.read(voc_path, dtype="float32")
     n = min(len(mix), len(voc))
@@ -495,42 +585,16 @@ def main() -> None:
     t = time.time()
     mix_song(cv_path, inst_path, back_path, out / "mix.mp3")
     times["mix"] = round(time.time() - t, 1); emit(step="mix", state="done", sec=times["mix"])
+    # 整首响度统一（不挡播放，接 QQ 点歌不会一首响一首轻）
+    if on("loudnorm"):
+        post_step("loudnorm", lambda: _ff_filter(out / "mix.mp3", out / "_mix.ln.mp3", "loudnorm=I=-14:TP=-1.5:LRA=11", ["-b:a", "320k"]))
 
-    # Lyrics: search QQ Music (NetEase often has only covers) by title, verify by ASR that it is the right song, align to the dry vocal, for the stage text PV. Missing/mismatched lyrics just mean no subtitles; learning continues
-    if on("lyrics"):
-        t = time.time()
-        try:
-            import lyrics as lyric_finder
-            if not cfg.get("whisperModel"):
-                raise RuntimeError("sing.json 没配 whisperModel，核对不了是不是这首歌的词")
-            y16 = librosa.resample(dry, orig_sr=SR, target_sr=lyric_finder.SR)
-            lines, found = lyric_finder.pick(a.title, lyric_finder.features(y16, lyric_finder.SR), lyric_finder.transcribe(y16, cfg["whisperModel"]), artist=getattr(a, "artist", None) or None)
-            # 2026-11-30: when official lyrics are unavailable (English or obscure songs, cover-only), listen directly with local Qwen3-ASR, then let whisper do word-level alignment
-            if not found.get("found"):
-                texts = lyric_finder.split_lines(lyric_finder.asr_text(y16))
-                if len(texts) >= 2:
-                    try:
-                        heard = (lyric_finder.aligner_units(" ".join(texts), y16, lyric_finder.guess_language(texts))
-                             or lyric_finder.heard_units(y16, cfg["whisperModel"], lyric_finder.guess_language(texts)))
-                    except Exception:
-                        heard = []
-                    lines, rep = lyric_finder.align(texts, heard)
-                    found = {**rep, "found": True, "source": "qwen3-asr", "method": "asr", "reason": None}
-            # Words match but line starts are soft (a cover changed the rhythm, so global-shift hits are low): listen to the whole song and align lyrics word by word to the dry vocal.
-            # Segments of a split version often differ from the original; a global shift moves all lyrics forward/back, word-level alignment is more reliable
-            if found.get("id") and (not lines or found.get("hit", 0) < 0.7):
-                texts = lyric_finder.text_lines(found)     # Pick the chosen version by source; drop the title line here too
-                if len(texts) >= 4:
-                    heard = (lyric_finder.aligner_units(" ".join(texts), y16, lyric_finder.guess_language(texts))
-                             or lyric_finder.heard_units(y16, cfg["whisperModel"], lyric_finder.guess_language(texts)))
-                    aligned, rep = lyric_finder.align(texts, heard)
-                    if rep["linesMatched"] >= len(texts) * 0.5:
-                        lines, found = aligned, {**found, **rep, "found": True, "reason": None}
-        except Exception as err:
-            lines, found = [], {"found": False, "reason": f"{type(err).__name__}: {err}"[:200]}
+    t = time.time()
+    if on("lyrics") and not a.no_lyrics:
+        lines, found = run_lyrics(cfg, a, dry, orig_sr)
         times["lyrics"] = round(time.time() - t, 1)
     else:
-        lines, found = [], {"found": False, "reason": "链路里没有对歌词这一步"}
+        lines, found = [], {"found": False, "reason": "歌词留到学完再补（不挡播放）"}
     # found also has lines (the aligned line count); expanding it directly collides with lines= here into a TypeError, so drop it first
     _found = {k: v for k, v in found.items() if k not in ("step", "state", "lines")}
     emit(step="lyrics", state="done", lines=len(lines), **_found)

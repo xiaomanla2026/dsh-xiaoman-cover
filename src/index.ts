@@ -155,6 +155,8 @@ export interface Settings {
   recipe: RecipeChoice;
   /** which voice to use (empty = the most recently imported one) */
   voice: string | null;
+  /** 换声时测音高用哪个提取器：fcpe 快、rmvpe 八度更稳 */
+  pitchEngine: 'fcpe' | 'rmvpe';
   /** model mirror (ours on ModelScope); empty = use the one written in the catalog */
   mirror: string;
   /** 第一次安装后的引导提示看过没有；只在第一次打开插件时弹一次 */
@@ -163,7 +165,7 @@ export interface Settings {
   paths: ToolPaths;
 }
 
-const DEFAULTS: Settings = { libraries: [], python: '', config: '', remote: '', maxSec: 600, songsDir: '', recipe: { id: 'recommended' }, voice: null, mirror: '', paths: EMPTY_PATHS, tourSeen: false };
+const DEFAULTS: Settings = { libraries: [], python: '', config: '', remote: '', maxSec: 600, songsDir: '', recipe: { id: 'recommended' }, voice: null, pitchEngine: 'fcpe', mirror: '', paths: EMPTY_PATHS, tourSeen: false };
 
 // 2026-12-03 改名为 dsh-xiaoman-cover：用自己的家目录；DSH_SING_HOME 可以覆盖。
 const dataDir = (() => {
@@ -190,6 +192,7 @@ function normalize(raw: any): Settings {
     songsDir: str(raw?.songsDir, DEFAULTS.songsDir),
     recipe: raw?.recipe && typeof raw.recipe.id === 'string' ? { id: raw.recipe.id, ...(raw.recipe.custom ? { custom: raw.recipe.custom } : {}) } : DEFAULTS.recipe,
     voice: typeof raw?.voice === 'string' && raw.voice ? raw.voice : null,
+    pitchEngine: raw?.pitchEngine === 'rmvpe' ? 'rmvpe' : 'fcpe',
     mirror: str(raw?.mirror, DEFAULTS.mirror),
     tourSeen: raw?.tourSeen === true,
     paths: {
@@ -273,6 +276,11 @@ let datasetPrep: DatasetPrep | null = null;
     studio.trainer.onDone = (ckpt: string) => {
       settings = { ...settings, paths: { ...settings.paths, svcCkpt: ckpt } };
       void save();
+      const tr = studio;
+      void tr?.voices.importPath(ckpt, '训练出的声音').then((id) => {
+        settings = normalize({ ...settings, voice: id });
+        return save();
+      }).catch(() => {});
     };
     const st = studio;
     learner = new Learner(bili, {
@@ -510,6 +518,10 @@ let datasetPrep: DatasetPrep | null = null;
       }
       return json({ ok: true, dir: '', parent: '', dirs: drives, files: [] });
     }
+    const extRaw = new URL(request.url).searchParams.get('ext') ?? '';
+    const extRe = extRaw.trim()
+      ? new RegExp('\\.(' + extRaw.split(',').map((x) => x.trim().replace(/[^a-z0-9]/gi, '')).filter(Boolean).join('|') + ')$', 'i')
+      : /\.(wav|mp3|flac|m4a|aac|ogg)$/i;
     const target = pickPath ? resolve(pickPath) : join(homedir(), 'Music');
     const dirs: string[] = [];
     const files: { name: string; path: string; size: number }[] = [];
@@ -518,7 +530,7 @@ let datasetPrep: DatasetPrep | null = null;
         if (e.name.startsWith('.')) continue;
         const p = join(target, e.name);
         if (e.isDirectory()) { dirs.push(p); continue; }
-        if (/\.(wav|mp3|flac|m4a|aac|ogg)$/i.test(e.name)) {
+        if (extRe.test(e.name)) {
           const st = await stat(p).catch(() => null);
           if (st) files.push({ name: e.name, path: p, size: st.size });
         }
@@ -535,7 +547,9 @@ let datasetPrep: DatasetPrep | null = null;
     const id = idOf(request);
     if (!validId(id)) return json({ ok: false, error: 'bad id' }, 400);
     const song = await library.detail(id);
-    return song ? json({ ok: true, song }) : json({ ok: false, error: '歌库里没有这首' }, 404);
+    if (!song) return json({ ok: false, error: '歌库里没有这首' }, 404);
+    // 重学后歌词会变：不让浏览器用缓存的旧 song.json
+    return new Response(JSON.stringify({ ok: true, song }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
   });
 
   route('/api/dsh-xiaoman-cover/audio', ['GET'], async (request) => {
@@ -705,7 +719,7 @@ let datasetPrep: DatasetPrep | null = null;
 
     // 还是什么都没有：用插件自带的默认封面兜底（跟生成图同一套深蓝星空风格），别让歌显示成破图
     const fallback = await readFile(join(assetsDir, 'default-cover.jpg')).catch(() => null);
-    if (fallback) return new Response(fallback as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=3600' } });
+    if (fallback) return new Response(fallback as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=60' } });
 
     return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
   });
@@ -930,13 +944,39 @@ let datasetPrep: DatasetPrep | null = null;
     return json({ ok: true, id });
   });
 
+/** best-effort: guess the framework of a checkpoint so the UI can warn instead of silently misloading */
+function inspectCkpt(file: string): Promise<string> {
+  const py = join(dataDir, 'engine', 'venv', 'Scripts', 'python.exe');
+  const script = join(assetsDir, 'inspect_ckpt.py');
+  if (!existsSync(py) || !existsSync(script)) return Promise.resolve('unknown');
+  return new Promise((resolve) => {
+    let out = '';
+    const child = spawn(py, ['-u', script, file], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const done = (v: string) => { try { child.kill(); } catch { /* ignore */ } resolve(v); };
+    child.stdout?.on('data', (d: Buffer) => { out += d.toString(); });
+    child.on('close', () => {
+      const line = out.trim().split('\n').pop() ?? '{}';
+      try { resolve(String((JSON.parse(line) as { kind?: string }).kind ?? 'unknown')); } catch { resolve('unknown'); }
+    });
+    child.on('error', () => resolve('unknown'));
+    setTimeout(() => done('unknown'), 90000);
+  });
+}
+
+  route('/api/dsh-xiaoman-cover/voice-check', ['POST'], async (request) => {
+    const body = await request.json().catch(() => ({})) as { path?: string };
+    if (!body.path) return json({ ok: false, error: '模型文件在哪？' }, 400);
+    return json({ ok: true, kind: await inspectCkpt(String(body.path)) });
+  });
+
   route('/api/dsh-xiaoman-cover/voice-import', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { path?: string; name?: string };
     if (!body.path) return json({ ok: false, error: '模型文件在哪？' }, 400);
     const id = await studio!.voices.importPath(body.path, body.name);
     settings = normalize({ ...settings, voice: id });
     await save();
-    return json({ ok: true, id });
+    const kind = await inspectCkpt(String(body.path));
+    return json({ ok: true, id, kind });
   });
 
   route('/api/dsh-xiaoman-cover/voice-use', ['POST'], async (request) => {

@@ -47,7 +47,7 @@ export const api = {
   library: () => get<{ songs: SongSummary[] }>('library').then((r) => r.songs),
   song: (id: string) => get<{ song: SongDetail }>(`song?id=${encodeURIComponent(id)}`).then((r) => r.song),
   audioUrl: (id: string) => `${BASE}/audio?id=${encodeURIComponent(id)}`,
-  coverUrl: (id: string) => `${BASE}/cover?id=${encodeURIComponent(id)}`,
+  coverUrl: (id: string) => `${BASE}/cover?id=${encodeURIComponent(id)}&v=2`,
   search: (q: string) => post<{ hits: Hit[] }>('search', { q }).then((r) => r.hits),
   learn: (req: { bvid?: string; file?: string; page?: number; title: string; artist?: string; autoplay?: boolean; relearn?: boolean }) => post<{ job: Job }>('learn', req).then((r) => r.job),
   edit: async (id: string): Promise<EditData> => {

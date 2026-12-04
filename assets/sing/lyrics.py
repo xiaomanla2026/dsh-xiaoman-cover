@@ -164,7 +164,7 @@ def timed(lines: list[list], off: float, f: dict) -> list[dict]:
             s = max(float(near[np.argmin(np.abs(near - s))]), out[-1]["end"] if out else 0.0)
         v = np.where(voiced[fr(s):fr(nxt - .05)])[0]
         e = s + (v[-1] + 1) / 100 if len(v) else min(nxt, s + 2)
-        if e - s < .4 * (nxt - s):            # this line is too quiet in the dry vocal (humming, harmonies), so use the lyric line length
+        if e - s < .6 * (nxt - s):            # 这一行在干声里安静的部分太多（气声/和声/换气）：行尾衰到下一行开头，高亮不提前跳
             e, v = nxt - .1, np.array([], int)
         axis = s + v / 100 if len(v) else np.linspace(s, e, 10)
         toks, at = tokens(text), []
@@ -261,12 +261,19 @@ def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str |
         providers = [("net", search or net_search, lyric or net_lyric)]
     else:
         providers = [("qq", qq_search, qq_lyric), ("net", net_search, net_lyric)]
+    title = (title or "").strip()
+    artist = (artist or "").strip() or None
+    if not artist:
+        m = re.match(r"^(.{1,24}?)\s*[-－—–]\s*(.{1,80})$", title)
+        if m:
+            artist, title = m.group(1).strip(), m.group(2).strip()
     q = bare(title)
     if not q:
         return [], {"found": False, "reason": "没有歌名"}
     if not sum(map(len, units(heard))):
         return [], {"found": False, "reason": "人声里听不出词，没法核对是哪一版歌词"}
     named, tried, best, best_own = [], 0, None, None
+    weak = None  # 同名歌曲、歌手也对，但 ASR 听写的词覆盖率不够：它的官方行时间可以兜底
     for src, find, words_of in providers:
         try:
             cands = (find(q) or [])[:CANDIDATES]
@@ -285,9 +292,11 @@ def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str |
             words, kind = text_score(heard, " ".join(w for _, w in lines))
             named.append(words)
             tried += 1
-            if words < MIN_TEXT[kind]:
-                continue
             off, hit = fit(lines, f)
+            if words < MIN_TEXT[kind]:
+                if hit >= 0.3 and (not weak or hit > weak[0]):
+                    weak = (hit, off, lines, dict(c, source=src), words)
+                continue
             cand = (hit, off, lines, dict(c, source=src), words)
             if artist and hit >= MIN_HIT and any(bare(artist) and bare(artist) in bare(a.get("name", "")) for a in c.get("artists", [])):
                 if not best_own or hit > best_own[0]:
@@ -296,17 +305,24 @@ def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str |
                 best = cand
     if not tried:
         return [], {"found": False, "reason": "QQ 音乐和网易云都没有对得上歌名、带时间的歌词"}
+    if not best and weak:
+        best = weak
     if not best:
         return [], {"found": False, "reason": f"两边的同名歌词都和她唱的词对不上（最多重合 {round(max(named) * 100)}%）"}
     if best_own:
         best = best_own
+    elif artist and best is not None:
+        owns = any(bare(artist) and bare(artist) in bare(a.get("name", "")) for a in best[3].get("artists", []))
+        if not owns:
+            other = "/".join(a.get("name", "") for a in best[3].get("artists", []))
+            return [], {"found": False, "reason": f"同名歌词里只有别的歌手的版本（{other}），没敢贴；要找 {artist} 的"}
     hit, off, lines, c, words = best
     report = {"found": hit >= MIN_HIT, "id": c["id"], "name": c.get("name"),
               "artist": "/".join(a.get("name", "") for a in c.get("artists", [])),
               "source": c.get("source"), "offsetSec": off, "hit": hit, "words": words}
     if hit < MIN_HIT:
-        report["reason"] = f"词对上了，但这一版只有 {round(hit * 100)}% 的行对得上起唱，不用"
-        return [], report
+        report["reason"] = f"词对上了，但这一版只有 {round(hit * 100)}% 的行对得上起唱，用它的时间轴偏移校准后再对"
+        return timed(lines, off, f), report
     return timed(lines, off, f), report
 
 
@@ -427,6 +443,39 @@ def align(texts: list[str], heard: list[tuple[str, float, float]]) -> tuple[list
             filled.append(t)
         filled = list(np.maximum.accumulate(filled)) if filled else []
         out.append({"start": round(float(s), 3), "end": round(float(max(e, s + 0.3)), 3), "text": text, "tokens": toks, "at": [round(float(x), 3) for x in filled]})
+    # Repeated choruses make SequenceMatcher map several lines onto the same audio: when a line's
+    # span is far too short for its text (or it starts before the previous line ends), look for that
+    # line again in the heard units AFTER the previous line, never going backwards.
+    if len(out) > 1:
+        for li in range(1, len(out)):
+            text = texts[li]
+            chars = max(1, len(text.replace(' ', '')))
+            span = out[li]['end'] - out[li]['start']
+            crowded = span < max(0.45, chars * 0.12) or out[li]['start'] < out[li - 1]['end'] - 0.2
+            if not crowded:
+                continue
+            units = [u for tok in toks_per_line[li] for u in _units(tok)]
+            if not units:
+                continue
+            lo = out[li - 1]['end']
+            start_k = next((k for k, h in enumerate(heard) if h[1] >= lo), len(heard))
+            best = None
+            win = max(4, int(chars * 1.6))
+            for k in range(start_k, min(len(heard), start_k + 140)):
+                seg = [h[0] for h in heard[k:k + win]]
+                if not seg:
+                    break
+                ratio = SequenceMatcher(None, units, seg, autojunk=False).ratio()
+                if best is None or ratio > best[0]:
+                    best = (ratio, k, k + len(seg))
+            if best and best[0] >= 0.55 and best[1] < len(heard):
+                k0, k1 = best[1], min(best[2], len(heard))
+                s2, e2 = heard[k0][1], heard[k1 - 1][2]
+                if e2 - s2 >= 0.8:
+                    out[li]['start'] = round(float(s2), 3)
+                    out[li]['end'] = round(float(max(e2, s2 + 0.3)), 3)
+                    toks = toks_per_line[li]
+                    out[li]['at'] = [round(float(s2 + (e2 - s2) * ti / max(1, len(toks))), 3) for ti in range(len(toks))]
     # sort lines by time, never go backwards
     for i in range(1, len(out)):
         if out[i]["start"] < out[i - 1]["start"]:

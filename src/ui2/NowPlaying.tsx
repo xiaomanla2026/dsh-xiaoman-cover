@@ -40,7 +40,7 @@ export function NowPlaying({ onBack, theme, pref, onTheme, onEdit }: { onBack: (
   const idx = useMemo(() => currentIndex(lines, t), [lines, t]);
   const shown = useMemo(() => {
     if (idx < 0) return lines.slice(0, 3);
-    return lines.slice(Math.max(0, idx - 1), idx + 3);
+    return lines.slice(Math.max(0, idx - 3), idx + 4);
   }, [lines, idx]);
 
   const dur = s.duration || 0;
@@ -72,7 +72,7 @@ export function NowPlaying({ onBack, theme, pref, onTheme, onEdit }: { onBack: (
             <div className="xm-line" style={{ opacity: cur ? 0.5 : 0.8 }}>{cur ? '这首没有歌词' : '从歌库选一首吧'}</div>
           ) : (
             shown.map((l, i) => {
-              const realIdx = idx >= 0 ? Math.max(0, idx - 1) + i : i;
+              const realIdx = idx >= 0 ? Math.max(0, idx - 3) + i : i; // 和上面 slice 的起点一致
               const on = idx >= 0 && realIdx === idx;
               return <div key={`${realIdx}-${l.start}`} className={`xm-line${on ? ' is-current' : ''}`}>{l.text}</div>;
             })
@@ -97,6 +97,10 @@ export function NowPlaying({ onBack, theme, pref, onTheme, onEdit }: { onBack: (
           <div className="xm-bar-track"><div className="xm-bar-fill" style={{ width: `${p * 100}%` }} /></div>
         </div>
         <span className="xm-ctl-time">{fmtTime(dur)}</span>
+        <span className="xm-ctl-vol">
+          <button className="xm-ctl-btn" onClick={() => engine.setVolume(s.volume > 0 ? 0 : 0.7)} title="静音 / 取消静音">{s.volume > 0 ? "🔊" : "🔇"}</button>
+          <input className="xm-vol" type="range" min="0" max="1" step="0.02" value={s.volume} onChange={(e) => engine.setVolume(Number(e.target.value))} aria-label="音量" />
+        </span>
         <button className="xm-ctl-btn" onClick={() => engine.stop()} title="停止">■</button>
       </div>
     </div>

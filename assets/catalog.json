@@ -1373,7 +1373,7 @@
         "lyrics": "whisper-large-v3",
         "pitch": true,
         "key": "auto",
-        "svc": { "step": 50 }
+        "svc": {}
       }
     },
     {
@@ -1400,7 +1400,10 @@
         "lyrics": null,
         "pitch": true,
         "key": "auto",
-        "svc": { "step": 25, "chunkSec": 75 }
+        "svc": {
+          "step": 25,
+          "chunkSec": 75
+        }
       }
     }
   ]

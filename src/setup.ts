@@ -12,7 +12,7 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { createWriteStream, existsSync, openSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, openSync, readFileSync, statSync } from 'node:fs';
 import { chmod, copyFile, cp, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,32 +31,56 @@ const AMD_FLAVOR = 'rocm7.13.0';
 const AMD_INDEX = 'https://repo.amd.com/rocm/whl-multi-arch/';   // official source (1.3MB/s, fallback)
 const AMD_MIRROR = 'https://mirrors.nju.edu.cn/rocm-pypi';        // domestic mirror (measured 24MB/s)
 /** audio.cpp official Windows Vulkan prebuilt (v0.9.6, measured 87 MB, works on NVIDIA/AMD/Intel; with CPU only it can fall back to the cpu backend) */
-const AUDIOCPP_URL = 'https://github.com/0xShug0/audio.cpp/releases/download/v0.9.6/audio-v0.9.6-bin-windows-x64-vulkan.zip';
+
+const AUDIOCPP_URLS = [
+  'https://ghfast.top/https://github.com/0xShug0/audio.cpp/releases/download/v0.9.6/audio-v0.9.6-bin-windows-x64-vulkan.zip',
+  'https://github.com/0xShug0/audio.cpp/releases/download/v0.9.6/audio-v0.9.6-bin-windows-x64-vulkan.zip',
+];
 /** the two ggufs for lyrics/timing: official audio.cpp GGUF package; if HF is slow use hf-mirror */
+
 const ASR_MODELS = [
   {
     name: 'qwen3-asr-1.7b-q8_0.gguf',
     size: 2473017600,
-    url: 'https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-q8_0.gguf',
+    urls: [
+      'https://modelscope.cn/models/audio-cpp/audio.cpp-gguf/resolve/main/Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-q8_0.gguf',
+      'https://hf-mirror.com/audio-cpp/audio.cpp-gguf/resolve/main/Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-q8_0.gguf',
+      'https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-q8_0.gguf',
+    ],
   },
   {
     name: 'qwen3-forced-aligner-0.6b-q8_0.gguf',
     size: 1142622368,
-    url: 'https://hf-mirror.com/audio-cpp/audio.cpp-gguf/resolve/main/Qwen3-ForcedAligner-0.6B-GGUF/qwen3-forced-aligner-0.6b-q8_0.gguf',
+    urls: [
+      'https://modelscope.cn/models/audio-cpp/audio.cpp-gguf/resolve/main/Qwen3-ForcedAligner-0.6B-GGUF/qwen3-forced-aligner-0.6b-q8_0.gguf',
+      'https://hf-mirror.com/audio-cpp/audio.cpp-gguf/resolve/main/Qwen3-ForcedAligner-0.6B-GGUF/qwen3-forced-aligner-0.6b-q8_0.gguf',
+    ],
   },
 ];
 
 /** voice-conversion engine: official DDSP-SVC 6.3 (not the modified SVC Fusion) */
-const DDSP_SRC_URL = 'https://github.com/yxlllc/DDSP-SVC/archive/refs/heads/6.3.zip';
-/** Official 6.3's three pretrained pieces (contentvec / rmvpe / nsf_hifigan), about 770 MB in total.
+
+const DDSP_SRC_URLS = [
+  'https://ghfast.top/https://github.com/yxlllc/DDSP-SVC/archive/refs/heads/6.3.zip',
+  'https://github.com/yxlllc/DDSP-SVC/archive/refs/heads/6.3.zip',
+];
+/** Official 6.3's pretrained pieces we actually use (contentvec / nsf_hifigan), about 400 MB. rmvpe is no longer downloaded: bridge dsvc_server.py defaults to fcpe and train.ts forces fcpe.
  *  contentvec uses the official HF source first (measured 378MB in a dozen seconds); fall back to hf-mirror if direct access from China is slow. */
 const CONTENTVEC_URLS = [
   'https://huggingface.co/lengyue233/content-vec-best/resolve/main/pytorch_model.bin',
   'https://hf-mirror.com/lengyue233/content-vec-best/resolve/main/pytorch_model.bin',
 ];
-const RMVPE_URL = 'https://github.com/yxlllc/RMVPE/releases/download/230917/rmvpe.zip';
-const NSF_URL =
-  'https://github.com/openvpi/vocoders/releases/download/pc-nsf-hifigan-44.1k-hop512-128bin-2025.02/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02.zip';
+
+const NSF_URLS = [
+  'https://ghfast.top/https://github.com/openvpi/vocoders/releases/download/pc-nsf-hifigan-44.1k-hop512-128bin-2025.02/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02.zip',
+  'https://github.com/openvpi/vocoders/releases/download/pc-nsf-hifigan-44.1k-hop512-128bin-2025.02/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02.zip',
+];
+
+/** RMVPE: the steadier pitch extractor (fewer octave errors), only downloaded when the user picks it */
+const RMVPE_URLS = [
+  'https://hf-mirror.com/yxlllc/RMVPE/resolve/main/rmvpe.pt',
+  'https://huggingface.co/yxlllc/RMVPE/resolve/main/rmvpe.pt',
+];
 
 /** three separation models (six-stem separation + vocal extraction + dereverb): weights prefer the domestic mirror, HF direct link as backup */
 const SEP_MODELS = [
@@ -117,6 +141,8 @@ export class Setup {
     private readonly sepTarget?: () => string,
     /** the voice-conversion bridge address from settings (if the port was changed, probe that one; don't hard-code 9881) */
     private readonly svcUrl?: () => string,
+    /** pitch extractor for the conversion engine: fcpe (fast) or rmvpe (fewer octave errors) */
+    private readonly pitchEngine?: () => 'fcpe' | 'rmvpe',
   ) {}
 
   /** data directory (root is engine/ under the data directory) */
@@ -344,6 +370,7 @@ export class Setup {
           SVC_HOME: dst,
           DSVC_HOME: join(this.home, 'svc'),
           DSVC_PY: this.python,
+          DSVC_PITCH: this.pitchEngine?.() ?? 'fcpe',
           PORT: port,
         },
       }).unref();
@@ -383,7 +410,7 @@ export class Setup {
       const srcZip = join(this.home, 'ddsp-svc-63.zip');
       const tmp = join(this.home, '_svc_unzip');
       await rm(tmp, { recursive: true, force: true });
-      await downloadTo(DDSP_SRC_URL, srcZip);
+      await downloadAny(DDSP_SRC_URLS, srcZip);
       await unzip(srcZip, tmp);
       const inner = (await readdir(tmp)).find((n) => existsSync(join(tmp, n, 'ddsp', 'vocoder.py')));
       if (!inner) throw new Error('源码包里没找到 ddsp/vocoder.py');
@@ -401,15 +428,17 @@ export class Setup {
         }
         if (lastErr) throw lastErr;
       }
-      if (!existsSync(join(pre, 'rmvpe', 'model.pt'))) {
-        const z = join(this.home, 'rmvpe.zip');
-        await downloadTo(RMVPE_URL, z);
-        await unzip(z, join(pre, 'rmvpe'));
-        await unlink(z).catch(() => '');
+      // RMVPE：选了「更稳」才下（368MB），没选就不占用户硬盘
+    if (this.pitchEngine?.() === 'rmvpe') {
+      const rp = join(pre, 'rmvpe', 'model.pt');
+      if (!existsSync(rp)) {
+        await mkdir(join(pre, 'rmvpe'), { recursive: true });
+        await downloadAny(RMVPE_URLS, rp);
       }
-      if (!existsSync(join(pre, 'nsf_hifigan', 'model'))) {
+    }
+    if (!existsSync(join(pre, 'nsf_hifigan', 'model'))) {
         const z = join(this.home, 'nsf_hifigan.zip');
-        await downloadTo(NSF_URL, z);
+        await downloadAny(NSF_URLS, z);
         const ntmp = join(this.home, '_nsf_unzip');
         await rm(ntmp, { recursive: true, force: true });
         await unzip(z, ntmp);
@@ -458,14 +487,14 @@ export class Setup {
       await mkdir(dir, { recursive: true });
       if (!existsSync(exe)) {
         const zip = join(this.home, 'audiocpp.zip');
-        await downloadTo(AUDIOCPP_URL, zip);
+        await downloadAny(AUDIOCPP_URLS, zip);
         await run('powershell', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${dir}' -Force`], process.env);
         await unlink(zip).catch(() => '');
         if (!existsSync(exe)) throw new Error('压缩包里没找到 audiocpp_cli.exe');
       }
       for (const m of models) {
         if (existsSync(m.to) && statSync(m.to).size === m.size) continue;
-        await downloadTo(m.url, m.to);
+        await downloadAny(m.urls, m.to);
         if (statSync(m.to).size !== m.size) throw new Error(`${m.name} 大小不对，删掉重下`);
       }
       return 'Qwen3-ASR 1.7B + ForcedAligner 0.6B + audio.cpp（听词/对时间走 GPU）';
@@ -602,8 +631,73 @@ export function run(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promis
   });
 }
 
+
+/** try each mirror in order (domestic first); throws the last error when all fail */
+export async function downloadAny(urls: string[], dest: string): Promise<void> {
+  let lastErr: Error | null = null;
+  for (const u of urls) {
+    try { await downloadTo(u, dest); return; } catch (e) { lastErr = e as Error; }
+  }
+  throw lastErr ?? new Error('下载失败');
+}
+
+/** multi-connection download for big files: probe size, fetch several ranges in parallel, then stitch. false = caller falls back to a plain download */
+async function chunkedDownload(url: string, dest: string): Promise<boolean> {
+  const part = dest + '.part';
+  let total = 0;
+  try {
+    const out = await run('curl', ['-sIL', '--connect-timeout', '15', url], process.env);
+    const m = out.match(/content-length:s*(d+)/i);
+    if (m) total = Number(m[1]);
+  } catch {
+    return false;
+  }
+  if (!(total > 64 * 1024 * 1024)) return false;
+  const n = Math.min(6, Math.max(2, Math.ceil(total / (128 * 1024 * 1024))));
+  const size = Math.ceil(total / n);
+  const chunks: string[] = [];
+  const jobs: Promise<boolean>[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = i * size;
+    const b = Math.min(total - 1, (i + 1) * size - 1);
+    const f = part + '.' + i;
+    chunks.push(f);
+    jobs.push(new Promise<boolean>((resolve) => {
+      const ch = spawn('curl', ['-L', '--fail', '--retry', '3', '--retry-all-errors', '--connect-timeout', '20', '-s', '-r', a + '-' + b, '-o', f, url], { windowsHide: true, stdio: 'ignore' });
+      ch.on('error', () => resolve(false));
+      ch.on('close', (code) => resolve(code === 0));
+    }));
+  }
+  const oks = await Promise.all(jobs);
+  if (!oks.every(Boolean)) {
+    await Promise.all(chunks.map((f) => rm(f, { force: true }).catch(() => '')));
+    return false;
+  }
+  const stitched = await new Promise<boolean>((resolve) => {
+    const out = createWriteStream(part);
+    let i = 0;
+    const next = () => {
+      if (i >= chunks.length) { out.end(() => resolve(true)); return; }
+      const rs = createReadStream(chunks[i++]);
+      rs.on('error', () => resolve(false));
+      rs.pipe(out, { end: false });
+      rs.on('end', next);
+    };
+    out.on('error', () => resolve(false));
+    next();
+  });
+  await Promise.all(chunks.map((f) => rm(f, { force: true }).catch(() => '')));
+  if (!stitched || !existsSync(part) || statSync(part).size !== total) {
+    await rm(part, { force: true });
+    return false;
+  }
+  await rename(part, dest);
+  return true;
+}
+
 /** stream-download to a file (write .part first, rename when done; stuck for 2 minutes counts as failure, delete and retry) */
 export async function downloadTo(url: string, dest: string): Promise<void> {
+  if (await chunkedDownload(url, dest)) return;
   const part = dest + '.part';
   // use the system curl first: at the same URL, curl measured 11–34MB/s while Node's fetch only got 0.1MB/s (very common on Windows)
   const ok = await new Promise<boolean>((resolve) => {

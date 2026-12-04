@@ -143,6 +143,54 @@
       ],
       "required": true,
       "desc": "换好的声 + 伴奏 + 和声混成一首；修音页要的文件也在这里留"
+    },
+    {
+      "id": "denoise",
+      "name": "降噪",
+      "needs": [
+        "convert"
+      ],
+      "out": [
+        "work/cover.wav"
+      ],
+      "required": false,
+      "desc": "人声底噪大时压一下（ffmpeg afftdn），干净的干声不用开"
+    },
+    {
+      "id": "deess",
+      "name": "去齿音",
+      "needs": [
+        "convert"
+      ],
+      "out": [
+        "work/cover.wav"
+      ],
+      "required": false,
+      "desc": "把「嘶、嗰」这种刺耳声压下去（ffmpeg deesser）"
+    },
+    {
+      "id": "enhance",
+      "name": "人声增强",
+      "needs": [
+        "convert"
+      ],
+      "out": [
+        "work/cover.wav"
+      ],
+      "required": false,
+      "desc": "高通 + 提千五百字 + 轻压缩，更贴耳（ffmpeg EQ/compressor）"
+    },
+    {
+      "id": "loudnorm",
+      "name": "响度统一",
+      "needs": [
+        "mix"
+      ],
+      "out": [
+        "mix.mp3"
+      ],
+      "required": false,
+      "desc": "整首响度统一到 -14 LUFS（ffmpeg loudnorm），接点歌不会一首响一首轻"
     }
   ]
 }

@@ -29,7 +29,7 @@ export function MiniBar({ onOpen }: { onOpen: () => void }) {
   };
 
   return (
-    <div className="xm-mini" onClick={(e) => { if ((e.target as HTMLElement).closest("button, .xm-mini-bar")) return; onOpen(); }} title="打开播放页">
+    <div className="xm-mini" onClick={(e) => { if ((e.target as HTMLElement).closest("button, input, .xm-mini-bar, .xm-ctl-vol")) return; onOpen(); }} title="打开播放页">
       <div className="xm-mini-cover" style={{ backgroundImage: `url(${api.coverUrl(s.current.id)})` }} />
       <div className="xm-mini-text">
         <b>{s.current.title}</b>
@@ -49,6 +49,10 @@ export function MiniBar({ onOpen }: { onOpen: () => void }) {
       >
         <div className="xm-bar-track"><div className="xm-bar-fill" style={{ width: `${p * 100}%` }} /></div>
       </div>
+      <span className="xm-ctl-vol">
+        <button className="xm-ctl-btn" onClick={() => engine.setVolume(s.volume > 0 ? 0 : 0.7)} title="静音 / 取消静音">{s.volume > 0 ? "🔊" : "🔇"}</button>
+        <input className="xm-vol" type="range" min="0" max="1" step="0.02" value={s.volume} onChange={(e) => engine.setVolume(Number(e.target.value))} aria-label="音量" />
+      </span>
       <button className="xm-ctl-btn" onClick={onOpen} title="打开播放页">⤢</button>
       <button className="xm-ctl-btn" onClick={() => engine.stop()} title="停止">■</button>
     </div>

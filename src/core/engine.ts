@@ -286,6 +286,8 @@ class Engine {
 
   /** Start playing from a song; if queue is omitted use the whole library in its current order */
   async playSong(id: string, queue?: string[]): Promise<void> {
+    // already playing this exact song (e.g. the library mini bar was tapped while it plays): do not restart it
+    if (!queue && this.state.current?.id === id && !this.audio.paused) return;
     const order = queue ?? this.state.songs.map((s) => s.id);
     const q = this.state.shuffle ? shuffled(order, id) : order;
     this.set({ queue: q, index: Math.max(0, q.indexOf(id)) });

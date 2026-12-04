@@ -23,6 +23,8 @@ export interface StudioSettings {
   remote: string;
   recipe: RecipeChoice;
   voice: string | null;
+  /** 换声时测音高用哪个提取器：fcpe 快、rmvpe 八度更稳 */
+  pitchEngine?: 'fcpe' | 'rmvpe';
   /** our own model mirror (on ModelScope); empty = use the one written in the catalog */
   mirror: string;
   /** local toolchain path (empty = bundled default) */
@@ -49,7 +51,7 @@ export class Studio {
         model: p.asrModel?.trim() || asr('qwen3-asr-1.7b-q8_0.gguf'),
         aligner: p.asrAligner?.trim() || asr('qwen3-forced-aligner-0.6b-q8_0.gguf'),
       };
-    }, () => this.settings().paths?.msstHome ?? '', () => this.settings().paths?.svcUrl ?? '');
+    }, () => this.settings().paths?.msstHome ?? '', () => this.settings().paths?.svcUrl ?? '', () => this.settings().pitchEngine ?? 'fcpe');
     // 2026-12-03: let people keep the shelf on another drive; empty keeps the data directory
     const modelsDir = this.settings().paths?.modelsDir?.trim();
     this.shelf = new Shelf(catalog, modelsDir || join(dataDir, 'models'), onChange, () => {
@@ -320,6 +322,7 @@ export class Studio {
       asr: this.asrRoute(),
       tourSeen: this.settings().tourSeen === true,
       mirror: !!this.mirror,
+    pitchEngine: this.settings().pitchEngine ?? 'fcpe',
     };
   }
 }

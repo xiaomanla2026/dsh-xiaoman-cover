@@ -15,6 +15,7 @@ export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio }: { h
   const [sort, setSort] = useState<Sort>('recent');
   const [q, setQ] = useState('');
   const [err, setErr] = useState<string | null>(null);
+  const [redoId, setRedoId] = useState<string | null>(null);
 
   const load = () => {
     api.library().then(setSongs).catch((e) => setErr(String(e?.message ?? e)));
@@ -49,6 +50,34 @@ export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio }: { h
     } catch (e) {
       setErr(`删不掉：${String((e as Error)?.message ?? e)}`);
     }
+  };
+
+  const relearn = async (s: SongSummary) => {
+    if (redoId) return;
+    setRedoId(s.id);
+    setErr(`正在重新学《${s.title}》…可以关掉这页，学完会回来`);
+    try {
+      const r = await api.learn({ ...(s.bvid ? { bvid: s.bvid } : { file: s.source }), title: s.title, artist: s.artist, relearn: true });
+      if (r && (r as { ok?: boolean }).ok === false) throw new Error((r as { error?: string }).error ?? '排不上队');
+    } catch (e) {
+      setRedoId(null);
+      setErr(`重学没开始：${String((e as Error)?.message ?? e)}`);
+      return;
+    }
+    // 学习是后台队列，接口立刻返回：轮询到这条任务结束再放开按钮，防止重复开任务
+    const timer = window.setInterval(() => {
+      api.jobs().then((x) => {
+        const active = (x.jobs ?? []).some((j) => (j.state === 'queued' || j.state === 'running') && j.title === s.title);
+        if (!active) done();
+      }).catch(() => { /* 接口抖一下继续等 */ });
+    }, 4000);
+    const done = () => {
+      window.clearInterval(timer);
+      setRedoId((v) => (v === s.id ? null : v));
+      setErr(null); // 学完了，横幅收掉
+      load();
+    };
+    window.setTimeout(done, 25 * 60 * 1000);
   };
 
   const first = songs?.[0];
@@ -111,6 +140,7 @@ export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio }: { h
                 {s.kind === 'original' ? <span className="xm-card-tag">原唱</span> : null}
                 <span className="xm-play">▶</span>
               </button>
+              <button className="xm-card-redo" title="重新学一遍（重学进行中会禁用，避免重复开任务）" disabled={!!redoId} onClick={(e) => { e.stopPropagation(); void relearn(s); }}>{redoId === s.id ? "…" : "↻"}</button>
               <button className="xm-card-del" title="删掉这首" onClick={(e) => { e.stopPropagation(); void del(s); }}>×</button>
               <div className="xm-card-title" title={s.title}>{s.title}</div>
               <div className="xm-card-sub">{s.kind === 'original' ? '原曲' : (s.artist || s.who || '本地')}</div>

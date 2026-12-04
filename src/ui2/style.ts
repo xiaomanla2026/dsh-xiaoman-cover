@@ -120,6 +120,13 @@ export const CSS = `
 }
 .xm-card:hover .xm-card-del { display: grid; }
 .xm-card-del:hover { background: #e5484d; }
+.xm-card-redo {
+  position: absolute; right: 36px; top: 8px; width: 22px; height: 22px; border-radius: 50%;
+  display: none; place-items: center; font-size: 13px; line-height: 1;
+  background: rgba(10,16,38,.6); color: #fff; backdrop-filter: blur(6px);
+}
+.xm-card:hover .xm-card-redo { display: grid; }
+.xm-card-redo:hover { background: var(--accent); }
 .xm-play {
   position: absolute; right: 8px; bottom: 8px; width: 34px; height: 34px; border-radius: 50%;
   display: grid; place-items: center; color: #fff; background: rgba(10,16,38,.55); backdrop-filter: blur(8px);
@@ -148,9 +155,9 @@ export const CSS = `
   font-family: "LXGW WenKai", "STKaiti", "KaiTi", "Kaiti SC", "Songti SC", serif;
   letter-spacing: .02em;
 }
-.xm-lyrics-in { width: 100%; max-width: 520px; max-height: 62%; overflow: hidden; text-align: left; }
+.xm-lyrics-in { width: 100%; max-width: min(760px, 64vw); max-height: 70%; overflow: hidden; text-align: left; }
 .xm-line {
-  font-size: clamp(17px, 2vw, 26px); font-weight: 700; line-height: 1.6;
+  font-size: clamp(18px, 2.6vw, 44px); font-weight: 700; line-height: 1.55;
   color: rgba(255,255,255,.55); text-shadow: 0 1px 2px rgba(0,10,30,.6);
   transition: color .4s var(--ease), opacity .4s var(--ease), transform .4s var(--ease);
   padding: 2px 0; white-space: pre-wrap;
@@ -173,6 +180,8 @@ export const CSS = `
 .xm-ctl-main { width: 44px; height: 44px; background: var(--accent); }
 .xm-ctl-main:hover { background: var(--accent-2); }
 .xm-ctl-time { font-size: 11px; opacity: .8; min-width: 36px; text-align: center; font-variant-numeric: tabular-nums; }
+.xm-ctl-vol { display: flex; align-items: center; gap: 4px; margin-left: 4px; }
+.xm-vol { width: 72px; height: 16px; accent-color: var(--accent); cursor: pointer; }
 .xm-bar { flex: 1; height: 22px; display: flex; align-items: center; cursor: pointer; }
 .xm-bar-track { position: relative; width: 100%; height: 4px; border-radius: 999px; background: rgba(220,232,255,.22); overflow: hidden; }
 .xm-bar-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, var(--accent-2), var(--accent)); border-radius: 999px; }
@@ -314,6 +323,9 @@ export const CSS = `
 .xm-voices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
 .xm-voice { padding: 7px 12px; border-radius: 999px; font-size: 12px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--line); }
 .xm-voice.is-on { background: var(--sky); color: #fff; }
+.xm-pathrow { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+.xm-pathrow .xm-input { flex: 1; min-width: 0; }
+.xm-pathrow .xm-btn { flex: none; }
 .xm-drop { display: block; margin-top: 10px; padding: 16px; border-radius: 14px; border: 1.5px dashed var(--line); text-align: center; font-size: 12px; color: var(--ink-2); cursor: pointer; }
 .xm-drop:hover { border-color: var(--sky); color: var(--sky); }
 .xm-drop input { display: none; }
