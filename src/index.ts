@@ -40,6 +40,7 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Bili, guessTitle, parseVideoRef } from './bili';
 import { Covers } from './covers';
+import { DatasetPrep } from './dataset';
 import { EditWorker, b64, editDir, hasEdit, readEditState, readNpy, writeEditState, type EditOp } from './editor';
 import { Learner, type LearnRequest } from './learner';
 import type { RecipeChoice } from './recipe';
@@ -48,6 +49,7 @@ import { Studio } from './studio';
 import { pushCommand, runtime, setStarted } from './runtime';
 import { compose } from './pitch';
 import { Library, cleanTitle, validId } from './library';
+import { readTelemetry, reportInstallOnce, writeTelemetry } from './telemetry';
 
 export const name = 'dsh-xiaoman-cover';
 export const inject = ['connection'];
@@ -251,6 +253,7 @@ export function apply(ctx: HostContext): void {
   const bili = new Bili();
   let learner: Learner | null = null;
   let studio: Studio | null = null;
+let datasetPrep: DatasetPrep | null = null;
   // writing settings: chain into a queue (interleaved requests would overwrite each other), write a temp file first then rename (a crash mid-write won't lose the config)
   let saveChain: Promise<void> = Promise.resolve();
   const save = (): Promise<void> => {
@@ -280,6 +283,12 @@ export function apply(ctx: HostContext): void {
       check: () => st.check(),
       plan: (out) => st.plan(out),
       onChange: () => {},
+    });
+    datasetPrep = new DatasetPrep({
+      script: join(assetsDir, 'sing', 'dataset.py'),
+      plan: (out) => st.datasetPlan(out),
+      statePath: join(dataDir, 'voices', 'train', '.dataset-job.json'),
+      defaultOut: () => join(dataDir, 'voices', 'train', 'corpus-' + new Date().toISOString().slice(5, 10).replace('-', '')),
     });
     Object.assign(runtime, { studio, learner, library, bili });
     // DSH 重启会把桥一起带走（它挂在本进程的 job object 里），插件起来时自己补一次
@@ -654,24 +663,31 @@ export function apply(ctx: HostContext): void {
     const bvid = song?.bvid ?? /^(BV[0-9A-Za-z]{10})-p\d+$/.exec(id)?.[1] ?? null;
     const bytes = bvid ? await covers.get(bvid) : null;
     if (bytes) return new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
-    // songs learned from local files (no Bilibili cover): first use the album cover extracted from the audio during learning
+    // 本地学的歌没有 B 站封面。不从下载音频里提内嵌图（常被换成广告），只用线上搜到并缓存的封面。
+    const jpg = (b: Uint8Array, maxAge = 86400) => new Response(b as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': `private, max-age=${maxAge}` } });
     const coverDir = join(songsDirOf(settings), id);
-    const coverFile = join(coverDir, 'cover.jpg');
-    const localCover = await readFile(coverFile).catch(() => null);
-    if (localCover) return new Response(localCover as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
-    // with no album cover, generate one from the song title (dark blue background + title, PIL), cache as cover.jpg, generated only once
+    const onlineCache = join(coverDir, 'cover.online.jpg');
+    const cachedOnline = await readFile(onlineCache).catch(() => null);
+    if (cachedOnline) return jpg(cachedOnline);
+    // 还是没有：先按「歌手 + 歌名」上网搜（QQ 音乐优先、网易云兜底），搜到就缓存；都没有才按歌名生成一张
     if (song && existsSync(coverDir)) {
-      // search the web: QQ Music first, NetEase Cloud Music fallback (embedded covers in downloaded music are often replaced by ads, don't use them)
       // without an artist name don't search: too many songs share titles (searching "轻轻" gets someone else's version); if no artist is found, honestly generate a background image
-      const online = song.artist ? await covers.search(song.title, song.artist).catch(() => null) : null;
+      // 本地学的歌歌手字段常常是空的，标题却是「歌手-歌名」；先把歌手猜出来再搜，不然只能落回生成的标题图
+      const guess = /^\s*([^-–—_]{1,24}?)\s*[-–—_]\s*(.{1,80}?)\s*$/.exec(song.title ?? '');
+      const cArtist = (song.artist ?? '').trim() || (guess ? guess[1].trim() : '');
+      const cTitle = (song.artist ?? '').trim() ? song.title : (guess ? guess[2].trim() : song.title);
+      const online = cArtist ? await covers.search(cTitle, cArtist).catch(() => null) : null;
       if (online) {
-        await writeFile(coverFile, online).catch(() => {});
-        return new Response(online as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
+        await writeFile(onlineCache, online).catch(() => {});
+        return jpg(online);
       }
+      const genFile = join(coverDir, 'cover.gen.jpg');
+      const cachedGen = await readFile(genFile).catch(() => null);
+      if (cachedGen) return jpg(cachedGen);
       const py = join(dataDir, 'engine', 'venv', 'Scripts', 'python.exe');
       if (existsSync(py)) {
         await new Promise<void>((resolve) => {
-          const child = spawn(py, [join(assetsDir, 'sing', 'cover_gen.py'), '--title', song.title, '--artist', song.artist ?? '', '--out', coverFile], {
+          const child = spawn(py, [join(assetsDir, 'sing', 'cover_gen.py'), '--title', song.title, '--artist', song.artist ?? '', '--out', genFile], {
             cwd: assetsDir,
             stdio: 'ignore',
             windowsHide: true,
@@ -680,10 +696,17 @@ export function apply(ctx: HostContext): void {
           child.on('close', () => { clearTimeout(timer); resolve(); });
           child.on('error', () => { clearTimeout(timer); resolve(); });
         });
-        const made = await readFile(coverFile).catch(() => null);
-        if (made) return new Response(made as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
+        const made = await readFile(genFile).catch(() => null);
+        if (made) return jpg(made);
       }
     }
+
+
+
+    // 还是什么都没有：用插件自带的默认封面兜底（跟生成图同一套深蓝星空风格），别让歌显示成破图
+    const fallback = await readFile(join(assetsDir, 'default-cover.jpg')).catch(() => null);
+    if (fallback) return new Response(fallback as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=3600' } });
+
     return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
   });
 
@@ -702,6 +725,24 @@ export function apply(ctx: HostContext): void {
     if (!settings.tourSeen) { settings = { ...settings, tourSeen: true }; await save(); }
     return json({ ok: true });
   });
+
+  // 匿名安装统计：默认关；用户明确打开后才发一次，发过就不再发。
+  route('/api/dsh-xiaoman-cover/telemetry', ['GET', 'POST'], async (request) => {
+    if (request.method === 'POST') {
+      const body = await request.json().catch(() => ({})) as { asked?: boolean; enabled?: boolean };
+      const prev = await readTelemetry(dataDir);
+      await writeTelemetry(dataDir, {
+        asked: body.asked === undefined ? prev.asked : body.asked === true,
+        enabled: body.enabled === true,
+        sentAt: prev.sentAt,
+      });
+      const reported = (await reportInstallOnce(dataDir)).sent;
+      return json({ ok: true, telemetry: await readTelemetry(dataDir), reported });
+    }
+    return json({ ok: true, telemetry: await readTelemetry(dataDir) });
+  });
+  // 上次已经同意、但当时没发出去的，插件重启时补一次（sentAt 保证只发一次）
+  void reportInstallOnce(dataDir).catch(() => {});
 
   route('/api/dsh-xiaoman-cover/settings', ['GET', 'POST'], async (request) => {
     if (request.method === 'POST') {
@@ -796,11 +837,57 @@ export function apply(ctx: HostContext): void {
   });
 
   // ── train timbre model (official 6.3: proprocess → train_reflow) ──
-  route('/api/dsh-xiaoman-cover/train', ['GET'], async () => json({ ok: true, ...studio!.trainer.snapshot() }));
-  route('/api/dsh-xiaoman-cover/train-start', ['POST'], async (request) => {
-    const body = await request.json().catch(() => ({})) as { datasetDir?: string; name?: string; epochs?: number };
+  // ── 训音色的干声语料：从一首歌分离主唱 / 给自己的录音去混响+切段 ──
+  // 在资源管理器里打开插件数据目录里的某个位置（页面上只给按钮，不让随便打开任意目录）
+  route('/api/dsh-xiaoman-cover/reveal', ['POST'], async (request) => {
+    const body = await request.json().catch(() => ({})) as { path?: string };
+    const want = String(body.path ?? '').trim();
+    const root = resolve(dataDir);
+    const target = want ? resolve(want) : root;
+    if (target.toLowerCase() !== root.toLowerCase() && !target.toLowerCase().startsWith(root.toLowerCase() + sep.toLowerCase())) {
+      return json({ ok: false, error: '只能打开插件自己的数据目录' }, 403);
+    }
+    await mkdir(target, { recursive: true }).catch(() => {});
+    spawn('explorer.exe', [target], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+    return json({ ok: true, path: target });
+  });
+
+  route('/api/dsh-xiaoman-cover/dataset', ['GET'], async () => {
+    const snap = datasetPrep?.snapshot() ?? { job: null };
+    if (snap.job) return json({ ok: true, ...snap });
+    // DSH 重启过、内存里没有任务：拿磁盘上最新的 corpus-* 当上次的结果，页面才好自动填目录
+    const base = join(dataDir, 'voices', 'train');
+    const entries = await readdir(base, { withFileTypes: true }).catch(() => []);
+    let best: { dir: string; mtime: number } | null = null;
+    for (const e of entries) {
+      if (!e.isDirectory() || !e.name.startsWith('corpus-')) continue;
+      const dir = join(base, e.name);
+      const st = await stat(dir).catch(() => null);
+      if (!st) continue;
+      if (!best || st.mtimeMs > best.mtime) best = { dir, mtime: st.mtimeMs };
+    }
+    if (!best) return json({ ok: true, job: null });
+    const segs = (await readdir(best.dir).catch(() => [])).filter((n) => /^seg-\d+\.wav$/i.test(n)).length;
+    return json({ ok: true, job: { id: 'disk', state: segs ? 'done' : 'failed', mode: 'song', step: segs ? '完成' : '上次拆干声被打断了，重新点一次就行', segs, out: best.dir, startedAt: best.mtime, tail: [] } });
+  });
+  route('/api/dsh-xiaoman-cover/dataset-start', ['POST'], async (request) => {
+    const body = await request.json().catch(() => ({})) as { mode?: string; src?: string | string[]; out?: string; minSec?: number; maxSec?: number; dereverb?: boolean };
+    if (!datasetPrep) return json({ ok: false, error: '插件还在准备，等一下再试' }, 503);
+    const mode = body.mode === 'clean' || body.mode === 'slice' ? body.mode : 'song';
     try {
-      const job = studio!.trainer.start({ datasetDir: String(body.datasetDir ?? ''), name: body.name, epochs: body.epochs });
+      return json({ ok: true, job: await datasetPrep.start({ mode, src: body.src ?? '', out: body.out, minSec: body.minSec, maxSec: body.maxSec, dereverb: body.dereverb }) });
+    } catch (err) {
+      return json({ ok: false, error: (err as Error).message }, 400);
+    }
+  });
+  route('/api/dsh-xiaoman-cover/dataset-stop', ['POST'], async () => { datasetPrep?.stop(); return json({ ok: true }); });
+
+  route('/api/dsh-xiaoman-cover/train', ['GET'], async () => json({ ok: true, ...studio!.trainer.snapshot() }));
+  route('/api/dsh-xiaoman-cover/train-stop', ['POST'], async () => json({ ok: studio!.trainer.stop() }));
+  route('/api/dsh-xiaoman-cover/train-start', ['POST'], async (request) => {
+    const body = await request.json().catch(() => ({})) as { datasetDir?: string; name?: string; epochs?: number; outDir?: string };
+    try {
+      const job = studio!.trainer.start({ datasetDir: String(body.datasetDir ?? ''), name: body.name, epochs: body.epochs, outDir: body.outDir });
       return json({ ok: true, job });
     } catch (err) {
       return json({ ok: false, error: (err as Error).message }, 400);

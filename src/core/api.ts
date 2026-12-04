@@ -42,6 +42,8 @@ async function get<T>(path: string): Promise<T> {
 }
 
 export const api = {
+  telemetry: () => get<{ telemetry: { asked: boolean; enabled: boolean; sentAt?: string } }>('telemetry').then((r) => r.telemetry),
+  setTelemetry: (enabled: boolean) => post<{ telemetry: { asked: boolean; enabled: boolean; sentAt?: string }; reported: boolean }>('telemetry', { enabled, asked: true }),
   library: () => get<{ songs: SongSummary[] }>('library').then((r) => r.songs),
   song: (id: string) => get<{ song: SongDetail }>(`song?id=${encodeURIComponent(id)}`).then((r) => r.song),
   audioUrl: (id: string) => `${BASE}/audio?id=${encodeURIComponent(id)}`,

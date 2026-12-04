@@ -27,7 +27,16 @@ interface StudioState {
 
 const gb = (b: number) => (b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB');
 
-interface TrainJob { id: string; name: string; dataset: string; state: string; label: string; tail: string[]; dir: string; startedAt: number; reason?: string }
+interface TrainJob { id: string; name: string; dataset: string; state: string; label: string; tail: string[]; dir: string; startedAt: number; reason?: string; step?: number; steps?: number; trainStartedAt?: number }
+
+/** 秒数说成人话 */
+function fmtLeft(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return '';
+  if (sec < 90) return '不到 2 分钟';
+  const m = Math.round(sec / 60);
+  if (m < 60) return `约 ${m} 分钟`;
+  return `约 ${Math.floor(m / 60)} 小时 ${m % 60} 分`;
+}
 const TRAIN_STATE: Record<string, string> = { queued: '排队', preparing: '准备数据', training: '训练中', done: '完成', failed: '失败' };
 
 function TrainCard() {
@@ -38,6 +47,38 @@ function TrainCard() {
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [starting, setStarting] = useState(false);
+  // 干声语料：从歌里拆 / 自己的录音清洗 / 已经干净只切段
+  const [dMode, setDMode] = useState<'song' | 'clean' | 'slice'>('song');
+  const [dSrc, setDSrc] = useState('');
+  const [dOut, setDOut] = useState('');
+  const [dJob, setDJob] = useState<{ state: string; step: string; segs: number; out: string; error?: string; index?: number; total?: number; name?: string } | null>(null);
+  const [dBusy, setDBusy] = useState(false);
+  // 目录选择：源文件夹 / 干声目录 / 模型保存位置
+  const [pick, setPick] = useState<null | { kind: 'src' | 'dataset' | 'model'; title: string; hint?: string }>(null);
+  const [outRoot, setOutRoot] = useState('');
+  const loadCorpus = () => fetch(BASE + '/dataset').then((r) => r.json()).then((r) => {
+    if (!r.ok) return;
+    setDJob(r.job ?? null);
+    // 页面刷新过也要能接着训：上次拆完的目录自动填回去
+    if (r.job?.state === 'done' && r.job.out) setDir((v) => v || r.job.out);
+  }).catch(() => {});
+  useEffect(() => {
+    void loadCorpus();
+    const t = window.setInterval(() => { void loadCorpus(); }, dJob?.state === 'running' ? 2000 : 6000);
+    return () => window.clearInterval(t);
+  }, [dJob?.state]);
+  const startCorpus = async () => {
+    if (dBusy) return;
+    if (!dSrc.trim()) { setMsg(dMode === 'song' ? '先填一个音频文件的路径' : '先填录音目录的路径'); return; }
+    setDBusy(true); setMsg('开始处理……');
+    try {
+      const lines = dSrc.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+      const r = await post('dataset-start', { mode: dMode, src: lines, out: dOut.trim() || undefined });
+      setMsg(r.ok ? '开始处理了，下面看进度' : '没开始：' + r.error);
+      if (r.ok && r.job?.out) setDOut(r.job.out);
+      void loadCorpus();
+    } finally { setDBusy(false); }
+  };
   const timer = useRef(0);
   const load = () => fetch(BASE + '/train').then((r) => r.json()).then((r) => {
     if (r.ok) { setJobs(r.jobs ?? []); setErr(''); } else setErr('训练状态读不到');
@@ -50,10 +91,27 @@ function TrainCard() {
   }, [jobs.length]);
   const start = async () => {
     if (starting) return;
-    if (!dir.trim()) { setMsg('先填干声 wav 的目录'); return; }
-    setStarting(true); setMsg('开始中……');
+    setStarting(true);
     try {
-      const r = await post('train-start', { datasetDir: dir.trim(), name: name.trim() || undefined });
+      // 一次点完：给了歌曲文件夹就先拆干声，拆完直接开始训练；已经选好干声目录就跳过第一步
+      let dataset = dir.trim();
+      if (!dataset && dSrc.trim()) {
+        const lines = dSrc.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+        setMsg('先拆干声：' + lines.length + ' 个位置……');
+        const r = await post('dataset-start', { mode: dMode, src: lines, out: dOut.trim() || undefined });
+        if (!r.ok) { setMsg('没开始：' + r.error); return; }
+        for (;;) {
+          await new Promise((done) => setTimeout(done, 2500));
+          const st = await fetch(BASE + '/dataset').then((x) => x.json()).catch(() => null);
+          const cj = st?.job;
+          if (!cj) continue;
+          if (cj.state === 'done') { dataset = cj.out; setDir(cj.out); setDOut(cj.out); break; }
+          if (cj.state === 'failed') { setMsg('拆干声失败：' + (cj.error ?? '看下面的日志')); return; }
+        }
+      }
+      if (!dataset) { setMsg('先选歌曲文件夹，或者选一个已经切好的干声目录'); return; }
+      setMsg('开始训练……');
+      const r = await post('train-start', { datasetDir: dataset, name: name.trim() || undefined, outDir: outRoot.trim() || undefined });
       setMsg(r.ok ? '开始了：' + r.job.name + '（后台跑，进度下面看）' : '没开始：' + r.error);
       void load();
     } finally { setStarting(false); }
@@ -69,22 +127,123 @@ function TrainCard() {
       {open ? (
         <>
           <div className="xm-sub">给她一段干净的干声（清唱、朗读，至少 3 个 wav），用官方 DDSP-SVC 6.3 在这台电脑上训。要显卡：N 卡、A 卡都能跑；没独立显卡不建议训（要几个小时）。</div>
-          <input className="xm-input" value={dir} onChange={(e) => setDir(e.target.value)} placeholder="干声 wav 目录（绝对路径）" style={{ marginTop: 10 }} />
+
+          <div className="xm-corpus">
+            <div className="xm-corpus-h">准备干声语料</div>
+            <div className="xm-corpus-tabs">
+              <button className={'xm-btn xm-btn-sm' + (dMode === 'song' ? ' is-on' : '')} onClick={() => setDMode('song')}>从歌曲拆</button>
+              <button className={'xm-btn xm-btn-sm' + (dMode === 'clean' ? ' is-on' : '')} onClick={() => setDMode('clean')}>录音去混响</button>
+              <button className={'xm-btn xm-btn-sm' + (dMode === 'slice' ? ' is-on' : '')} onClick={() => setDMode('slice')}>只切段</button>
+            </div>
+            <div className="xm-sub" style={{ marginTop: 6 }}>
+              {dMode === 'song'
+                ? '一条走推荐链路：六轨分离 → 拆主唱 → 去混响，再切成 2–12 秒的小段。一首约 3 分钟，显卡越好越快。'
+                : dMode === 'clean'
+                  ? '给一份自己录的干声：先去掉房间混响，再切段。房混重、有回声的录音用它。'
+                  : '录音已经够干净：只按 2–12 秒切段，不做任何处理。'}
+            </div>
+            <div className="xm-row" style={{ marginTop: 8 }}>
+              <button className="xm-btn xm-btn-sm" onClick={() => setPick({ kind: 'src', title: dMode === 'song' ? '选要处理的歌曲文件夹' : '选录音所在的文件夹', hint: '只放需要处理的歌，别把整个音乐库倒进来' })}>选文件夹</button>
+              <span className="xm-sub xm-path">{dSrc.trim() ? dSrc.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).join(' · ') : '还没选'}</span>
+            </div>
+            <div className="xm-row" style={{ marginTop: 6 }}>
+              <span className="xm-sub xm-path">输出到：{dOut.trim() || '默认（数据目录 / voices/train/corpus-日期）'}</span>
+            </div>
+
+            <div className="xm-sub" style={{ marginTop: 8 }}>选好文件夹后直接点下面的「开始训练」，会先拆干声再自动开训。</div>
+            {dJob ? (
+              <div className="xm-sub" style={{ marginTop: 8 }}>
+                {dJob.state === 'running'
+                  ? '正在跑：' + dJob.step + (dJob.total ? '（第 ' + (dJob.index ?? 1) + '/' + dJob.total + ' 个文件）' : '') + (dJob.segs ? '，已切 ' + dJob.segs + ' 段' : '')
+                  : dJob.state === 'done'
+                    ? '完成：切出 ' + dJob.segs + ' 段，在 ' + dJob.out + '（已经填到下面的训练目录里）'
+                    : '没成：' + (dJob.error ?? '看下面的日志')}
+              </div>
+            ) : null}
+
+          </div>
+          <div className="xm-row" style={{ marginTop: 10 }}>
+              <button className="xm-btn xm-btn-sm" onClick={() => setPick({ kind: 'dataset', title: '选训练用的干声目录', hint: '你自己放进去的干声不会被删；从歌拆出来的语料练完可以清掉省空间' })}>选干声目录</button>
+              <span className="xm-sub xm-path">{dir.trim() || '还没选（从歌拆完会自动填上）'}</span>
+            </div>
+          <div className="xm-row" style={{ marginTop: 8 }}>
+            <span className="xm-sub xm-path">保存位置：{outRoot.trim() || '默认（换声引擎 exp/ 下）'}</span>
+          </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
             <input className="xm-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="模型名（可选）" style={{ flex: 1 }} />
             <button className="xm-btn xm-btn-sm" disabled={starting} onClick={() => void start()}>{starting ? '提交中…' : '开始训练'}</button>
           </div>
+          {pick ? <DirPick start={pick.kind === 'src' ? (dSrc.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).pop() ?? '') : pick.kind === 'dataset' ? dir : outRoot} title={pick.title} hint={pick.hint}
+            onPick={(p) => { if (pick.kind === 'src') setDSrc((v) => (v.trim() ? v.replace(/\s+$/, '') + '\n' : '') + p); else if (pick.kind === 'dataset') setDir(p); else setOutRoot(p); setPick(null); }}
+            onClose={() => setPick(null)} /> : null}
           {msg ? <div className="xm-sub" style={{ marginTop: 8 }}>{msg}</div> : null}
           {err ? <div className="xm-warn is-bad" style={{ marginTop: 8 }}>{err}</div> : null}
           {j ? (
             <div style={{ marginTop: 10 }}>
               <div className="xm-sub">{j.name}：{stateText} · {j.label}{j.reason ? '（' + j.reason + '）' : ''}</div>
+              {j.state === 'training' && j.steps ? (() => {
+                const done = Math.max(0, j.step ?? 0);
+                const total = j.steps;
+                const pct = Math.min(100, Math.round((done / total) * 100));
+                const spent = j.trainStartedAt ? (Date.now() - j.trainStartedAt) / 1000 : 0;
+                const per = done > 0 ? spent / done : 0;
+                const left = done > 0 ? (total - done) * per : 0;
+                return (
+                  <div style={{ marginTop: 8 }}>
+                    <div className="xm-progress"><div className="xm-progress-in" style={{ width: pct + '%' }} /></div>
+                    <div className="xm-sub" style={{ marginTop: 4 }}>
+                      {pct}% · 第 {done} / {total} 步{done > 0 ? ` · 已跑 ${fmtLeft(spent)}` : ''}{left > 0 ? ` · 还剩${fmtLeft(left)}` : ''}
+                    </div>
+                    <button className="xm-btn xm-btn-sm" style={{ marginTop: 6 }} onClick={() => { void post('train-stop', {}); void load(); }}>取消训练</button>
+                  </div>
+                );
+              })() : null}
               {j.tail.length ? <pre className="xm-tail">{j.tail.slice(-5).join('\n')}</pre> : null}
             </div>
           ) : null}
         </>
       ) : null}
     </section>
+  );
+}
+
+function DirPick({ start, title, hint, onPick, onClose }: { start: string; title: string; hint?: string; onPick: (p: string) => void; onClose: () => void }) {
+  const [list, setList] = useState<{ dir: string; parent: string; dirs: string[] }>({ dir: '', parent: '', dirs: [] });
+  const [err, setErr] = useState('');
+  const go = (p: string) => fetch(BASE + '/browse?path=' + encodeURIComponent(p)).then((r) => r.json()).then((r) => {
+    if (r.ok) { setList({ dir: r.dir, parent: r.parent, dirs: r.dirs ?? [] }); setErr(''); } else setErr(r.error ?? '读不了这个目录');
+  }).catch(() => setErr('连不上插件接口'));
+  useEffect(() => { void go(start || '@drives'); }, []);
+  return (
+    <div className="xm-overlay">
+      <div className="xm-scrim" onClick={onClose} />
+      <div className="xm-drawer xm-pick">
+        <div className="xm-drawer-head">
+          <div className="xm-drawer-title">{title}</div>
+          <button className="xm-x" onClick={onClose}>✕</button>
+        </div>
+        {hint ? <div className="xm-sub" style={{ marginTop: 2 }}>{hint}</div> : null}
+        <div className="xm-pick-bar">
+          <button className="xm-btn xm-btn-sm" onClick={() => void go('@drives')}>我的电脑</button>
+          <button className="xm-btn xm-btn-sm" onClick={() => void go(list.parent || '@drives')}>上级</button>
+          <span className="xm-sub" style={{ margin: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{list.dir || '我的电脑'}</span>
+        </div>
+        {err ? <div className="xm-warn is-bad">{err}</div> : null}
+        <div className="xm-pick-list">
+          {list.dirs.map((d) => (
+            <button key={d} className="xm-pick-item" onClick={() => void go(d)}>
+              <span className="xm-pick-ico">📁</span>
+              <span>{d.replace(/\\$/, '').split('\\').pop() || d}</span>
+            </button>
+          ))}
+          {!list.dirs.length && !err ? <div className="xm-sub">这里没有子文件夹</div> : null}
+        </div>
+        <div className="xm-pick-foot">
+          <button className="xm-btn" onClick={() => onPick(list.dir)} disabled={!list.dir}>就放这里</button>
+          <button className="xm-btn xm-btn-sm" onClick={onClose}>取消</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -122,6 +281,11 @@ const PATH_FIELDS: Array<{ key: string; label: string; hint: string }> = [
 
 function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
   const [advOpen, setAdvOpen] = useState(false);
+  const [telemetry, setTelemetry] = useState<{ enabled: boolean; sentAt?: string } | null>(null);
+  useEffect(() => { fetch(BASE + '/telemetry').then((r) => r.json()).then((r) => setTelemetry(r.telemetry)).catch(() => {}); }, []);
+  const toggleTelemetry = (enabled: boolean) => {
+    void post('telemetry', { enabled, asked: true }).then((r) => setTelemetry(r.telemetry)).catch(() => {});
+  };
   const [openStep, setOpenStep] = useState<Record<string, boolean>>({});
   const [pathOpen, setPathOpen] = useState(false);
   const use = s.recipe.use;
@@ -268,7 +432,19 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
             <button className="xm-btn xm-btn-sm" style={{ marginTop: 8 }} onClick={() => void save()}>保存路径</button>
           </>) : null}
 
-          <div className="xm-panel-h" style={{ marginTop: 16 }}>换声模型</div>
+          <div className="xm-panel-h" style={{ marginTop: 16 }}>匿名安装统计</div>
+      <div className="xm-sub">
+        默认关。打开后只发一次：给计数器加一，不带任何能认出你的东西（没有机器码、路径、账号、版本）。想停就关掉，之后永远不发。
+        {telemetry?.sentAt ? ' 已经发过这一次。' : ''}
+      </div>
+      <div className="xm-row" style={{ marginTop: 8 }}>
+        <label className="xm-switch">
+          <input type="checkbox" checked={!!telemetry?.enabled} onChange={(e) => toggleTelemetry(e.target.checked)} />
+          <i />
+        </label>
+        <span className="xm-sub" style={{ margin: 0 }}>{telemetry?.enabled ? '开' : '关'}</span>
+      </div>
+      <div className="xm-panel-h" style={{ marginTop: 16 }}>换声模型</div>
           <div className="xm-sub">训练出来的 model_*.pt 填这里，「换上」后桥会重启引擎载它。</div>
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
             <input className="xm-input" value={ckpt} onChange={(e) => setCkpt(e.target.value)} placeholder="model_*.pt 的完整路径" style={{ flex: 1 }} />
@@ -331,7 +507,7 @@ export function StudioSheet({ onClose }: { onClose: () => void }) {
       <div className="xm-drawer xm-studio">
         <div className="xm-drawer-head">
           <div className="xm-drawer-title">学歌设置</div>
-          <div className="xm-drawer-sub" style={{ margin: 0 }}>{s ? (s.ready ? '一切就绪，可以学歌了' : '还差几样，一键补上') : '……'}</div>
+          <div className="xm-drawer-sub" style={{ margin: 0 }}>{s ? (s.ready ? '一切就绪，可以学歌了' : '还缺：' + s.needs.map((n) => n.name).join('、')) : '……'}</div>
           <button className="xm-x" onClick={onClose}>✕</button>
         </div>
         {err ? <div className="xm-warn is-bad">{err}</div> : null}

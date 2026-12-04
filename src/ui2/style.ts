@@ -80,7 +80,7 @@ export const CSS = `
 .xm-lib { position: absolute; inset: 0; overflow-y: auto; padding-bottom: 84px; }
 .xm-lib-hero {
   position: relative; height: 34vh; min-height: 210px; max-height: 340px; margin: 14px 22px 0;
-  border-radius: 28px; overflow: hidden; background: #cfe4fa 100% 50% / auto 100% no-repeat;
+  border-radius: 28px; overflow: hidden; background: #cfe4fa right center / cover no-repeat;
   box-shadow: 0 16px 40px -34px rgba(0,0,0,.45), inset 0 0 0 1px var(--line);
 }
 .xm-night .xm-lib-hero { background-color: #0b1226; box-shadow: inset 0 0 0 1px rgba(160,200,255,.14); }
@@ -325,6 +325,20 @@ export const CSS = `
 .xm-model-note { font-size: 11px; color: var(--ink-2); margin-top: 2px; }
 .xm-model-ok { font-size: 11px; color: #2f9e5f; flex: none; }
 .xm-train-head { display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+.xm-corpus { margin-top: 12px; padding: 10px 12px; border: 1px solid rgba(61,139,255,.22); border-radius: 12px; }
+.xm-night .xm-corpus { border-color: rgba(124,196,255,.18); background: rgba(10,18,40,.5); }
+.xm-corpus-h { font-size: 12px; font-weight: 600; margin-bottom: 8px; }
+.xm-corpus-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.xm-corpus-src { margin-top: 8px; min-height: 40px; resize: vertical; line-height: 1.5; font-size: 12px; }
+.xm-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.xm-path { margin: 0; flex: 1; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; opacity: .85; }
+.xm-pick { width: min(560px, 92vw); max-height: 82vh; display: flex; flex-direction: column; }
+.xm-pick-bar { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.xm-pick-list { border: 1px solid rgba(127,127,127,.28); border-radius: 10px; max-height: 46vh; overflow: auto; padding: 4px; }
+.xm-pick-item { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: 7px 8px; border-radius: 8px; color: inherit; cursor: pointer; font: inherit; }
+.xm-pick-item:hover { background: rgba(127,127,127,.16); }
+.xm-pick-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+.xm-btn.is-on { background: rgba(61,139,255,.18); border-color: rgba(61,139,255,.45); }
 /* 高级设置 */
 .xm-chain { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .xm-link { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; }
@@ -381,6 +395,8 @@ export const CSS = `
 
 
 
+.xm-progress { height: 6px; border-radius: 999px; background: rgba(120,140,180,.22); overflow: hidden; }
+.xm-progress-in { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #6f8cff, #9b7bff); transition: width .6s ease; }
 .xm-tail { font-size: 11px; opacity: .72; white-space: pre-wrap; max-height: 140px; overflow: auto; margin: 6px 0 0; }
 .xm-hero-btn {
   height: 44px; padding: 0 22px; border: 0; border-radius: 14px; cursor: pointer;

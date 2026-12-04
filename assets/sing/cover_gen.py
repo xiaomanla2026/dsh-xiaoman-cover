@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 """Generate a default cover for songs without album art (dark blue gradient + starlight + centered title).
 
-For songs learned from local files: use embedded art when present; otherwise generate one and cache it as
-<songDir>/cover.jpg; the frontend keeps fetching it via /cover?id=<songId>.
+For songs learned from local files: generate one and cache it as <songDir>/cover.gen.jpg;
+the frontend keeps fetching it via /cover?id=<songId>. (Embedded art in downloaded music is never used.)
 
   python cover_gen.py --title "Yi Sheng Yi Ci Xin Yi Dong" --artist "Zhang Liangying" --out cover.jpg
 

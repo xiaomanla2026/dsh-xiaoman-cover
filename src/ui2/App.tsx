@@ -21,6 +21,27 @@ function Toast() {
   return <div className="xm-toast">{s.toast.text}</div>;
 }
 
+/** 匿名安装统计：只问一次；说明发的是什么、为什么发，由用户自己点。 */
+function ConsentCard({ onAnswer }: { onAnswer: (yes: boolean) => void }) {
+  return (
+    <div className="xm-tour" role="dialog" aria-modal="true">
+      <div className="xm-tour-card">
+        <div className="xm-tour-h">帮小满数一下，有多少人真的在用它</div>
+        <p className="xm-tour-lead">
+          这个插件做了挺久。npm 上的「下载次数」分不出真人和镜像——机器人会把整个包拉一遍，看着像几千人，也可能一个真人都没有。所以我只能笨办法问一句。
+        </p>
+        <div className="xm-tour-sec">发的是什么</div>
+        <p className="xm-tour-p">只给一个计数器加一，就一次。不带机器码、路径、账号、版本、时间，也不记 IP；服务器那边只知道「多了一次」，不知道是谁。</p>
+        <div className="xm-tour-sec">不想发完全可以</div>
+        <p className="xm-tour-p">点「不用了」就永远不再问，也不会发出任何请求，功能一点不受影响。</p>
+        <button className="xm-tour-ok" onClick={() => onAnswer(true)}>好，发这一次（谢谢你）</button>
+        <button className="xm-tour-ok" style={{ background: 'transparent', color: 'inherit', marginTop: 8 }} onClick={() => onAnswer(false)}>不用了，别打扰</button>
+        <div className="xm-tour-foot">只在你第一次打开时问一次。谢谢你看完这段话。</div>
+      </div>
+    </div>
+  )
+}
+
 /** 第一次安装后的引导：三步、为什么按预设走、最容易踩的坑。只在第一次出现。 */
 function TourCard({ onClose }: { onClose: () => void }) {
   return (
@@ -76,12 +97,23 @@ export function App2() {
   const engine = getEngine();
   const s = useSyncExternalStore(engine.subscribe, engine.getState);
   const [theme, pref, cycle] = useTheme();
-  const [view, setView] = useState<'library' | 'now'>(() => (s.current ? 'now' : 'library'));
+  // 默认进歌库：点开插件先看到自己的歌，而不是上次那首的播放页
+  const [view, setView] = useState<'library' | 'now'>('library');
   const [learnOpen, setLearnOpen] = useState<LearnTab | null>(null);
-  const [studioOpen, setStudioOpen] = useState(false);
+  // 关掉插件时设置页开着的话，下次打开还回到设置页；没开过就按歌库来
+  const [studioOpen, setStudioOpen] = useState(() => {
+    try { return localStorage.getItem('dsh-xiaoman-cover.studio') === '1'; } catch { return false; }
+  });
   const [editId, setEditId] = useState<string | null>(null);
   const [bg, setBg] = useState<string | null>(null);
   const [tour, setTour] = useState(false);
+  const [needSetup, setNeedSetup] = useState(false);
+  const [tourChecked, setTourChecked] = useState(false);
+  const [askTelemetry, setAskTelemetry] = useState(false);
+
+  useEffect(() => {
+    try { localStorage.setItem('dsh-xiaoman-cover.studio', studioOpen ? '1' : '0'); } catch { /* 存不了就每次按歌库来 */ }
+  }, [studioOpen]);
 
   useEffect(() => { void engine.refresh(); engine.startJobs(); }, [engine]);
 
@@ -89,16 +121,36 @@ export function App2() {
   useEffect(() => {
     fetch('/api/dsh-xiaoman-cover/studio')
       .then((r) => r.json())
-      .then((r) => { if (r && r.tourSeen === false) setTour(true); })
-      .catch(() => {});
+      .then((r) => {
+        if (!r) return;
+        if (r.ready === false) setNeedSetup(true);
+        if (r.tourSeen === false) setTour(true);
+        else if (r.ready === false) setStudioOpen(true);
+      })
+      .catch(() => {})
+      .finally(() => setTourChecked(true));
   }, []);
+
+  // 匿名安装统计：引导卡先弹，关掉之后才问；问过一次就不再问
+  useEffect(() => {
+    if (!tourChecked || tour) return;
+    fetch('/api/dsh-xiaoman-cover/telemetry')
+      .then((r) => r.json())
+      .then((r) => { if (r?.telemetry && r.telemetry.asked !== true) setAskTelemetry(true); })
+      .catch(() => {});
+  }, [tourChecked, tour]);
+
+  const answerTelemetry = (yes: boolean) => {
+    setAskTelemetry(false);
+    void fetch('/api/dsh-xiaoman-cover/telemetry', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: yes, asked: true }) }).catch(() => {});
+  };
 
   useEffect(() => {
     setBg(api.assetUrl(theme === 'night' ? 'bg-night.webp' : 'bg-day.webp') + '&v=20261203d');
   }, [theme]);
 
   useEffect(() => {
-    if (s.current && s.playing) setView('now');
+    // 不再自动跳播放页：歌库点歌时 Library 自己会切过去
   }, [s.current?.id, s.playing]);
 
   useEffect(() => {
@@ -131,7 +183,8 @@ export function App2() {
       {studioOpen ? <StudioSheet onClose={() => setStudioOpen(false)} /> : null}
       {editId ? <EditSheet id={editId} onClose={() => setEditId(null)} /> : null}
       <Toast />
-      {tour ? <TourCard onClose={() => { setTour(false); void fetch('/api/dsh-xiaoman-cover/tour', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); }} /> : null}
+      {askTelemetry ? <ConsentCard onAnswer={answerTelemetry} /> : null}
+      {tour ? <TourCard onClose={() => { setTour(false); void fetch('/api/dsh-xiaoman-cover/tour', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); if (needSetup) setStudioOpen(true); }} /> : null}
     </div>
   );
 }

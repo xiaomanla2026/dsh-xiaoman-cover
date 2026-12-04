@@ -243,6 +243,19 @@ export class Studio {
     return { python: this.setup.python, config: file, key, remote: '', recipe: recipe.id, env: this.env(true) };
   }
 
+  /** config for preparing a dry-vocal corpus: same separation / karaoke / dereverb models as learning, no voice conversion */
+  async datasetPlan(out: string): Promise<{ python: string; config: string; env: Record<string, string> }> {
+    const s = this.settings();
+    if (this.manual) throw new Error('现在是手动配置模式；干声语料要用「推荐」那套分离模型，先把配方切回推荐');
+    const recipe = this.recipe();
+    const voice = await this.voices.get(s.voice);
+    const { config } = await buildConfig(this.catalog, recipe.use, this.shelf, this.setup, voice, s.paths ?? {}, this.dataDir, this.lyricCovered());
+    await mkdir(out, { recursive: true });
+    const file = join(out, 'dataset.json');
+    await writeFile(file, JSON.stringify(config, null, 2));
+    return { python: this.setup.python, config: file, env: this.env(true) };
+  }
+
   /** the bridge's voice-conversion model: if settings has svcCkpt and it differs from the bridge's current one, make it switch; doesn't block learning */
   private syncSvcModel(paths: Partial<ToolPaths>): void {
     const ckpt = (paths.svcCkpt ?? '').trim();
