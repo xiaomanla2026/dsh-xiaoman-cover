@@ -185,6 +185,21 @@ export const CSS = `
 .xm-bar-track { position: relative; width: 100%; height: 4px; border-radius: 999px; background: rgba(220,232,255,.22); overflow: hidden; }
 .xm-bar-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, var(--accent-2), var(--accent)); border-radius: 999px; }
 
+/* 歌库还是空的：把「学一首」托起来，别让人不知道从哪开始 */
+.xm-learn-hint { animation: xm-hint-pulse 2s ease-in-out infinite; }
+@keyframes xm-hint-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 138, 46, .55); transform: scale(1); }
+  50% { box-shadow: 0 0 0 9px rgba(255, 138, 46, 0), 0 6px 22px -6px rgba(255, 120, 20, .65); transform: scale(1.04); }
+}
+.xm-lib-nudge {
+  display: flex; align-items: center; gap: 10px; margin: 10px 0 2px;
+  padding: 10px 14px; border-radius: 14px;
+  background: linear-gradient(90deg, rgba(255, 138, 46, .16), rgba(255, 138, 46, .04));
+  border: 1px solid rgba(255, 138, 46, .35); color: inherit; font-size: 13px;
+}
+.xm-lib-nudge b { color: #e4720f; }
+.xm-lib-nudge button { margin-left: auto; }
+
 /* 迷你条（与播放条并行存在，在库页也能看到） */
 .xm-mini {
   /* 右边留出桌宠的位置：桌宠常驻右下角，播放条铺满会把它挡住 */

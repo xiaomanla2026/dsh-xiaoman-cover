@@ -101,8 +101,13 @@ export class Studio {
       out.push({ kind: 'model', id: use.separate, name: m?.name ?? use.separate, bytes: this.shelf.bytes(use.separate) });
     }
     for (const id of modelsFor(use)) {
-      if (this.lyricCovered() && id === 'whisper-large-v3') continue;
+      // Whisper 只是听词的兜底，不塞进一键准备（3.1GB 太重）；想用的人去「模型货架」自己装
+      if (id === 'whisper-large-v3') continue;
       if (!(await this.shelf.installed(id))) out.push({ kind: 'model', id, name: this.shelf.model(id)?.name ?? id, bytes: this.shelf.bytes(id) });
+    }
+    // 默认音色（一键准备装的「小满」）：没有就列出来，让一键准备按钮把 1 GB 也算进去
+    if (!existsSync(join(this.dataDir, 'voices', 'xiaoman-dsvc', 'model.pth'))) {
+      out.push({ kind: 'voice', name: '默认音色小满（约 1.0 GB）', bytes: 1.05e9 });
     }
     // 2026-11-29 portability: voice is no longer "required" — songs can be learned without a timbre model (voice conversion degrades to the original vocal); don't block people.
     return out;
@@ -248,10 +253,13 @@ export class Studio {
     if (!s.remote.trim()) await this.restSvc();
     if (this.manual) return { python: s.python, config: s.config, key: null, remote: s.remote, env: this.env(false), recipe: 'manual' };
     const recipe = this.recipe();
-    const voice = await this.voices.get(s.voice);
+    // 还没选声音时用默认音色（一键准备装的小满），学歌开箱即用
+    const voice = (await this.voices.get(s.voice)) ?? (await this.voices.get('xiaoman-dsvc')) ?? null;
+    const paths = { ...(s.paths ?? {}) };
+    if (voice && !(paths.svcCkpt ?? '').trim()) paths.svcCkpt = join(this.dataDir, 'svc', 'exp', 'xiaoman-dsvc', 'model.pth');
     // before learning, sync the voice model from settings to the bridge (lost if the bridge process restarted; restore it automatically here; on failure stay silent, the learning step will degrade)
-    this.syncSvcModel(s.paths ?? {});
-    const { config, key } = await buildConfig(this.catalog, recipe.use, this.shelf, this.setup, voice, s.paths ?? {}, this.dataDir, this.lyricCovered());
+    this.syncSvcModel(paths);
+    const { config, key } = await buildConfig(this.catalog, recipe.use, this.shelf, this.setup, voice, paths, this.dataDir, this.lyricCovered());
     await mkdir(out, { recursive: true });
     const file = join(out, 'recipe.json');
     await writeFile(file, JSON.stringify({ recipe: recipe.id, voice: voice?.name, ...config }, null, 2));

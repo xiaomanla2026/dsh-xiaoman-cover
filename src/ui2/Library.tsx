@@ -132,6 +132,12 @@ export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio, onOpe
         );
       })()}
 
+      {songs && songs.length === 0 ? (
+        <div className="xm-lib-nudge">
+          <span>歌库还是空的 —— 点 <b>「＋ 学一首」</b> 挑一首，她会换成你的声音唱给你听。</span>
+          <button className="xm-btn xm-btn-sm xm-btn-primary" onClick={() => onOpenLearn('bili')}>去学一首</button>
+        </div>
+      ) : null}
       <div className="xm-lib-head">
         <div className="xm-lib-title">全部歌曲{songs ? <span className="xm-lib-count"> · {songs.length}</span> : null}</div>
         <input className="xm-input xm-lib-search" placeholder="找歌：她会唱的" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -139,7 +145,7 @@ export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio, onOpe
           <option value="recent">最近学会</option>
           <option value="name">按歌名</option>
         </select>
-        <button className="xm-btn xm-btn-sm xm-btn-primary" onClick={() => onOpenLearn('bili')}>＋ 学一首</button>
+        <button className={'xm-btn xm-btn-sm xm-btn-primary' + (songs && songs.length === 0 ? ' xm-learn-hint' : '')} onClick={() => onOpenLearn('bili')}>＋ 学一首</button>
         <button className="xm-btn xm-btn-sm" onClick={() => onOpenStudio()}>设置</button>
       </div>
 

@@ -161,6 +161,7 @@ export class Setup {
     { id: 'svc', name: '装换声引擎（约 770 MB）', state: 'pending' },
     { id: 'pretrain', name: '装底模（约 1 GB）', state: 'pending' },
     { id: 'opentune', name: '装修音软件 OpenTune（约 200 MB）', state: 'pending' },
+    { id: 'voice', name: '装默认音色小满（约 1.0 GB）', state: 'pending' },
     { id: 'check', name: '自检', state: 'pending' },
   ];
   running = false;
@@ -219,7 +220,7 @@ export class Setup {
   }
 
   /** install from scratch (already-done steps pass quickly); only one run at a time */
-  async install(opts: { sep?: boolean; asr?: boolean; dir?: string; pretrain?: boolean; opentune?: boolean } = {}): Promise<void> {
+  async install(opts: { sep?: boolean; asr?: boolean; dir?: string; pretrain?: boolean; opentune?: boolean; defaultVoice?: boolean } = {}): Promise<void> {
     if (this.running) return;
     this.running = true;
     // look at the GPU again on every reinstall (after installing a driver / changing cards, don't keep the stale "no GPU" conclusion)
@@ -302,6 +303,8 @@ export class Setup {
       else await this.step('pretrain', () => this.installPretrain());
       if (opts.opentune === false) this.mark('opentune', 'skipped', '当前配方不装修音软件');
       else await this.step('opentune', () => this.installOpenTune());
+      if (opts.defaultVoice === false) this.mark('voice', 'skipped', '当前配方不装默认音色');
+      else await this.step('voice', () => this.installDefaultVoice());
       await this.step('check', async () => {
         const out = await run(this.python, ['-c', CHECK], env);
         const info = JSON.parse(out.trim().split('\n').pop()!);
@@ -541,6 +544,28 @@ export class Setup {
   }
 
   /** OpenTune 带控制接口的构建：从 ModelScope 公开仓逐文件下载到 <home>/opentune（不跑安装器） */
+  /** 默认音色（小满，我们自己的模型）：从 ModelScope 下到 voices/xiaoman-dsvc，新用户不训练也能直接学歌 */
+  private async installDefaultVoice(): Promise<string | { detail: string; state: StepState }> {
+    // 引擎认的模型必须在 <home>/svc/exp 下，所以模型放这里；「她的声音」列表里用硬链接指过来
+    const expDir = join(this.home, 'svc', 'exp', 'xiaoman-dsvc');
+    const voiceDir = join(this.home, 'voices', 'xiaoman-dsvc');
+    const model = join(expDir, 'model.pth');
+    const voiceModel = join(voiceDir, 'model.pth');
+    if (existsSync(voiceModel) && existsSync(join(voiceDir, 'voice.json'))) return '默认音色已经在（小满）';
+    try {
+      await mkdir(expDir, { recursive: true });
+      await mkdir(voiceDir, { recursive: true });
+      const base = 'https://modelscope.cn/api/v1/models/xiaomanla2026/xiaoman-voice/repo?Revision=master&FilePath=';
+      if (!existsSync(model)) await downloadAny([base + 'model_3000.pt'], model);
+      if (!existsSync(join(expDir, 'config.yaml'))) await downloadAny([base + 'config.yaml'], join(expDir, 'config.yaml'));
+      if (!existsSync(voiceModel)) { try { await link(model, voiceModel); } catch { await copyFile(model, voiceModel); } }
+      if (!existsSync(join(voiceDir, 'voice.json'))) await writeFile(join(voiceDir, 'voice.json'), JSON.stringify({ name: '小满（DDSP-SVC 6.3 · 3000 步）', addedAt: Date.now() }, null, 2));
+      return '默认音色装好了（小满）';
+    } catch (e) {
+      return { detail: '默认音色没下下来（' + (e as Error).message + '），可以之后在「她的声音」里自己导入', state: 'skipped' };
+    }
+  }
+
   private async installOpenTune(): Promise<string | { detail: string; state: StepState }> {
     if (process.platform !== 'win32') return { detail: 'OpenTune 只提供 Windows 版本，这台机器跳过', state: 'skipped' };
     const dir = join(this.home, 'opentune');

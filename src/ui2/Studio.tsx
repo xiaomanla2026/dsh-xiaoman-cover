@@ -639,6 +639,12 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
 
 export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: 'train' | null }) {
   const [s, setS] = useState<StudioState | null>(null);
+  // 一键准备刚跑完（自检通过）就自动回到歌库：不用再手动关这个页面
+  const wasPreparing = useRef(false);
+  useEffect(() => {
+    if (s?.preparing) wasPreparing.current = true;
+    if (wasPreparing.current && s && !s.preparing && s.ready) { wasPreparing.current = false; onClose(); }
+  }, [s?.preparing, s?.ready]);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [prepBusy, setPrepBusy] = useState(false);
