@@ -492,6 +492,7 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
   const candidates = STEP_LIB.filter((d) => !chain.includes(d.id));
   const stepText = (id: string, val: unknown): string => {
     if (id === 'pitch') return val ? '开' : '关';
+    if (id === 'lyrics') return s.asr?.route === 'qwen' ? 'Qwen3-ASR（Whisper 兜底）' : s.asr?.route === 'whisper-cpp' ? 'Whisper（兜底）' : '还没装听词组件';
     if (id === 'key') return typeof val === 'number' ? '定 ' + val + ' 半音' : val === 'none' ? '不移调' : '自动';
     const opts = s.models.filter((m) => m.step === id);
     if (!opts.length) return id === 'convert' ? 'SVC 桥' : id === 'load' ? '从本地或搜索' : id === 'analyze' ? '自动' : '—';
