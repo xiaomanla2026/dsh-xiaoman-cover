@@ -15,6 +15,9 @@ import os
 import re
 import shutil
 import subprocess
+
+# CREATE_NO_WINDOW：后台补歌词时别让 ASR/ffmpeg 子进程在桌面上闪黑窗
+_NO_WIN = 0x08000000 if os.name == "nt" else 0
 import tempfile
 import urllib.parse
 import urllib.request
@@ -219,7 +222,7 @@ def _cli_run(y16k: np.ndarray, cli: str, ggml: str, extra: list[str]) -> str:
         sf.write(str(wav), np.asarray(y16k, dtype=np.float32), SR, subtype="PCM_16")
         cmd = [cli, "-m", ggml, "-f", str(wav), "-np", "-nt", *extra]
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240, creationflags=_NO_WIN)
         except subprocess.TimeoutExpired:
             # 2026-12-03: whisper on AMD Vulkan can take 5+ minutes for one song; lyrics must not hold a finished song hostage
             raise RuntimeError("whisper-cli 补歌词超过 4 分钟，先跳过歌词")
@@ -509,7 +512,7 @@ def _align_one(text: str, y16k: np.ndarray, offset: float = 0.0, language: str |
         sf.write(str(wav), np.asarray(y16k, dtype=np.float32), SR)
         r = subprocess.run([ASR_CLI, "--task", "align", "--family", "qwen3_forced_aligner", "--model", ASR_ALIGNER,
                             "--backend", "best", "--audio", str(wav), "--text", text, "--language", _lang(language)],
-                           capture_output=True, encoding="utf-8", errors="replace", timeout=600)
+                           capture_output=True, encoding="utf-8", errors="replace", timeout=600, creationflags=_NO_WIN)
         m = re.search(r"word_timestamps=(\[.*?\])\s*$", r.stdout or "", re.S | re.M)
         if not m:
             return []
@@ -592,7 +595,7 @@ def asr_text(y16k: np.ndarray) -> str:
         sf.write(str(wav), np.asarray(y16k, dtype=np.float32), SR)
         r = subprocess.run([ASR_CLI, "--task", "asr", "--family", "qwen3_asr", "--model", ASR_MODEL,
                             "--backend", "best", "--audio", str(wav)],
-                           capture_output=True, encoding="utf-8", errors="replace", timeout=600)
+                           capture_output=True, encoding="utf-8", errors="replace", timeout=600, creationflags=_NO_WIN)
         for ln in (r.stdout or "").splitlines():
             if ln.startswith("text_output="):
                 return ln[len("text_output="):].strip()

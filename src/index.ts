@@ -32,6 +32,9 @@
  */
 
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
+
+/** 正在后台补歌词的歌 id：避免打开播放页时反复起进程 */
+const lyricsFilling = new Set<string>();
 import { spawn } from 'node:child_process';
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -157,6 +160,8 @@ export interface Settings {
   voice: string | null;
   /** 换声时测音高用哪个提取器：fcpe 快、rmvpe 八度更稳 */
   pitchEngine: 'fcpe' | 'rmvpe';
+  /** 训练用的底模包（决定网络结构；默认 2048×10，和 xiaoman63 同款） */
+  pretrainModel: string;
   /** model mirror (ours on ModelScope); empty = use the one written in the catalog */
   mirror: string;
   /** 第一次安装后的引导提示看过没有；只在第一次打开插件时弹一次 */
@@ -165,7 +170,7 @@ export interface Settings {
   paths: ToolPaths;
 }
 
-const DEFAULTS: Settings = { libraries: [], python: '', config: '', remote: '', maxSec: 600, songsDir: '', recipe: { id: 'recommended' }, voice: null, pitchEngine: 'fcpe', mirror: '', paths: EMPTY_PATHS, tourSeen: false };
+const DEFAULTS: Settings = { libraries: [], python: '', config: '', remote: '', maxSec: 600, songsDir: '', recipe: { id: 'recommended' }, voice: null, pitchEngine: 'fcpe', pretrainModel: 'ddsp6.3_6x512_10x2048', mirror: '', paths: EMPTY_PATHS, tourSeen: false };
 
 // 2026-12-03 改名为 dsh-xiaoman-cover：用自己的家目录；DSH_SING_HOME 可以覆盖。
 const dataDir = (() => {
@@ -193,6 +198,7 @@ function normalize(raw: any): Settings {
     recipe: raw?.recipe && typeof raw.recipe.id === 'string' ? { id: raw.recipe.id, ...(raw.recipe.custom ? { custom: raw.recipe.custom } : {}) } : DEFAULTS.recipe,
     voice: typeof raw?.voice === 'string' && raw.voice ? raw.voice : null,
     pitchEngine: raw?.pitchEngine === 'rmvpe' ? 'rmvpe' : 'fcpe',
+    pretrainModel: str(raw?.pretrainModel, DEFAULTS.pretrainModel),
     mirror: str(raw?.mirror, DEFAULTS.mirror),
     tourSeen: raw?.tourSeen === true,
     paths: {
@@ -281,6 +287,18 @@ let datasetPrep: DatasetPrep | null = null;
         settings = normalize({ ...settings, voice: id });
         return save();
       }).catch(() => {});
+      // 训练完直接让换声桥加载新模型，不用等下一次学歌（桥没起就等下次 plan() 再同步）
+      void (async () => {
+        try {
+          const base = studio!.svcBase();
+          await fetch(base + '/reload', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', ...(studio!.bridgeToken() ? { 'x-svc-token': studio!.bridgeToken() } : {}) },
+            body: JSON.stringify({ ckpt }),
+            signal: AbortSignal.timeout(15000),
+          });
+        } catch { /* 桥不在就留给下次学歌 */ }
+      })();
     };
     const st = studio;
     learner = new Learner(bili, {
@@ -443,6 +461,30 @@ let datasetPrep: DatasetPrep | null = null;
   });
 
   // Add a local audio file to the library as an ORIGINAL track: copied in, never processed. Used by the "+ 原曲" button for machines without a GPU.
+  // 打开一首没有歌词的歌：后台补一次（独立步骤，不阻塞播放；补中/已有歌词都直接返回）
+  route('/api/dsh-xiaoman-cover/lyrics-fill', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => ({}))) as { id?: string };
+    const id = String(body.id ?? '');
+    if (!validId(id)) return json({ ok: false, error: 'bad id' }, 400);
+    const root = songsDirOf(settings);
+    const dir = join(root, id);
+    if (!dir.startsWith(root + sep)) return json({ ok: false, error: 'bad id' }, 400);
+    let song: { title?: string; artist?: string; lyrics?: unknown[] } = {};
+    try { song = JSON.parse(await readFile(join(dir, 'song.json'), 'utf8')); } catch { return json({ ok: false, error: '这首不在本机歌库' }, 404); }
+    if (Array.isArray(song.lyrics) && song.lyrics.length) return json({ ok: true, filling: false, lines: song.lyrics.length });
+    if (lyricsFilling.has(id)) return json({ ok: true, filling: true });
+    lyricsFilling.add(id);
+    try {
+      const started = await learner?.fillLyrics(dir, String(song.title ?? ''), String(song.artist ?? ''));
+      if (!started) { lyricsFilling.delete(id); return json({ ok: false, error: '没有学歌配方，补不了' }, 400); }
+    } catch (err) {
+      lyricsFilling.delete(id);
+      return json({ ok: false, error: (err as Error).message.slice(-160) }, 500);
+    }
+    setTimeout(() => lyricsFilling.delete(id), 180_000);
+    return json({ ok: true, filling: true });
+  });
+
   route('/api/dsh-xiaoman-cover/song-import', ['POST'], async (request) => {
     const body = (await request.json().catch(() => ({}))) as { file?: string; title?: string };
     const file = String(body.file ?? '');
@@ -850,6 +892,17 @@ let datasetPrep: DatasetPrep | null = null;
     return json({ ok: true, started: true });
   });
 
+  // 训练底模：7 个结构包（2048×10 那个是 xiaoman63 同款），训练页点哪个、训练就用哪个结构
+  route('/api/dsh-xiaoman-cover/pretrain', ['GET'], async () => json({ ok: true, packs: studio!.setup.pretrainState(), current: settings.pretrainModel }));
+
+  route('/api/dsh-xiaoman-cover/pretrain-download', ['POST'], async (request) => {
+    const body = await request.json().catch(() => ({})) as { id?: string };
+    const id = String(body.id ?? '').trim();
+    if (!id) return json({ ok: false, error: '缺 id' }, 400);
+    void studio!.setup.installPretrain(id).catch(() => {});
+    return json({ ok: true, started: true });
+  });
+
   // ── train timbre model (official 6.3: proprocess → train_reflow) ──
   // ── 训音色的干声语料：从一首歌分离主唱 / 给自己的录音去混响+切段 ──
   // 在资源管理器里打开插件数据目录里的某个位置（页面上只给按钮，不让随便打开任意目录）
@@ -899,9 +952,9 @@ let datasetPrep: DatasetPrep | null = null;
   route('/api/dsh-xiaoman-cover/train', ['GET'], async () => json({ ok: true, ...studio!.trainer.snapshot() }));
   route('/api/dsh-xiaoman-cover/train-stop', ['POST'], async () => json({ ok: studio!.trainer.stop() }));
   route('/api/dsh-xiaoman-cover/train-start', ['POST'], async (request) => {
-    const body = await request.json().catch(() => ({})) as { datasetDir?: string; name?: string; epochs?: number; outDir?: string };
+    const body = await request.json().catch(() => ({})) as { datasetDir?: string; name?: string; epochs?: number; outDir?: string; f0Min?: number; f0Max?: number };
     try {
-      const job = studio!.trainer.start({ datasetDir: String(body.datasetDir ?? ''), name: body.name, epochs: body.epochs, outDir: body.outDir });
+      const job = studio!.trainer.start({ datasetDir: String(body.datasetDir ?? ''), name: body.name, epochs: body.epochs, outDir: body.outDir, f0Min: body.f0Min, f0Max: body.f0Max });
       return json({ ok: true, job });
     } catch (err) {
       return json({ ok: false, error: (err as Error).message }, 400);

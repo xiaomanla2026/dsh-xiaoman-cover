@@ -2,7 +2,7 @@
  * 播放页（ui2）：场景图 + 歌词 + 控制条。
  * 进度从 engine.time 读（每 250ms 取一次，不订阅高频事件）。
  */
-import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { getEngine } from '../core/engine';
 import { api } from '../core/api';
 import { fmtTime, type Theme, type ThemePref } from './theme';
@@ -37,6 +37,16 @@ export function NowPlaying({ onBack, theme, pref, onTheme, onEdit }: { onBack: (
   }, [theme]);
 
   const lines = cur?.lyrics ?? [];
+  // 打开的歌没有歌词：让后台补一次（每首歌只触发一次），25 秒后把元数据拉回来
+  const filledRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!cur || lines.length) return;
+    if (filledRef.current === cur.id) return;
+    filledRef.current = cur.id;
+    void api.lyricsFill(cur.id).then((r) => {
+      if (r.filling) window.setTimeout(() => void engine.refreshSong(cur.id), 25_000);
+    }).catch(() => {});
+  }, [cur?.id, lines.length]);
   const idx = useMemo(() => currentIndex(lines, t), [lines, t]);
   const shown = useMemo(() => {
     if (idx < 0) return lines.slice(0, 3);

@@ -191,6 +191,14 @@ class Engine {
     this.set({ editing: id });
   }
 
+  /** 补歌词完成后把当前歌的元数据拉一遍（歌词/歌词来源更新到播放页） */
+  async refreshSong(id: string): Promise<void> {
+    try {
+      const s = await api.song(id);
+      if (this.state.current?.id === id) this.set({ current: s });
+    } catch { /* 拉不到就算了 */ }
+  }
+
   /** After a pitch-editor save the library's mix.mp3 changed: if this song is playing, continue the new one from the same position */
   reloadSong(id: string): void {
     if (this.state.current?.id !== id) return;

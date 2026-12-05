@@ -46,8 +46,10 @@ def emit(**event) -> None:
 
 
 def run(cmd: list, cwd: str | None = None, env: dict | None = None) -> str:
+    # CREATE_NO_WINDOW：后台补歌词时别让 ffmpeg/子进程在桌面上闪黑窗
+    flags = 0x08000000 if sys.platform == "win32" else 0
     done = subprocess.run(cmd, cwd=cwd, env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "KMP_DUPLICATE_LIB_OK": "TRUE", **(env or {})},
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", creationflags=flags)
     if done.returncode != 0:
         raise RuntimeError(done.stdout[-800:])
     return done.stdout
@@ -100,6 +102,28 @@ def sung_f0(vocal: np.ndarray) -> np.ndarray:
     # No confidence filter: low, rough bass notes generally have low confidence (after moving up an octave: 0.12 below 200 Hz); filtering would leave only the highs
     rms = librosa.feature.rms(y=y, frame_length=1024, hop_length=320)[0][: len(f0)]
     return f0[voiced & (rms > max(float(np.percentile(rms, 95)) * 0.1, 1e-4))]
+
+
+def song_key(y: np.ndarray, sr: int) -> dict:
+    """Krumhansl 模板估调性：给 OpenTune 的自动修音指定 root/scale（它必须知道调，否则会按 C 大调修跑）。"""
+    try:
+        chroma = librosa.feature.chroma_cqt(y=y, sr=sr)
+        profile = chroma.mean(axis=1)
+        major = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
+        minor = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
+
+        def best(tmpl: np.ndarray) -> tuple[int, float]:
+            scores = [float(np.corrcoef(np.roll(tmpl, i), profile)[0, 1]) for i in range(12)]
+            i = int(np.argmax(scores))
+            return i, scores[i]
+
+        mi, sm = best(major)
+        ni, sn = best(minor)
+        if sm >= sn:
+            return {"root": mi, "scale": "major"}
+        return {"root": ni, "scale": "minor"}
+    except Exception:
+        return {"root": 0, "scale": "major"}
 
 
 def choose_key(f0: np.ndarray) -> tuple[int, float, dict]:
@@ -344,7 +368,7 @@ def mouth_of(vocal: np.ndarray) -> list[float]:
     return [round(float(v), 2) for v in np.clip(rms / top, 0, 1)]
 
 
-STEP_IDS = {"load", "separate", "karaoke", "dereverb", "lyrics", "pitch", "key", "convert", "analyze", "mix", "denoise", "deess", "enhance", "loudnorm"}
+STEP_IDS = {"load", "separate", "karaoke", "dereverb", "opentune", "lyrics", "pitch", "key", "convert", "analyze", "mix", "denoise", "deess", "enhance", "loudnorm"}
 
 
 def default_chain(cfg: dict) -> list:
@@ -355,6 +379,9 @@ def default_chain(cfg: dict) -> list:
         ch.append("karaoke")
     if cfg.get("dereverb"):
         ch.append("dereverb")
+    # OpenTune 改的是干声音频，必须先跑；修音高的修正计划（pitch.npy）要基于修音后的音频算
+    if cfg.get("opentune"):
+        ch.append("opentune")
     if cfg.get("pitchFix", True):
         ch.append("pitch")
     ch += ["key", "convert", "analyze", "mix", "lyrics"]
@@ -506,6 +533,26 @@ def main() -> None:
         step("dereverb", dry_path, lambda: shutil.copy(pick(msst(cfg, cfg["dereverb"], lead_path, work / "drv"), "noreverb"), dry_path))
     else:
         shutil.copy(lead_path, dry_path)
+
+    # OpenTune 修音准：对干声走它自己的自动修音，结果替换 dry 往下走（可选步骤，见 steps.json）
+    if on("opentune"):
+        tuned_path = work / "tuned.wav"
+        def opentune_step() -> None:
+            import opentune_client
+            home = Path(cfg.get("home") or "~/.dsh/dsh-xiaoman-cover").expanduser()
+            exe = Path(cfg.get("opentuneExe") or (home / "opentune" / "OpenTune.exe"))
+            y, _ = librosa.load(str(dry_path), sr=SR, mono=True)
+            key = song_key(y, SR)
+            emit(step="opentune", state="log", message=f"调性：{key['root']} {'大调' if key['scale'] == 'major' else '小调'}")
+            opentune_client.run_opentune(exe, dry_path, tuned_path, work, key=key, log=lambda m: emit(step="opentune", state="log", message=m))
+        try:
+            step("opentune", tuned_path, opentune_step)
+            # 往下用修音后的干声（换声也用它）；原始干声仍留在 work/ 里，重学不受影响
+            dry_path = tuned_path
+        except Exception as err:
+            # OpenTune 起不来/修音失败不能让整首歌失败：跳过修音，用原干声继续
+            emit(step="opentune", state="skipped", reason=str(err)[-300:])
+            tuned_path.unlink(missing_ok=True)
 
     dry = librosa.load(dry_path, sr=SR, mono=True)[0]
     # Pitch fix needs the harmony track to detect a second voice; skip it when lead/harmony were not separated

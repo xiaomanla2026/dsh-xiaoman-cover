@@ -12,6 +12,7 @@ import { NowPlaying } from './NowPlaying';
 import { MiniBar } from './MiniBar';
 import { LearnSheet, type LearnTab } from './Learn';
 import { StudioSheet } from './Studio';
+import { TrainSheet } from './TrainSheet';
 import { EditSheet } from './Edit';
 
 function Toast() {
@@ -98,11 +99,21 @@ export function App2() {
   const s = useSyncExternalStore(engine.subscribe, engine.getState);
   const [theme, pref, cycle] = useTheme();
   // 默认进歌库：点开插件先看到自己的歌，而不是上次那首的播放页
-  const [view, setView] = useState<'library' | 'now'>('library');
+  // 记住上次停在哪个页面：切会话/重开回来还是那页，不强行回到歌库
+  const [view, setView] = useState<'library' | 'now'>(() => {
+    try { return localStorage.getItem('dsh-xiaoman-cover.view') === 'now' ? 'now' : 'library'; } catch { return 'library'; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('dsh-xiaoman-cover.view', view); } catch { /* 存不了就按歌库 */ }
+  }, [view]);
   const [learnOpen, setLearnOpen] = useState<LearnTab | null>(null);
   // 关掉插件时设置页开着的话，下次打开还回到设置页；没开过就按歌库来
   const [studioOpen, setStudioOpen] = useState(() => {
     try { return localStorage.getItem('dsh-xiaoman-cover.studio') === '1'; } catch { return false; }
+  });
+  // 训练音色模型单独一页（不进设置里找）；切会话回来也保持开着
+  const [trainOpen, setTrainOpen] = useState(() => {
+    try { return localStorage.getItem('dsh-xiaoman-cover.train') === '1'; } catch { return false; }
   });
   const [editId, setEditId] = useState<string | null>(null);
   const [bg, setBg] = useState<string | null>(null);
@@ -114,6 +125,9 @@ export function App2() {
   useEffect(() => {
     try { localStorage.setItem('dsh-xiaoman-cover.studio', studioOpen ? '1' : '0'); } catch { /* 存不了就每次按歌库来 */ }
   }, [studioOpen]);
+  useEffect(() => {
+    try { localStorage.setItem('dsh-xiaoman-cover.train', trainOpen ? '1' : '0'); } catch { /* 同上 */ }
+  }, [trainOpen]);
 
   useEffect(() => { void engine.refresh(); engine.startJobs(); }, [engine]);
 
@@ -172,7 +186,7 @@ export function App2() {
       <div className="xm-bg" aria-hidden style={bg ? { backgroundImage: `url(${bg})` } : undefined} />
       <div className="xm-views">
         <div className="xm-pane xm-pane-lib" aria-hidden={view !== 'library'}>
-          <Library heroImage={bg} onOpenNow={() => setView('now')} onOpenLearn={(t) => setLearnOpen(t)} onOpenStudio={() => setStudioOpen(true)} />
+          <Library heroImage={bg} onOpenNow={() => setView('now')} onOpenLearn={(t) => setLearnOpen(t)} onOpenStudio={() => { setTrainOpen(false); setStudioOpen(true); }} onOpenTrain={() => { setStudioOpen(false); setTrainOpen(true); }} />
         </div>
         <div className="xm-pane xm-pane-now" aria-hidden={view !== 'now'}>
           <NowPlaying onBack={() => setView('library')} theme={theme} pref={pref} onTheme={cycle} onEdit={(id) => setEditId(id)} />
@@ -180,7 +194,8 @@ export function App2() {
       </div>
       {view === 'library' ? <MiniBar onOpen={() => setView('now')} /> : null}
       {learnOpen ? <LearnSheet initialTab={learnOpen} onClose={() => setLearnOpen(null)} /> : null}
-      {studioOpen ? <StudioSheet onClose={() => setStudioOpen(false)} /> : null}
+      {studioOpen ? <StudioSheet focus={null} onClose={() => setStudioOpen(false)} /> : null}
+      {trainOpen ? <TrainSheet onClose={() => setTrainOpen(false)} /> : null}
       {editId ? <EditSheet id={editId} onClose={() => setEditId(null)} /> : null}
       <Toast />
       {askTelemetry ? <ConsentCard onAnswer={answerTelemetry} /> : null}

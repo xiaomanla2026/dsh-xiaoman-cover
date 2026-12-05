@@ -9,6 +9,7 @@
  * Only one at a time (there is only one GPU), queued.
  */
 import { spawn } from 'node:child_process';
+import { PRETRAIN_PACKS } from './setup.js';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { copyFile, link } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
@@ -43,6 +44,8 @@ interface TrainerOptions {
   svcDir: string;
   /** which device training uses: cuda when there is a GPU (AMD's ROCm torch accepts this too), cpu on CPU-only machines */
   device?: () => string;
+  /** chosen pretrain package id (structure must match it) */
+  pretrainModel?: () => string;
   /** notify when status changes (so studio's status can reflect it) */
   onChange: () => void;
 }
@@ -99,7 +102,7 @@ export class Trainer {
   }
 
   /** start a training task. The name is used for the exp directory and also as the model name. */
-  start(input: { datasetDir: string; name?: string; epochs?: number; outDir?: string }): TrainJob {
+  start(input: { datasetDir: string; name?: string; epochs?: number; outDir?: string; f0Min?: number; f0Max?: number }): TrainJob {
     const dataset = String(input.datasetDir ?? '').trim();
     if (!dataset) throw new Error('没给干声目录');
     if (!existsSync(dataset)) throw new Error(`目录不存在：${dataset}`);
@@ -134,12 +137,27 @@ export class Trainer {
     job.baseline = this.ckptNames(job.dir);
     this.jobs.push(job);
     this.save();
-    void this.run(job, input.epochs ?? 100);
+    void this.run(job, input.epochs ?? 100, input.f0Min ?? 65, input.f0Max ?? 800);
     return job;
   }
 
   /** current status (for the tools and the page) */
   snapshot(): { jobs: TrainJob[] } {
+    // 插件重启后，正在跑的训练会变成孤儿进程：本进程不再更新它，但 python 还在写日志。
+    // 这里按日志文件的修改时间判断它是不是还活着，活着就恢复状态并把日志尾部补回来。
+    for (const j of this.jobs) {
+      if (j.state !== 'failed' || j.label !== '上次训练被打断了') continue;
+      let newest = 0;
+      let newestPath = '';
+      for (const name of ['train.log', 'preprocess.log']) {
+        const p = join(j.dir, name);
+        try { const m = statSync(p).mtimeMs; if (m > newest) { newest = m; newestPath = p; } } catch { /* 还没写过 */ }
+      }
+      if (!newest || Date.now() - newest > 180000) continue;
+      j.state = newestPath.endsWith('train.log') ? 'training' : 'preparing';
+      j.label = '插件重启过，但训练进程还在跑';
+      try { j.tail = readFileSync(newestPath, 'utf8').split(/\r?\n/).filter(Boolean).slice(-12); } catch { /* 读不到就算了 */ }
+    }
     return { jobs: this.jobs.slice(-10) };
   }
 
@@ -154,7 +172,7 @@ export class Trainer {
   }
 
   /** really start: prepare data → write config → preprocess → train */
-  private async run(job: TrainJob, epochs: number): Promise<void> {
+  private async run(job: TrainJob, epochs: number, f0Min: number, f0Max: number): Promise<void> {
     try {
       while (this.running) await sleep(3000);
       this.running = true;
@@ -202,15 +220,41 @@ export class Trainer {
         // validation/save interval: 5 steps for short training (guarantee a model comes out), scaled up for long training by epochs (validation itself takes tens of seconds per step; too dense and it's all validation)
         const iv = epochs >= 100 ? Math.max(50, Math.floor(epochs / 10)) : 5;
         cfg = cfg.replace(/^(\s*)interval_val:.*$/m, `$1interval_val: ${iv}`);
-    // 和已经练好的 xiaoman63 同一套结构：插件自带模板是 1024/6 的小模型，尾音会发毛发噪，
-    // 老的 3000 步模型是 2048/10。这里显式对齐，别再用模板默认值。
-    cfg = cfg.replace(/^(\s*)n_chans:.*$/m, '$1n_chans: 2048');
-    cfg = cfg.replace(/^(\s*)n_layers:.*$/m, '$1n_layers: 10');
+    // 结构必须跟选中的底模对得上，否则底模加载不进去（模板默认 1024/6 是没底模时代的小模型）
+    const pack = PRETRAIN_PACKS.find((p) => p.id === (this.opts.pretrainModel?.() ?? '')) ?? PRETRAIN_PACKS[3]!;
+    cfg = cfg.replace(/^(\s*)n_chans:.*$/m, `$1n_chans: ${pack.chans}`);
+    cfg = cfg.replace(/^(\s*)n_layers:.*$/m, `$1n_layers: ${pack.layers}`);
+    cfg = cfg.replace(/^(\s*)n_aux_chans:.*$/m, `$1n_aux_chans: ${pack.auxChans}`);
+    cfg = cfg.replace(/^(\s*)n_aux_layers:.*$/m, `$1n_aux_layers: ${pack.auxLayers}`);
+    // 底模起点：官方 load_model 会读 exp 里步数最大的 model_*.pt，把底模放成 model_0.pt 就是从它微调；
+    // 没有底模就照旧从零训（几分钟语料从零训会出尾音噪音，装底模那步就是为这个）。
+    const baseModel = join(svc, 'pretrain', `${pack.id}.pt`);
+    const seed = join(cfgDir, 'model_0.pt');
+    if (existsSync(baseModel) && !existsSync(seed)) {
+      try {
+        await link(baseModel, seed).catch(() => copyFile(baseModel, seed));
+        job.baseline = [...(job.baseline ?? []), 'model_0.pt'];
+      } catch { /* 没拷上就退回零训，不拦训练 */ }
+    }
     cfg = cfg.replace(/^(\s*)f0_extractor:.*$/m, "$1f0_extractor: 'fcpe'");
-    cfg = cfg.replace(/^(\s*)batch_size:.*$/m, '$1batch_size: 30');
+    // 音高范围由用户定：普通女声 65–800 够用；有海豚音的语料要把上限提到 1300–1400
+    cfg = cfg.replace(/^(\s*)f0_min:.*$/m, `$1f0_min: ${Math.round(f0Min)}`);
+    cfg = cfg.replace(/^(\s*)f0_max:.*$/m, `$1f0_max: ${Math.round(f0Max)}`);
+    // 大结构显存吃得多，小结构可以多塞一点；用户不用自己改这些
+    const batch = pack.chans >= 2048 ? 30 : pack.chans >= 1024 ? 48 : 64;
+    cfg = cfg.replace(/^(\s*)batch_size:.*$/m, `$1batch_size: ${batch}`);
     cfg = cfg.replace(/^(\s*)lr:.*$/m, '$1lr: 0.0002');
     cfg = cfg.replace(/^(\s*)cache_all_data:.*$/m, '$1cache_all_data: false');
         writeFileSync(join(cfgDir, 'config.yaml'), cfg);
+        // Windows 的 Python 默认按 GBK 读文件；实验名带中文时读 config.yaml 会 UnicodeDecodeError。
+        // 这里顺手把官方 load_config 的读取改成 UTF-8（幂等，改过就不再动）。
+        try {
+          const utilPath = join(svc, 'logger', 'utils.py');
+          const src = readFileSync(utilPath, 'utf8');
+          if (src.includes('open(path_config, "r")')) {
+            writeFileSync(utilPath, src.replace('open(path_config, "r")', 'open(path_config, "r", encoding="utf-8")'));
+          }
+        } catch { /* 改不了也不拦训练 */ }
         // 3) preprocessing
         this.patch(job, { state: 'preparing', label: `预处理（${wavs.length} 段）` });
         const preLog = join(cfgDir, 'preprocess.log');

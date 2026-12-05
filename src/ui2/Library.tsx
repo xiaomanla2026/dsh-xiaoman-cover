@@ -8,7 +8,7 @@ import { getEngine } from '../core/engine';
 
 type Sort = 'recent' | 'name';
 
-export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio }: { heroImage: string | null; onOpenNow: () => void; onOpenLearn: (tab: 'bili' | 'local' | 'jobs') => void; onOpenStudio: () => void }) {
+export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio, onOpenTrain }: { heroImage: string | null; onOpenNow: () => void; onOpenLearn: (tab: 'bili' | 'local' | 'jobs') => void; onOpenStudio: () => void; onOpenTrain: () => void }) {
   const engine = getEngine();
   const st = useSyncExternalStore(engine.subscribe, engine.getState);
   const [songs, setSongs] = useState<SongSummary[] | null>(null);
@@ -16,11 +16,28 @@ export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio }: { h
   const [q, setQ] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [redoId, setRedoId] = useState<string | null>(null);
+  // 正在学/重学的歌：从 job 状态拿，刷新页面、别处开的任务也能看到（不然按钮照样能点）
+  const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
 
   const load = () => {
     api.library().then(setSongs).catch((e) => setErr(String(e?.message ?? e)));
   };
   useEffect(load, []);
+  useEffect(() => {
+    let alive = true;
+    const tick = () => {
+      api.jobs().then((r) => {
+        if (!alive) return;
+        const ids = (r.jobs ?? [])
+          .filter((j) => ['queued', 'preparing', 'running'].includes(String(j.state)))
+          .map((j) => String(j.id));
+        setBusyIds(new Set(ids));
+      }).catch(() => { /* 拿不到就维持原状 */ });
+    };
+    void tick();
+    const timer = window.setInterval(tick, 3000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
 
   const shown = useMemo(() => {
     if (!songs) return [];
@@ -53,7 +70,7 @@ export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio }: { h
   };
 
   const relearn = async (s: SongSummary) => {
-    if (redoId) return;
+    if (redoId || busyIds.has(s.id)) return;
     setRedoId(s.id);
     setErr(`正在重新学《${s.title}》…可以关掉这页，学完会回来`);
     try {
@@ -92,6 +109,7 @@ export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio }: { h
           <div className="xm-hero-actions">
             {first ? <button className="xm-hero-btn" onClick={() => play(first.id)}>▶ 开始听</button> : null}
             <button className="xm-hero-btn ghost" onClick={playRandom} disabled={!songs?.length}>随便来一首</button>
+            <button className="xm-hero-btn ghost" onClick={onOpenTrain} title="训练一个她自己的音色（用干声，在这台电脑上）">🎙 训练音色</button>
           </div>
         </div>
       </div>
@@ -117,7 +135,8 @@ export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio }: { h
           <option value="name">按歌名</option>
         </select>
         <button className="xm-btn xm-btn-sm xm-btn-primary" onClick={() => onOpenLearn('bili')}>＋ 学一首</button>
-        <button className="xm-btn xm-btn-sm" title="学歌设置" onClick={onOpenStudio}>⚙</button>
+        <button className="xm-btn xm-btn-sm" title="训练音色模型" onClick={onOpenTrain}>🎙</button>
+        <button className="xm-btn xm-btn-sm" title="学歌设置" onClick={() => onOpenStudio()}>⚙</button>
       </div>
 
       {err ? <div className="xm-warn is-bad" style={{ margin: '0 26px 12px' }}>{err}</div> : null}
@@ -140,7 +159,7 @@ export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio }: { h
                 {s.kind === 'original' ? <span className="xm-card-tag">原唱</span> : null}
                 <span className="xm-play">▶</span>
               </button>
-              <button className="xm-card-redo" title="重新学一遍（重学进行中会禁用，避免重复开任务）" disabled={!!redoId} onClick={(e) => { e.stopPropagation(); void relearn(s); }}>{redoId === s.id ? "…" : "↻"}</button>
+              <button className="xm-card-redo" title="重新学一遍（正在学或重学中会禁用，避免重复开任务）" disabled={!!redoId || busyIds.has(s.id)} onClick={(e) => { e.stopPropagation(); void relearn(s); }}>{redoId === s.id ? "…" : "↻"}</button>
               <button className="xm-card-del" title="删掉这首" onClick={(e) => { e.stopPropagation(); void del(s); }}>×</button>
               <div className="xm-card-title" title={s.title}>{s.title}</div>
               <div className="xm-card-sub">{s.kind === 'original' ? '原曲' : (s.artist || s.who || '本地')}</div>

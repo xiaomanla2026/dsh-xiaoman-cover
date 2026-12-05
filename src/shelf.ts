@@ -38,6 +38,8 @@ export interface RecipeUse {
   svc?: { step?: number; chunkSec?: number };
   pitch: boolean;
   key: 'auto' | 'none' | number;
+  /** run OpenTune auto-tuning on the dry vocal before conversion (optional step) */
+  opentune?: boolean;
   /**
    * Custom pipeline: steps to run in order (ids in assets/steps.json).
    * If omitted, infer the default pipeline from the switches above; if given, use it as-is (a missing step simply doesn't run).

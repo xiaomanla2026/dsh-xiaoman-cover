@@ -74,6 +74,18 @@
       "desc": "配歌词；默认放最后——混音出来成品就完整了，歌词只影响插件页面里的字 PV，不挡交付。"
     },
     {
+      "id": "opentune",
+      "name": "OpenTune 修音准",
+      "needs": [
+        "dereverb"
+      ],
+      "out": [
+        "work/tuned.wav"
+      ],
+      "optional": true,
+      "desc": "对干声做自动修音准（OpenTune 本机控制接口，后台隐藏窗口跑），修完的干声往下换声"
+    },
+    {
       "id": "pitch",
       "name": "修音高",
       "needs": [

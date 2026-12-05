@@ -71,6 +71,7 @@ export function chainOf(use: RecipeUse): Array<{ id: string; params?: Record<str
   const out: Array<{ id: string }> = [{ id: 'load' }, { id: 'separate' }];
   if (use.karaoke) out.push({ id: 'karaoke' });
   if (use.dereverb) out.push({ id: 'dereverb' });
+  if (use.opentune) out.push({ id: 'opentune' });
   if (use.pitch) out.push({ id: 'pitch' });
   out.push({ id: 'key' }, { id: 'convert' }, { id: 'analyze' }, { id: 'mix' });
   // 2026-11-30: lyrics go last — once mixing is done the result is complete; lyrics only affect the word PV inside the plugin page
@@ -163,6 +164,8 @@ export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf
     ...(kara ? { karaoke: kara } : {}),
     ...(derev ? { dereverb: derev } : {}),
     python: setup.python,
+    home: dataDir,
+    opentune: use.opentune === true,
     model: voice?.model ?? '',
     ...(use.lyrics ? { whisperModel: shelf.path(use.lyrics) } : {}),
     pitchFix: use.pitch, svc: svcFor(use, setup),

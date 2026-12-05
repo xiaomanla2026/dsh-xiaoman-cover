@@ -15,7 +15,7 @@ interface StudioState {
   prepareError: string | null;
   env: { ready: boolean; steps: Array<{ id: string; name: string; state: string; detail?: string; sec?: number }>; gpu: { name: string; memoryMB: number; vendor?: string } | null };
   recipe: { id: string; name: string; use: Record<string, unknown> };
-  recipes: Array<{ id: string; name: string; note: string; use?: { separate: string; karaoke: string | null; dereverb: string | null; lyrics: string | null; pitch: boolean; key: 'auto' | 'none' | number; steps?: Array<{ id: string }> } }>;
+  recipes: Array<{ id: string; name: string; note: string; use?: { separate: string; karaoke: string | null; dereverb: string | null; lyrics: string | null; pitch: boolean; key: 'auto' | 'none' | number; opentune?: boolean; steps?: Array<{ id: string }> } }>;
   models: Array<{ id: string; step: string; name: string; note: string; license: string; installed: boolean; bytes: number; downloading?: { done: number; total: number }; error?: string }>;
   voices: Array<{ id: string; name: string; index?: string }>;
   voice: string | null;
@@ -42,24 +42,83 @@ function fmtLeft(sec: number): string {
 }
 const TRAIN_STATE: Record<string, string> = { queued: '排队', preparing: '准备数据', training: '训练中', done: '完成', failed: '失败' };
 
-function TrainCard() {
-  const [open, setOpen] = useState(false);
+export function TrainCard() {
+  // 训练卡片展开状态也记住：只有刚装好插件时是收起的
+  const [open, setOpen] = useState(() => {
+    try { return localStorage.getItem('dsh-xiaoman-cover.traincard') === '1'; } catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('dsh-xiaoman-cover.traincard', open ? '1' : '0'); } catch { /* 存不了就收起 */ }
+  }, [open]);
   const [jobs, setJobs] = useState<TrainJob[]>([]);
-  const [dir, setDir] = useState('');
+  // 记住上次选的干声目录：训练页关掉再开、切会话回来都还在（不然每次都变回默认）
+  const [dir, setDir] = useState(() => {
+    try { return localStorage.getItem('dsh-xiaoman-cover.dataset') ?? ''; } catch { return ''; }
+  });
   const [name, setName] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [starting, setStarting] = useState(false);
-  // 干声语料：从歌里拆 / 自己的录音清洗 / 已经干净只切段
+  useEffect(() => {
+    try { localStorage.setItem('dsh-xiaoman-cover.dataset', dir); } catch { /* 存不了就算了 */ }
+  }, [dir]);
+  // 轮数：每轮步数 = 训练段数 / batch；161 段时 100 轮 ≈ 600 步，和 xiaoman63 的「每段看约 100 遍」相当
+  const [epochs, setEpochs] = useState(100);
+  // 音高范围：普通女声 65–800 就够；语料里有海豚音（>1000Hz）才把上限提到 1300–1400
+  const [f0Min, setF0Min] = useState(65);
+  const [f0Max, setF0Max] = useState(800);
+  // 底模：训练从哪个结构起步（点了就下载、选中就记住）
+  const [packs, setPacks] = useState<Array<{ id: string; size: number; ready: boolean }>>([]);
+  const [pSel, setPSel] = useState('');
+  const [pBusy, setPBusy] = useState('');
+    // 干声语料：从歌里拆 / 自己的录音清洗 / 已经干净只切段
   const [dMode, setDMode] = useState<'song' | 'clean' | 'slice'>('song');
-  const [dSrc, setDSrc] = useState('');
+  // 选的歌也记住：切窗口/关训练页回来不丢（之前只存了干声目录）
+  const [dSrc, setDSrc] = useState(() => {
+    try { return localStorage.getItem('dsh-xiaoman-cover.songsrc') ?? ''; } catch { return ''; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('dsh-xiaoman-cover.songsrc', dSrc); } catch { /* 存不了就算了 */ }
+  }, [dSrc]);
   const [dOut, setDOut] = useState('');
   const [dJob, setDJob] = useState<{ state: string; step: string; segs: number; out: string; error?: string; index?: number; total?: number; name?: string } | null>(null);
   const [dBusy, setDBusy] = useState(false);
   // 目录选择：源文件夹 / 干声目录 / 模型保存位置
   const [pick, setPick] = useState<null | { kind: 'src' | 'dataset' | 'model'; title: string; hint?: string }>(null);
   const [outRoot, setOutRoot] = useState('');
-  const loadCorpus = () => fetch(BASE + '/dataset').then((r) => r.json()).then((r) => {
+  const prettyPack = (id: string) => {
+    const m = /_(\d+)x(\d+)_(\d+)x(\d+)$/.exec(id);
+    return m ? m[4] + '×' + m[3] + '（结构 ' + m[1] + '×' + m[2] + '_' + m[3] + '×' + m[4] + '）' : id;
+  };
+  const fmtSize = (n: number) => (n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : Math.round(n / 1e6) + ' MB');
+  const loadPacks = () => fetch(BASE + '/pretrain').then((r) => r.json()).then((r) => {
+    if (!r.ok) return;
+    setPacks(r.packs ?? []);
+    setPSel((v) => v || r.current || '');
+  }).catch(() => {});
+  const pickPack = async (id: string) => {
+    setPSel(id);
+    await post('settings', { pretrainModel: id });
+  };
+  const dlPack = async (id: string) => {
+    if (pBusy) return;
+    setPBusy(id);
+    setMsg('开始下载底模：' + prettyPack(id) + '，下完自动接上');
+    try {
+      const r = await post('pretrain-download', { id });
+      if (!r.ok) { setMsg('没开始下载：' + r.error); return; }
+      for (let i = 0; i < 600; i += 1) {
+        await new Promise((done) => setTimeout(done, 3000));
+        const st = await fetch(BASE + '/pretrain').then((x) => x.json()).catch(() => null);
+        const pack = (st?.packs ?? []).find((p: any) => p.id === id);
+        setPacks(st?.packs ?? []);
+        if (pack?.ready) { setMsg('底模装好了：' + prettyPack(id)); return; }
+      }
+      setMsg('底模还在下（可以关掉这里，后台继续）');
+    } finally { setPBusy(''); }
+  };
+  useEffect(() => { void loadPacks(); }, []);
+    const loadCorpus = () => fetch(BASE + '/dataset').then((r) => r.json()).then((r) => {
     if (!r.ok) return;
     setDJob(r.job ?? null);
     // 页面刷新过也要能接着训：上次拆完的目录自动填回去
@@ -114,7 +173,7 @@ function TrainCard() {
       }
       if (!dataset) { setMsg('先选歌曲文件夹，或者选一个已经切好的干声目录'); return; }
       setMsg('开始训练……');
-      const r = await post('train-start', { datasetDir: dataset, name: name.trim() || undefined, outDir: outRoot.trim() || undefined });
+      const r = await post('train-start', { datasetDir: dataset, name: name.trim() || undefined, outDir: outRoot.trim() || undefined, epochs: Math.max(20, Math.min(2000, Math.round(epochs))), f0Min: Math.max(30, Math.min(300, Math.round(f0Min))), f0Max: Math.max(200, Math.min(2000, Math.round(f0Max))) });
       setMsg(r.ok ? '开始了：' + r.job.name + '（后台跑，进度下面看）' : '没开始：' + r.error);
       void load();
     } finally { setStarting(false); }
@@ -122,7 +181,7 @@ function TrainCard() {
   const j = jobs[jobs.length - 1];
   const stateText = j ? (TRAIN_STATE[j.state] ?? j.state) : '';
   return (
-    <section className="xm-panel">
+    <section className="xm-panel" id="xm-train-card">
       <div className="xm-panel-h xm-train-head" onClick={() => setOpen((v) => !v)}>
         <span>训练音色模型{j ? ' · ' + stateText : ''}</span>
         <span className="xm-sub" style={{ margin: 0 }}>{open ? '收起' : '展开'}</span>
@@ -146,14 +205,17 @@ function TrainCard() {
                   : '录音已经够干净：只按 2–12 秒切段，不做任何处理。'}
             </div>
             <div className="xm-row" style={{ marginTop: 8 }}>
-              <button className="xm-btn xm-btn-sm" onClick={() => setPick({ kind: 'src', title: dMode === 'song' ? '选要处理的歌曲文件夹' : '选录音所在的文件夹', hint: '只放需要处理的歌，别把整个音乐库倒进来' })}>选文件夹</button>
+              <button className="xm-btn xm-btn-sm" onClick={() => setPick({ kind: 'src', title: dMode === 'song' ? '选要处理的歌（可以勾多首）' : '选录音所在的文件夹', hint: '勾选要拆干的歌，或在文件夹里点「选文件夹」；别把整个音乐库倒进来' })}>选歌 / 文件夹</button>
               <span className="xm-sub xm-path">{dSrc.trim() ? dSrc.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).join(' · ') : '还没选'}</span>
             </div>
             <div className="xm-row" style={{ marginTop: 6 }}>
               <span className="xm-sub xm-path">输出到：{dOut.trim() || '默认（数据目录 / voices/train/corpus-日期）'}</span>
             </div>
 
-            <div className="xm-sub" style={{ marginTop: 8 }}>选好文件夹后直接点下面的「开始训练」，会先拆干声再自动开训。</div>
+            <div className="xm-row" style={{ marginTop: 8 }}>
+              <button className="xm-btn xm-btn-sm" disabled={dBusy || !dSrc.trim()} onClick={() => void startCorpus()}>{dBusy ? '处理中…' : '只拆干声（先检查语料）'}</button>
+              <span className="xm-sub" style={{ margin: 0 }}>想先看拆得干不干净就点这个；直接点「开始训练」也会自动先拆。</span>
+            </div>
             {dJob ? (
               <div className="xm-sub" style={{ marginTop: 8 }}>
                 {dJob.state === 'running'
@@ -167,16 +229,43 @@ function TrainCard() {
           </div>
           <div className="xm-row" style={{ marginTop: 10 }}>
               <button className="xm-btn xm-btn-sm" onClick={() => setPick({ kind: 'dataset', title: '选训练用的干声目录', hint: '你自己放进去的干声不会被删；从歌拆出来的语料练完可以清掉省空间' })}>选干声目录</button>
-              <span className="xm-sub xm-path">{dir.trim() || '还没选（从歌拆完会自动填上）'}</span>
+              <input className="xm-input xm-path" style={{ flex: 1, minWidth: 0 }} value={dir} onChange={(e) => setDir(e.target.value)} placeholder="也可以直接把路径粘这里（从歌拆完会自动填上）" />
             </div>
           <div className="xm-row" style={{ marginTop: 8 }}>
             <span className="xm-sub xm-path">保存位置：{outRoot.trim() || '默认（换声引擎 exp/ 下）'}</span>
           </div>
-          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-            <input className="xm-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="模型名（可选）" style={{ flex: 1 }} />
+          <div className="xm-pretrain">
+            <div className="xm-sub" style={{ marginTop: 10 }}>底模：训练从它起步，网络结构自动跟它对齐；没装底模就从零训，几分钟语料容易出杂音。</div>
+            <div className="xm-packs">
+              {packs.map((p) => (
+                <div key={p.id} className={'xm-pack' + (p.id === pSel ? ' is-on' : '')} onClick={() => void pickPack(p.id)}>
+                  <div className="xm-pack-t">{prettyPack(p.id)}</div>
+                  <div className="xm-pack-s">{p.ready ? '已装（' + fmtSize(p.size) + '）' : fmtSize(p.size)}</div>
+                  {!p.ready ? (
+                    <button className="xm-btn xm-btn-sm xm-pack-dl" disabled={!!pBusy} onClick={(e) => { e.stopPropagation(); void dlPack(p.id); }}>{pBusy === p.id ? '下载中…' : '下载'}</button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center' }}>
+            <input className="xm-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="模型名（可选，建议用英文/数字）" title="建议英文或数字：中文名有些环境会撞编码问题，起名 voice-1 这种最稳" style={{ flex: 1 }} />
+            <span className="xm-sub" style={{ margin: 0 }}>轮数</span>
+            <input className="xm-input" type="number" min={20} max={2000} value={epochs} onChange={(e) => setEpochs(Number(e.target.value) || 100)} style={{ width: 76 }} title="每轮 = 训练段数 / batch；段少时别调太大，容易过拟合" />
+          </div>
+          <div className="xm-sub" style={{ marginTop: 4 }}>建议 100–150 轮（约等于每段被看这么多遍；段越多每轮时间越长，250 段时 100 轮约 20 分钟）</div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 0 }}>
             <button className="xm-btn xm-btn-sm" disabled={starting} onClick={() => void start()}>{starting ? '提交中…' : '开始训练'}</button>
           </div>
-          {pick ? <DirPick start={pick.kind === 'src' ? (dSrc.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).pop() ?? '') : pick.kind === 'dataset' ? dir : outRoot} title={pick.title} hint={pick.hint}
+          <div className="xm-sub" style={{ marginTop: 4 }}>模型名建议用英文或数字（如 voice-1）；中文名在部分环境会撞编码问题。不起名就自动排 voice-N。</div>
+          <div className="xm-row" style={{ marginTop: 6, alignItems: 'center' }}>
+            <span className="xm-sub" style={{ margin: 0 }}>音高范围</span>
+            <input className="xm-input" type="number" min={30} max={300} value={f0Min} onChange={(e) => setF0Min(Number(e.target.value) || 65)} style={{ width: 70 }} title="最低音高（Hz）" />
+            <span className="xm-sub" style={{ margin: 0 }}>–</span>
+            <input className="xm-input" type="number" min={200} max={2000} value={f0Max} onChange={(e) => setF0Max(Number(e.target.value) || 800)} style={{ width: 80 }} title="最高音高（Hz）" />
+            <span className="xm-sub" style={{ margin: 0 }}>Hz · 普通女声 65–800；有海豚音调到 1300–1400</span>
+          </div>
+          {pick ? <DirPick start={pick.kind === 'src' ? (dSrc.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).pop() ?? '') : pick.kind === 'dataset' ? dir : outRoot} title={pick.title} hint={pick.hint} multi={pick.kind === 'src' && dMode === 'song'}
             onPick={(p) => { if (pick.kind === 'src') setDSrc((v) => (v.trim() ? v.replace(/\s+$/, '') + '\n' : '') + p); else if (pick.kind === 'dataset') setDir(p); else setOutRoot(p); setPick(null); }}
             onClose={() => setPick(null)} /> : null}
           {msg ? <div className="xm-sub" style={{ marginTop: 8 }}>{msg}</div> : null}
@@ -201,7 +290,7 @@ function TrainCard() {
                   </div>
                 );
               })() : null}
-              {j.tail.length ? <pre className="xm-tail">{j.tail.slice(-5).join('\n')}</pre> : null}
+              {j.tail.length ? <pre className="xm-tail">{j.tail.slice(-12).join('\n')}</pre> : null}
             </div>
           ) : null}
         </>
@@ -210,11 +299,13 @@ function TrainCard() {
   );
 }
 
-function DirPick({ start, title, hint, onPick, onClose }: { start: string; title: string; hint?: string; onPick: (p: string) => void; onClose: () => void }) {
-  const [list, setList] = useState<{ dir: string; parent: string; dirs: string[] }>({ dir: '', parent: '', dirs: [] });
+function DirPick({ start, title, hint, multi, onPick, onClose }: { start: string; title: string; hint?: string; multi?: boolean; onPick: (p: string) => void; onClose: () => void }) {
+  const [list, setList] = useState<{ dir: string; parent: string; dirs: string[]; files?: { name: string; path: string }[] }>({ dir: '', parent: '', dirs: [] });
+  // 多选：从歌曲拆的时候一次勾几首歌（files 是这个目录里的音频文件）
+  const [sel, setSel] = useState<string[]>([]);
   const [err, setErr] = useState('');
   const go = (p: string) => fetch(BASE + '/browse?path=' + encodeURIComponent(p)).then((r) => r.json()).then((r) => {
-    if (r.ok) { setList({ dir: r.dir, parent: r.parent, dirs: r.dirs ?? [] }); setErr(''); } else setErr(r.error ?? '读不了这个目录');
+    if (r.ok) { setList({ dir: r.dir, parent: r.parent, dirs: r.dirs ?? [], files: r.files ?? [] }); setErr(''); } else setErr(r.error ?? '读不了这个目录');
   }).catch(() => setErr('连不上插件接口'));
   useEffect(() => { void go(start || '@drives'); }, []);
   return (
@@ -239,10 +330,22 @@ function DirPick({ start, title, hint, onPick, onClose }: { start: string; title
               <span>{d.replace(/\\$/, '').split('\\').pop() || d}</span>
             </button>
           ))}
-          {!list.dirs.length && !err ? <div className="xm-sub">这里没有子文件夹</div> : null}
+          {multi ? (list.files ?? []).map((f) => {
+            const on = sel.includes(f.path);
+            return (
+              <button key={f.path} className={'xm-pick-item' + (on ? ' is-on' : '')}
+                onClick={() => setSel((v) => (on ? v.filter((x) => x !== f.path) : [...v, f.path]))}>
+                <span className="xm-pick-ico">{on ? '☑' : '☐'}</span>
+                <span>{f.name}</span>
+              </button>
+            );
+          }) : null}
+          {!list.dirs.length && !(multi && (list.files ?? []).length) && !err ? <div className="xm-sub">{multi ? '这里没有音频文件' : '这里没有子文件夹'}</div> : null}
         </div>
         <div className="xm-pick-foot">
-          <button className="xm-btn" onClick={() => onPick(list.dir)} disabled={!list.dir}>就放这里</button>
+          <button className="xm-btn" onClick={() => onPick(multi ? sel.join('\n') : list.dir)} disabled={multi ? !sel.length : !list.dir}>
+            {multi ? (sel.length ? `选这些（${sel.length} 首）` : '先勾选歌') : '就放这里'}
+          </button>
           <button className="xm-btn xm-btn-sm" onClick={onClose}>取消</button>
         </div>
       </div>
@@ -256,6 +359,7 @@ const STEP_LIB: Array<{ id: string; name: string; required?: boolean; needs?: st
   { id: 'karaoke', name: '拆主唱', needs: ['separate'] },
   { id: 'dereverb', name: '去混响', needs: ['karaoke'] },
   { id: 'lyrics', name: '对歌词', needs: ['dereverb'] },
+  { id: 'opentune', name: 'OpenTune 修音准', needs: ['dereverb'] },
   { id: 'pitch', name: '修音高', needs: ['dereverb'] },
   { id: 'key', name: '定调', needs: ['pitch'] },
   { id: 'convert', name: '换成她的声音', required: true, needs: ['dereverb', 'key'] },
@@ -302,7 +406,7 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
   const setCustom = (patch: Record<string, unknown>) => void post('recipe', { id: 'custom', custom: { ...use, ...patch } }).then(reload);
   const chain = (use.steps as Array<{ id: string }> | undefined)?.length
     ? (use.steps as Array<{ id: string }>).map((x) => x.id)
-    : ['load', 'separate', ...(use.karaoke ? ['karaoke'] : []), ...(use.dereverb ? ['dereverb'] : []), ...(use.pitch ? ['pitch'] : []), 'key', 'convert', 'analyze', 'mix', 'lyrics'];
+    : ['load', 'separate', ...(use.karaoke ? ['karaoke'] : []), ...(use.dereverb ? ['dereverb'] : []), ...(use.opentune ? ['opentune'] : []), ...(use.pitch ? ['pitch'] : []), 'key', 'convert', 'analyze', 'mix', 'lyrics'];
   const saveChain = (ids: string[]) => {
     const patch: Record<string, unknown> = { steps: ids.map((id) => ({ id })) };
     for (const id of ['karaoke', 'dereverb']) {
@@ -383,7 +487,7 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
     reload();
   };
   return (
-    <section className="xm-panel">
+    <div className="xm-panel xm-adv-embedded">
       <div className="xm-panel-h xm-train-head" onClick={() => setAdvOpen((x) => !x)}>
         <span>高级设置：链路步骤、路径</span>
         <span className="xm-sub" style={{ margin: 0 }}>{advOpen ? '收起' : '展开'}</span>
@@ -420,7 +524,14 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
                       </select>
                     ) : def.required !== true ? (
                       <button className="xm-mini-btn" onClick={() => applyStep(id, false)}>去掉这一步</button>
-                    ) : <span className="xm-link-fixed">{id === 'convert' ? 'SVC 桥' : id === 'load' ? '从本地或搜索' : '—'}</span>}
+                    ) : <span className="xm-link-fixed">{id === 'convert' ? (
+                      <span className="xm-key">SVC 桥 ·
+                        <select value={String(((use as { svc?: { step?: number } }).svc?.step) ?? '')} onChange={(e) => setCustom({ svc: { ...((use as { svc?: { step?: number; chunkSec?: number } }).svc), step: e.target.value ? Number(e.target.value) : undefined } })}>
+                          <option value="">25 步（默认）</option>
+                          <option value="50">50 步（更细，慢）</option>
+                        </select>
+                      </span>
+                    ) : id === 'load' ? '从本地或搜索' : '—'}</span>}
                   </span>
                 </div>
               );
@@ -484,16 +595,22 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
       </div>
         </>
       ) : null}
-    </section>
+    </div>
   );
 }
 
-export function StudioSheet({ onClose }: { onClose: () => void }) {
+export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: 'train' | null }) {
   const [s, setS] = useState<StudioState | null>(null);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [prepBusy, setPrepBusy] = useState(false);
-  const [detailOpen, setDetailOpen] = useState(false);
+  // 配方明细的展开状态也记住（不自动折叠）
+  const [detailOpen, setDetailOpen] = useState(() => {
+    try { return localStorage.getItem('dsh-xiaoman-cover.detail') === '1'; } catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('dsh-xiaoman-cover.detail', detailOpen ? '1' : '0'); } catch { /* 存不了就收起 */ }
+  }, [detailOpen]);
   const [importing, setImporting] = useState(false);
   const [vPick, setVPick] = useState<null | { dir: string; parent: string; dirs: string[]; files: { name: string; path: string }[] }>(null);
   const [vAddr, setVAddr] = useState('');
@@ -503,7 +620,24 @@ export function StudioSheet({ onClose }: { onClose: () => void }) {
     if (/^[A-Za-z]:[\\/]?$/.test(v)) setInstallDir(v.replace(/[\\/]+$/, '') + '/DSH-唱歌');
   };
   useEffect(() => { if (s?.paths) setInstallDir(s.paths.installDir ?? ''); }, [s?.paths?.installDir]);
+  // 从歌库点「训练」进来：等设置加载出来，直接滚到训练卡片
+  useEffect(() => {
+    if (focus !== 'train' || !s) return;
+    const t = window.setTimeout(() => document.getElementById('xm-train-card')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 120);
+    return () => window.clearTimeout(t);
+  }, [focus, s]);
   const [shelfOpen, setShelfOpen] = useState(false);
+  // 换声桥直接加载某个 .pt（桥只认它自己的 ckpt 目录；这里只是把路径交给桥并记住）
+  const [ckptPath, setCkptPath] = useState('');
+  const [ckptNote, setCkptNote] = useState('');
+  const useBridgeCkpt = async () => {
+    if (!ckptPath.trim()) { setCkptNote('先填一个 .pt 的绝对路径'); return; }
+    setCkptNote('在换……桥会在后台重新加载模型');
+    try {
+      const r = await post('svc-model', { path: ckptPath.trim() });
+      setCkptNote(r.ok ? '桥换好了，下一首学歌就用这个音色' : (r.error ?? '没换成'));
+    } catch { setCkptNote('没连上插件接口'); }
+  };
   const timer = useRef(0);
 
   const load = () => {
@@ -596,7 +730,7 @@ export function StudioSheet({ onClose }: { onClose: () => void }) {
           </div>
           <div className="xm-seg">
             {s?.recipes.map((r) => (
-              <button key={r.id} className={r.id === s?.recipe.id ? 'is-on' : ''} onClick={() => { void post('recipe', { id: r.id }).then(load); }} title={r.note}>{r.name}</button>
+              <button key={r.id} className={r.id === s?.recipe.id ? 'is-on' : ''} onClick={() => { void post('recipe', r.id === 'custom' ? { id: 'custom', custom: r.use } : { id: r.id }).then(load); }} title={r.note}>{r.name}</button>
             ))}
           </div>
           <div className="xm-sub" style={{ marginTop: 8 }}>{s?.recipes.find((r) => r.id === s?.recipe.id)?.note ?? '每一步自己选。'}</div>
@@ -655,55 +789,7 @@ export function StudioSheet({ onClose }: { onClose: () => void }) {
               </div>
             ) : null}
             </>)}
-          {s ? (() => {
-            const cur = s.recipes.find((r) => r.id === s.recipe.id);
-            const use = cur?.use;
-            if (!use) return null;
-            const nm = (id: string | null) => (id ? s.models.find((m) => m.id === id)?.name ?? id : '');
-            const svc = (use as { svc?: { step?: number; chunkSec?: number } }).svc;
-            // 货架上的 whisper-large-v3 只是兜底名；真正跑的是设置里那三件套（Qwen3-ASR + 强制对齐）
-            const showLyrics = (id: unknown, route?: string) => {
-              if (!id) return '关';
-              if (route === 'qwen') return 'Qwen3-ASR 1.7B + 对齐器 0.6B';
-              if (route === 'whisper-cpp') return 'Whisper（Vulkan，兜底）';
-              if (route === 'faster-whisper') return 'faster-whisper（兜底）';
-              return nm(String(id));
-            };
-            const rows: Array<[string, string]> = [
-              ['分离', nm(use.separate) || '不分离'],
-              ['拆主唱', use.karaoke ? nm(use.karaoke) : '不拆（和声留着）'],
-              ['去混响', use.dereverb ? nm(use.dereverb) : '不去'],
-              ['修音', use.pitch ? '开（自动修正音高）' : '关'],
-              ['整首定调', use.key === 'none' ? '不移调' : use.key === 'auto' ? '自动' : '定 ' + use.key + ' 个半音'],
-              ['听词对时', showLyrics(use.lyrics, s.asr?.route)],
-              ['换声', 'SVC 桥（DDSP-SVC 6.3）' + (svc?.step ? ` · ${svc.step} 步` : ' · 模型默认 25 步') + (svc?.chunkSec ? ` · ${svc.chunkSec} 秒一段` : ' · 整首一次')],
-            ];
-            return (
-              <div className="xm-recipe-detail">
-                <button className="xm-recipe-title" style={{ background: 'none', border: 0, padding: 0, color: 'inherit', cursor: 'pointer', font: 'inherit', textAlign: 'left', width: '100%' }} onClick={() => setDetailOpen((v) => !v)}>现在用「{cur!.name}」会这样跑{detailOpen ? ' · 收起' : ' · 展开'}</button>
-                {detailOpen ? (<>
-                <div style={{ display: 'flex', gap: 18, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-                  <div style={{ flex: '1 1 300px', minWidth: 0 }}>
-                    {rows.map(([k, v]) => (
-                      <div key={k} className="xm-recipe-row"><span>{k}</span><b>{v}</b></div>
-                    ))}
-                  </div>
-                  <div style={{ flex: '0 1 320px', minWidth: 240 }}>
-                    <div className="xm-warn is-tip">
-                      换声默认用引擎自带的 25 步（60 秒一段约 20 秒）。{svc?.step ? '当前配方填了 ' + svc.step + ' 步：同段约 ' + (svc.step >= 40 ? '37' : '20') + ' 秒，气声和尾音更细、但更慢。' : '想更细可以在配方里填 50（同段约 37 秒）；赶时间保持 25 就好。'}
-                    </div>
-                  </div>
-                </div>
-                {s.asr?.route !== 'qwen' && use.lyrics ? (
-                  <div className="xm-warn" style={{ marginTop: 10 }}>
-                    听词现在没用 Qwen：{s.asr?.missing?.length ? `缺 ${s.asr.missing.map((f) => f.split(/[\\/]/).pop()).join('、')}` : '三件套没配齐'}，会退回 {s.asr?.route === 'whisper-cpp' ? 'Whisper（Vulkan）' : 'faster-whisper'}。要 Qwen 路线就在下面「路径」里把 ASR 程序 / 模型 / 对时间模型填好。
-                  </div>
-                ) : null}
-                {use.steps?.length ? <div className="xm-sub">这条链路是自定义的 {use.steps.length} 步，顺序在下面「高级」里看。</div> : null}
-                </>) : null}
-              </div>
-            );
-          })() : null}
+          {s ? <Advanced s={s} reload={load} /> : null}
         </section>
         ) : null}
 
@@ -723,6 +809,11 @@ export function StudioSheet({ onClose }: { onClose: () => void }) {
           <div className="xm-row" style={{ marginTop: 8 }}>
             <button className="xm-btn xm-btn-sm" onClick={() => void openVPick()}>或从本机选 .pt…（不经过浏览器）</button>
           </div>
+          <div className="xm-row" style={{ marginTop: 8 }}>
+            <input className="xm-input" style={{ flex: 1, minWidth: 0 }} value={ckptPath} onChange={(e) => setCkptPath(e.target.value)} placeholder="换声桥直接用的 .pt 路径（填完点「用这个」，桥会重新加载）" />
+            <button className="xm-btn xm-btn-sm" onClick={() => void useBridgeCkpt()}>用这个</button>
+          </div>
+          {ckptNote ? <div className="xm-sub" style={{ marginTop: 4 }}>{ckptNote}</div> : null}
           {vPick ? (
             <div style={{ marginTop: 8, border: '1px solid rgba(255,255,255,.12)', borderRadius: 10, padding: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
@@ -744,9 +835,6 @@ export function StudioSheet({ onClose }: { onClose: () => void }) {
           ) : null}
           {msg ? <div className="xm-sub">{msg}</div> : null}
         </section>
-
-        <TrainCard />
-
 
         <section className="xm-panel">
           <div className="xm-panel-h xm-train-head" onClick={() => setShelfOpen((v) => !v)}>
@@ -772,7 +860,6 @@ export function StudioSheet({ onClose }: { onClose: () => void }) {
           </>) : null}
         </section>
 
-        {s ? <Advanced s={s} reload={load} /> : null}
       </div>
     </div>
   );

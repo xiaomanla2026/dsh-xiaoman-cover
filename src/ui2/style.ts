@@ -9,9 +9,9 @@ export const CSS = `
   --ink-3: rgba(30, 52, 102, .38);
   --sky: #3d8bff;
   --sky-2: #79c6ff;
-  --accent: #2f3f74;
-  --accent-2: #4b5fa8;
-  --accent-glow: rgba(47, 63, 116, .5);
+  --accent: #25306e;
+  --accent-2: #3c4a9c;
+  --accent-glow: rgba(37, 48, 110, .5);
   --glass: rgba(255, 255, 255, .58);
   --line: rgba(30, 52, 102, .12);
   --ease: cubic-bezier(.22, 1, .36, 1);
@@ -30,9 +30,9 @@ export const CSS = `
   --ink-3: rgba(222, 234, 255, .4);
   --sky: #7cc4ff;
   --sky-2: #a8e0ff;
-  --accent: #4356b4;
-  --accent-2: #6a7fe0;
-  --accent-glow: rgba(67, 86, 180, .55);
+  --accent: #3a4aa0;
+  --accent-2: #5666c4;
+  --accent-glow: rgba(58, 74, 160, .55);
   --glass: rgba(255, 255, 255, .07);
   --line: rgba(160, 200, 255, .16);
   background: #0b1226;
@@ -61,8 +61,7 @@ export const CSS = `
 }
 .xm-btn:hover { background: color-mix(in srgb, var(--glass) 70%, var(--sky) 12%); }
 .xm-btn:active { transform: scale(.97); }
-.xm-btn-primary { color: #fff; background: linear-gradient(180deg, var(--accent-2), var(--accent)); box-shadow: 0 8px 18px -12px var(--accent-glow); }
-.xm-night .xm-btn-primary { background: linear-gradient(180deg, var(--accent-2), var(--accent)); }
+.xm-btn-primary { color: #fff; background: var(--accent); box-shadow: 0 8px 18px -12px var(--accent-glow); }
 .xm-btn-sm { height: 30px; padding: 0 12px; font-size: 12px; }
 .xm-btn-ghost { background: transparent; box-shadow: none; }
 .xm-btn-ghost:hover { background: color-mix(in srgb, var(--glass) 60%, transparent); }
@@ -188,11 +187,13 @@ export const CSS = `
 
 /* 迷你条（与播放条并行存在，在库页也能看到） */
 .xm-mini {
-  position: absolute; left: 22px; right: 22px; bottom: 16px; z-index: 5;
+  /* 右边留出桌宠的位置：桌宠常驻右下角，播放条铺满会把它挡住 */
+  position: absolute; left: 22px; right: 320px; bottom: 16px; z-index: 5;
   display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 18px;
   background: rgba(12, 20, 44, .5); backdrop-filter: blur(16px); color: #eaf3ff;
   box-shadow: 0 18px 40px -22px rgba(0,0,0,.7), inset 0 0 0 1px rgba(180,210,255,.14);
 }
+@media (max-width: 900px) { .xm-mini { right: 22px; } }
 .xm-mini-cover { width: 40px; height: 40px; border-radius: 10px; background: #1a2a4f center / cover no-repeat; flex: none; }
 .xm-mini-text { min-width: 0; flex: 1; }
 .xm-mini-text b { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -347,6 +348,7 @@ export const CSS = `
 .xm-pick { width: min(560px, 92vw); max-height: 82vh; display: flex; flex-direction: column; }
 .xm-pick-bar { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
 .xm-pick-list { border: 1px solid rgba(127,127,127,.28); border-radius: 10px; max-height: 46vh; overflow: auto; padding: 4px; }
+.xm-pick-item.is-on { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .xm-pick-item { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: 7px 8px; border-radius: 8px; color: inherit; cursor: pointer; font: inherit; }
 .xm-pick-item:hover { background: rgba(127,127,127,.16); }
 .xm-pick-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
@@ -414,19 +416,20 @@ export const CSS = `
   height: 44px; padding: 0 22px; border: 0; border-radius: 14px; cursor: pointer;
   display: inline-flex; align-items: center; gap: 8px;
   font-size: 14.5px; font-weight: 600; letter-spacing: .01em; color: #fff;
-  background: linear-gradient(180deg, var(--accent-2) 0%, var(--accent) 100%);
-  box-shadow: 0 10px 24px -12px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,.32);
+  background: var(--accent);
+  box-shadow: 0 10px 24px -12px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,.22);
   transition: transform .16s ease, filter .16s ease, background .16s ease;
 }
 .xm-hero-btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
 .xm-hero-btn:active { transform: translateY(0); filter: brightness(.95); }
 .xm-hero-btn:disabled { opacity: .45; cursor: default; transform: none; }
 .xm-hero-btn.ghost {
-  background: rgba(255,255,255,.07); color: #fff;
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,.18);
+  /* 跟主题走：白天浅玻璃+深色字，夜里深玻璃+亮字 */
+  background: var(--glass); color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line);
   backdrop-filter: blur(12px);
 }
-.xm-hero-btn.ghost:hover { background: rgba(255,255,255,.13); }
+.xm-hero-btn.ghost:hover { background: var(--glass); filter: brightness(1.08); }
 `;
 
 export const TOOLCARD_CSS = `
@@ -445,4 +448,13 @@ export const TOOLCARD_CSS = `
   color: #fff; background: #3f7fe0; }
 .xm-toolcard-go:hover { background: #336fce; }
 .xm-toolcard-dots::after { content: '…'; animation: sl-dots 1.2s steps(3) infinite; display: inline-block; width: 1em; overflow: hidden; vertical-align: bottom; }
+/* 训练底模选择：7 个结构包，像货架一样列出来 */
+.xm-pretrain { margin-top: 4px; }
+.xm-packs { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.xm-pack { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.02); cursor: pointer; transition: border-color .15s, background .15s; }
+.xm-pack:hover { border-color: rgba(255,255,255,.2); }
+.xm-pack.is-on { border-color: rgba(130,160,255,.65); background: rgba(120,150,255,.1); }
+.xm-pack-t { flex: 1; font-size: 12.5px; line-height: 1.5; }
+.xm-pack-s { font-size: 11px; opacity: .55; flex: none; }
+.xm-pack-dl { margin: 2px 0; padding: 2px 10px; font-size: 11px; }
 `;

@@ -32,6 +32,18 @@ const AMD_INDEX = 'https://repo.amd.com/rocm/whl-multi-arch/';   // official sou
 const AMD_MIRROR = 'https://mirrors.nju.edu.cn/rocm-pypi';        // domestic mirror (measured 24MB/s)
 /** audio.cpp official Windows Vulkan prebuilt (v0.9.6, measured 87 MB, works on NVIDIA/AMD/Intel; with CPU only it can fall back to the cpu backend) */
 
+// OpenTune（AGPL-3.0 修音软件）带本机控制接口的构建：官方发行版默认关掉了 Control API，
+// 这份由我们用官方源码 OPENTUNE_ENABLE_CONTROL_API=ON 编出来，放在 ModelScope 公开模型仓，
+// 源码补丁与构建步骤在仓库 README 里（AGPL 要求）。
+const OPENTUNE_REPO = 'https://modelscope.cn/api/v1/models/xiaomanla2026/opentune-control/repo?Revision=master&FilePath=';
+const OPENTUNE_FILES: { name: string; size: number }[] = [
+  { name: 'OpenTune.exe', size: 39339520 },
+  { name: 'OpenTuneOnnxRuntime_1_24_4.dll', size: 17328152 },
+  { name: 'DirectML.dll', size: 18527776 },
+  { name: 'fcpe.onnx', size: 43340548 },
+  { name: 'hifigan.onnx', size: 56616643 },
+];
+
 const AUDIOCPP_URLS = [
   'https://ghfast.top/https://github.com/0xShug0/audio.cpp/releases/download/v0.9.6/audio-v0.9.6-bin-windows-x64-vulkan.zip',
   'https://github.com/0xShug0/audio.cpp/releases/download/v0.9.6/audio-v0.9.6-bin-windows-x64-vulkan.zip',
@@ -74,6 +86,28 @@ const CONTENTVEC_URLS = [
 const NSF_URLS = [
   'https://ghfast.top/https://github.com/openvpi/vocoders/releases/download/pc-nsf-hifigan-44.1k-hop512-128bin-2025.02/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02.zip',
   'https://github.com/openvpi/vocoders/releases/download/pc-nsf-hifigan-44.1k-hop512-128bin-2025.02/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02.zip',
+];
+
+/** DDSP-SVC 6.3 base model: SVCFusion publishes 7 packages on HF (license cc), one per model structure.
+ *  `6x512_10x2048` is the 2048×10 one our trainer uses; it unpacks to a plain {'global_step':0,'model':...}
+ *  checkpoint, so dropping it in the experiment as model_0.pt makes the official trainer fine-tune from it
+ *  instead of training from scratch (from scratch on a few minutes of audio is what produced noisy tails).
+ *  Not shipped in the npm package: 1.03 GB, downloaded during one-click prep. */
+/** All seven structure packages in SVCFusion/DDSP6.3-Pretrain (the name is <aux layers>x<aux chans>_<layers>x<chans>).
+ *  Training's n_aux_layers/n_aux_chans/n_layers/n_chans must match the chosen package, so the UI lets the user pick. */
+export interface PretrainPack { id: string; auxLayers: number; auxChans: number; layers: number; chans: number; size: number }
+export const PRETRAIN_PACKS: PretrainPack[] = [
+  { id: 'ddsp6.3_6x512_6x512', auxLayers: 6, auxChans: 512, layers: 6, chans: 512, size: 98915227 },
+  { id: 'ddsp6.3_6x512_6x768', auxLayers: 6, auxChans: 512, layers: 6, chans: 768, size: 149364635 },
+  { id: 'ddsp6.3_6x512_6x1024', auxLayers: 6, auxChans: 512, layers: 6, chans: 1024, size: 219737219 },
+  { id: 'ddsp6.3_6x512_10x2048', auxLayers: 6, auxChans: 512, layers: 10, chans: 2048, size: 1037295691 },
+  { id: 'ddsp6.3_6x1024_6x1024', auxLayers: 6, auxChans: 1024, layers: 6, chans: 1024, size: 329303339 },
+  { id: 'ddsp6.3_10x1024_6x1024', auxLayers: 10, auxChans: 1024, layers: 6, chans: 1024, size: 413847323 },
+  { id: 'ddsp6.3_10x1024_6x512', auxLayers: 10, auxChans: 1024, layers: 6, chans: 512, size: 293025291 },
+];
+const pretrainUrls = (id: string) => [
+  `https://hf-mirror.com/SVCFusion/DDSP6.3-Pretrain/resolve/main/${id}.sf_dlc`,
+  `https://huggingface.co/SVCFusion/DDSP6.3-Pretrain/resolve/main/${id}.sf_dlc`,
 ];
 
 /** RMVPE: the steadier pitch extractor (fewer octave errors), only downloaded when the user picks it */
@@ -125,6 +159,8 @@ export class Setup {
     { id: 'asr', name: '装听词组件（可选，约 3.6 GB）', state: 'pending' },
     { id: 'bridge', name: '架好换声桥（可选）', state: 'pending' },
     { id: 'svc', name: '装换声引擎（可选，约 770 MB）', state: 'pending' },
+    { id: 'pretrain', name: '装底模（可选，约 1 GB）', state: 'pending' },
+    { id: 'opentune', name: '装修音软件（可选，约 200 MB）', state: 'pending' },
     { id: 'check', name: '自检', state: 'pending' },
   ];
   running = false;
@@ -183,7 +219,7 @@ export class Setup {
   }
 
   /** install from scratch (already-done steps pass quickly); only one run at a time */
-  async install(opts: { sep?: boolean; asr?: boolean; dir?: string } = {}): Promise<void> {
+  async install(opts: { sep?: boolean; asr?: boolean; dir?: string; pretrain?: boolean; opentune?: boolean } = {}): Promise<void> {
     if (this.running) return;
     this.running = true;
     // look at the GPU again on every reinstall (after installing a driver / changing cards, don't keep the stale "no GPU" conclusion)
@@ -262,6 +298,10 @@ export class Setup {
       else await this.step('asr', () => this.installAsr({ dir: opts.dir }));
       await this.step('bridge', () => this.installBridge());
       await this.step('svc', () => this.installSvc());
+      if (opts.pretrain === false) this.mark('pretrain', 'skipped', '当前配方不装底模（训练时在训练页自己选、自己下）');
+      else await this.step('pretrain', () => this.installPretrain());
+      if (opts.opentune === false) this.mark('opentune', 'skipped', '当前配方不装修音软件');
+      else await this.step('opentune', () => this.installOpenTune());
       await this.step('check', async () => {
         const out = await run(this.python, ['-c', CHECK], env);
         const info = JSON.parse(out.trim().split('\n').pop()!);
@@ -468,6 +508,69 @@ export class Setup {
     } catch (err) {
       return { state: 'skipped', detail: `没装成：${(err as Error).message.slice(-220)}（不影响学歌，只是没换成你唱的音色）` };
     }
+  }
+
+  /** DDSP-SVC 6.3 base model: so training fine-tunes from a model that already sings, instead of from scratch
+   *  (scratch + a few minutes of audio = the noisy-tail / timbre-drift models from 2026-12-04).
+   *  .sf_dlc is a zip; Windows tar (bsdtar) unpacks it. Result: <data>/svc/pretrain/ddsp63_2048x10.pt,
+   *  and the trainer copies it into the experiment as model_0.pt. */
+  /** installed / missing pretrain packages (the training page's picker reads this) */
+  pretrainState(): Array<{ id: string; size: number; ready: boolean }> {
+    const dir = join(this.home, 'svc', 'pretrain');
+    return PRETRAIN_PACKS.map((p) => ({ id: p.id, size: p.size, ready: existsSync(join(dir, `${p.id}.pt`)) }));
+  }
+
+  /** OpenTune 带控制接口的构建：从 ModelScope 公开仓逐文件下载到 <home>/opentune（不跑安装器） */
+  private async installOpenTune(): Promise<string | { detail: string; state: StepState }> {
+    if (process.platform !== 'win32') return { detail: 'OpenTune 只提供 Windows 版本，这台机器跳过', state: 'skipped' };
+    const dir = join(this.home, 'opentune');
+    const exe = join(dir, 'OpenTune.exe');
+    if (existsSync(exe) && statSync(exe).size === OPENTUNE_FILES[0].size) return '已经装好了';
+    await mkdir(dir, { recursive: true });
+    let done = 0;
+    for (const f of OPENTUNE_FILES) {
+      const dest = join(dir, f.name);
+      if (existsSync(dest) && statSync(dest).size === f.size) { done++; continue; }
+      const url = OPENTUNE_REPO + encodeURIComponent(f.name);
+      await downloadTo(url, dest);
+      if (!existsSync(dest) || statSync(dest).size !== f.size) throw new Error(`${f.name} 没下完整，再点一次准备`);
+      done++;
+    }
+    return `装好了 ${done} 个文件：${dir}`;
+  }
+
+  private async installPretrain(id = 'ddsp6.3_6x512_10x2048'): Promise<string | { detail: string; state: StepState }> {
+    const pack = PRETRAIN_PACKS.find((p) => p.id === id);
+    if (!pack) return { detail: `不认识的底模：${id}`, state: 'skipped' };
+    const svc = join(this.home, 'svc');
+    if (!existsSync(join(svc, 'ddsp', 'vocoder.py'))) return { detail: '换声引擎没装，底模先跳过（学歌不受影响）', state: 'skipped' };
+    const dir = join(svc, 'pretrain');
+    const dest = join(dir, `${pack.id}.pt`);
+    if (existsSync(dest) && statSync(dest).size >= pack.size - 4096 * 4) return `${pack.id} 已经在了`;
+    await mkdir(dir, { recursive: true });
+    const zip = join(this.home, `${pack.id}.sf_dlc`);
+    await downloadAny(pretrainUrls(pack.id), zip);
+    const tmp = join(this.home, '_pretrain_unzip');
+    await rm(tmp, { recursive: true, force: true });
+    await mkdir(tmp, { recursive: true });
+    try {
+      await run('tar', ['-xf', zip, '-C', tmp], process.env);
+      const find = async (d: string): Promise<string | null> => {
+        for (const n of await readdir(d, { withFileTypes: true })) {
+          const p = join(d, n.name);
+          if (n.isDirectory()) { const r = await find(p); if (r) return r; }
+          else if (n.name === 'data.pkl') return p;
+        }
+        return null;
+      };
+      const pkl = await find(tmp);
+      if (!pkl) throw new Error('底模包里没找到 data.pkl');
+      await rename(pkl, dest);
+    } finally {
+      await rm(tmp, { recursive: true, force: true }).catch(() => '');
+      await unlink(zip).catch(() => '');
+    }
+    return '底模就位（DDSP 6.3 2048×10，约 1 GB）：以后训练从它起，不从零训';
   }
 
   /** Lyrics component: audio.cpp's Windows Vulkan package (works on NVIDIA/AMD/Intel, falls back to cpu with CPU only) + two Qwen ggufs.

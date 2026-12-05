@@ -328,12 +328,33 @@ export class Learner {
       }
       rmSync(out, { recursive: true, force: true });
     }
-    // 歌词不挡播放：换声混音完就算学完，歌词放到后台补（QQ 点歌能更早判断）
+    // 歌词不挡播放：换声混音完就算学完，歌词放到后台补（独立步骤，不算进学歌完成）
     try {
-      const lyr = spawn(plan.python, [this.options.script, '--lyrics-only', '--config', plan.config, '--out', final,
-        '--title', meta.title, '--artist', meta.artist], { stdio: 'ignore', windowsHide: true, env: plan.env });
+      // pythonw 没有控制台窗口：后台补歌词时不会闪黑窗
+      const pyw = plan.python.replace(/python\.exe$/i, 'pythonw.exe');
+      const exe = existsSync(pyw) ? pyw : plan.python;
+      // --lyrics-only 需要 --audio（听词对时间用干声；没有干声就用原曲）
+      const dryForLyr = join(final, 'edit', 'dry.flac');
+      const srcForLyr = existsSync(dryForLyr) ? dryForLyr : join(final, 'orig.mp3');
+      const lyr = spawn(exe, [this.options.script, '--lyrics-only', '--config', plan.config, '--audio', srcForLyr, '--out', final,
+        '--title', meta.title, '--artist', meta.artist], { stdio: 'ignore', windowsHide: true, detached: true, env: plan.env });
       lyr.unref();
     } catch { /* 补歌词失败不影响歌已经能播 */ }
+  }
+
+  /** 打开一首歌发现没有歌词：后台补一次（独立步骤，不算学歌完成；已经在补就不重复） */
+  async fillLyrics(dir: string, title: string, artist: string): Promise<boolean> {
+    const cfg = join(dir, 'recipe.json');
+    if (!existsSync(cfg)) return false;
+    const dry = join(dir, 'edit', 'dry.flac');
+    const audio = existsSync(dry) ? dry : join(dir, 'orig.mp3');
+    const plan = await this.options.plan(dir);
+    const pyw = plan.python.replace(/python\.exe$/i, 'pythonw.exe');
+    const exe = existsSync(pyw) ? pyw : plan.python;
+    const ch = spawn(exe, [this.options.script, '--lyrics-only', '--config', cfg, '--audio', audio, '--out', dir,
+      '--title', title, '--artist', artist], { stdio: 'ignore', windowsHide: true, detached: true, env: plan.env });
+    ch.unref();
+    return true;
   }
 
   /** send the audio over, run prepare.py on that machine (the same prepare.py must sit next to sing.json on that machine), and fetch the song package back */

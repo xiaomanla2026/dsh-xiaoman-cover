@@ -25,6 +25,8 @@ export interface StudioSettings {
   voice: string | null;
   /** 换声时测音高用哪个提取器：fcpe 快、rmvpe 八度更稳 */
   pitchEngine?: 'fcpe' | 'rmvpe';
+  /** 训练底模包 id（决定网络结构） */
+  pretrainModel?: string;
   /** our own model mirror (on ModelScope); empty = use the one written in the catalog */
   mirror: string;
   /** local toolchain path (empty = bundled default) */
@@ -63,6 +65,7 @@ export class Studio {
       python: () => (this.manual ? this.settings().python : this.setup.python),
       svcDir: join(dataDir, 'svc'),
       device: () => (this.setup.gpu ? 'cuda' : 'cpu'),
+      pretrainModel: () => this.settings().pretrainModel ?? 'ddsp6.3_6x512_10x2048',
       onChange,
     });
   }
@@ -163,7 +166,10 @@ export class Studio {
       const sixStem = use.separate === 'logic-roformer';
       // 2026-12-03: don't pull the six-stem 3.3 GB set and the 3.6 GB ASR set when the recipe only needs the small separator
       const installDir = this.settings().paths?.installDir?.trim();
-      await this.setup.install({ sep: sixStem, asr: sixStem, dir: installDir || undefined });
+      // 底模只在「推荐」配方下一键带：轻量/快速配方不占这 1 GB，训练页里想用再自己下
+      const withPretrain = this.recipe().id === 'recommended';
+      // 修音软件也只在「推荐」配方下默认装：快速/轻量不占这 200 MB
+      await this.setup.install({ sep: sixStem, asr: sixStem, dir: installDir || undefined, pretrain: withPretrain, opentune: withPretrain });
       const bad = this.setup.steps.filter((x) => x.state === 'failed');
       if (bad.length) this.prepareError = bad.map((x) => `${x.name}：${x.detail ?? '没装成'}`).join('；');
       for (const id of modelsFor(this.recipe().use)) {
@@ -323,6 +329,8 @@ export class Studio {
       tourSeen: this.settings().tourSeen === true,
       mirror: !!this.mirror,
     pitchEngine: this.settings().pitchEngine ?? 'fcpe',
+    pretrainModel: this.settings().pretrainModel ?? 'ddsp6.3_6x512_10x2048',
+    pretrain: this.setup.pretrainState(),
     };
   }
 }

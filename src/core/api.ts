@@ -46,6 +46,8 @@ export const api = {
   setTelemetry: (enabled: boolean) => post<{ telemetry: { asked: boolean; enabled: boolean; sentAt?: string }; reported: boolean }>('telemetry', { enabled, asked: true }),
   library: () => get<{ songs: SongSummary[] }>('library').then((r) => r.songs),
   song: (id: string) => get<{ song: SongDetail }>(`song?id=${encodeURIComponent(id)}`).then((r) => r.song),
+  /** 打开一首没有歌词的歌：让后台补一次（已有歌词就什么也不做） */
+  lyricsFill: (id: string) => post<{ filling?: boolean; lines?: number }>('lyrics-fill', { id }),
   audioUrl: (id: string) => `${BASE}/audio?id=${encodeURIComponent(id)}`,
   coverUrl: (id: string) => `${BASE}/cover?id=${encodeURIComponent(id)}&v=2`,
   search: (q: string) => post<{ hits: Hit[] }>('search', { q }).then((r) => r.hits),

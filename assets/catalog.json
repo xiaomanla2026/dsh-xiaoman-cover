@@ -1373,6 +1373,7 @@
         "lyrics": "whisper-large-v3",
         "pitch": true,
         "key": "auto",
+        "opentune": true,
         "svc": {}
       }
     },
@@ -1404,6 +1405,45 @@
           "step": 25,
           "chunkSec": 75
         }
+      }
+    },
+    {
+      "id": "custom",
+      "name": "自定义",
+      "note": "自己加减步骤。最少保留取音频、分离、定调、换声、混音，保证能出歌。",
+      "use": {
+        "separate": "sep-anvuew",
+        "karaoke": null,
+        "dereverb": null,
+        "lyrics": null,
+        "pitch": true,
+        "key": "auto",
+        "steps": [
+          {
+            "id": "load"
+          },
+          {
+            "id": "separate"
+          },
+          {
+            "id": "pitch"
+          },
+          {
+            "id": "key"
+          },
+          {
+            "id": "convert"
+          },
+          {
+            "id": "analyze"
+          },
+          {
+            "id": "mix"
+          },
+          {
+            "id": "lyrics"
+          }
+        ]
       }
     }
   ]
