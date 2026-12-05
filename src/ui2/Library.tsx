@@ -51,6 +51,11 @@ export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio, onOpe
   const play = (id: string) => {
     engine.playSong(id);
     onOpenNow();
+    // 没有歌词的歌：后台补一次（不挡播放；补好了下次打开就有）
+    const s = songs?.find((x) => x.id === id);
+    if (s && !s.hasLyrics) {
+      void fetch('/api/dsh-xiaoman-cover/lyrics-fill', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) }).catch(() => {});
+    }
   };
 
   const playRandom = () => {
@@ -135,8 +140,7 @@ export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio, onOpe
           <option value="name">按歌名</option>
         </select>
         <button className="xm-btn xm-btn-sm xm-btn-primary" onClick={() => onOpenLearn('bili')}>＋ 学一首</button>
-        <button className="xm-btn xm-btn-sm" title="训练音色模型" onClick={onOpenTrain}>🎙</button>
-        <button className="xm-btn xm-btn-sm" title="学歌设置" onClick={() => onOpenStudio()}>⚙</button>
+        <button className="xm-btn xm-btn-sm" onClick={() => onOpenStudio()}>设置</button>
       </div>
 
       {err ? <div className="xm-warn is-bad" style={{ margin: '0 26px 12px' }}>{err}</div> : null}

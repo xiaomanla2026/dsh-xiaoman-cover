@@ -13,7 +13,7 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { createReadStream, createWriteStream, existsSync, openSync, readFileSync, statSync } from 'node:fs';
-import { chmod, copyFile, cp, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, cp, link, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
@@ -156,11 +156,11 @@ export class Setup {
     { id: 'deps', name: '安装其余依赖', state: 'pending' },
     { id: 'code', name: '放好学歌引擎', state: 'pending' },
     { id: 'sep', name: '装分离模型（约 3.3 GB）', state: 'pending' },
-    { id: 'asr', name: '装听词组件（可选，约 3.6 GB）', state: 'pending' },
-    { id: 'bridge', name: '架好换声桥（可选）', state: 'pending' },
-    { id: 'svc', name: '装换声引擎（可选，约 770 MB）', state: 'pending' },
-    { id: 'pretrain', name: '装底模（可选，约 1 GB）', state: 'pending' },
-    { id: 'opentune', name: '装修音软件（可选，约 200 MB）', state: 'pending' },
+    { id: 'asr', name: '装听词组件（推荐配方装，约 3.6 GB）', state: 'pending' },
+    { id: 'bridge', name: '架好换声桥', state: 'pending' },
+    { id: 'svc', name: '装换声引擎（约 770 MB）', state: 'pending' },
+    { id: 'pretrain', name: '装底模（约 1 GB）', state: 'pending' },
+    { id: 'opentune', name: '装修音软件 OpenTune（约 200 MB）', state: 'pending' },
     { id: 'check', name: '自检', state: 'pending' },
   ];
   running = false;
@@ -373,16 +373,24 @@ export class Setup {
       try {
         const base = this.resolvedSvcUrl();
         const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(2000) });
-        return (await r.json()) as { ready?: boolean; engine?: string; lastError?: string | null };
+        return (await r.json()) as { ready?: boolean; engine?: string; lastError?: string | null; home?: string };
       } catch {
         return null;
       }
     };
     const dst = join(this.home, 'bridge');
+    // 干净安装的引擎目录（svc/ 有官方源码、还没有 exp/）也要有起引擎的脚本，否则桥会找不到自己的引擎
+    const svcDir = join(this.home, 'svc');
+    if (existsSync(join(svcDir, 'ddsp')) && !existsSync(join(svcDir, 'exp')) && !existsSync(join(svcDir, 'ddsp63_server.py'))) {
+      const srv63 = fileURLToPath(new URL('../bridge/ddsp63_server.py', import.meta.url));
+      if (existsSync(srv63)) await copyFile(srv63, join(svcDir, 'ddsp63_server.py')).catch(() => '');
+    }
     // 只有「自己起的桥」活着才算就绪：9881 上可能是别的 DSH 实例起的桥，口令不通，拿它当自己的会悄悄降级成原声
     const mine = existsSync(join(dst, 'server.mjs'));
     const alive = await health();
-    if (alive && mine) return alive.ready ? `桥已经在跑（换声引擎 ${alive.engine || '就绪'}）` : '桥已经在跑（引擎空闲，换声时自己起）';
+    // 9881 上可能是别的 DSH 实例起的桥；它 /health 里带 home，home 不对就不算自己的（否则会连到别人的引擎和模型）
+    const rightHome = !alive?.home || alive.home === dst;
+    if (alive && mine && rightHome) return alive.ready ? `桥已经在跑（换声引擎 ${alive.engine || '就绪'}）` : '桥已经在跑（引擎空闲，换声时自己起）';
 
     const src = fileURLToPath(new URL('../bridge', import.meta.url));
     if (!existsSync(join(src, 'server.mjs'))) {
@@ -401,6 +409,8 @@ export class Setup {
       const port = (() => {
         try { return new URL(this.resolvedSvcUrl()).port || '9881'; } catch { return '9881'; }
       })();
+      // 只有本数据目录里有完整引擎（ddsp63_server.py）时才把引擎目录交给桥；老安装仍回退到桥里写死的开发机路径
+      const ownEngine = existsSync(join(this.home, 'svc', 'ddsp63_server.py'));
       spawn(bin, [join(dst, 'server.mjs')], {
         detached: true,
         stdio: ['ignore', log, log],
@@ -408,8 +418,7 @@ export class Setup {
         env: {
           ...process.env,
           SVC_HOME: dst,
-          DSVC_HOME: join(this.home, 'svc'),
-          DSVC_PY: this.python,
+          ...(ownEngine ? { DSVC_HOME: join(this.home, 'svc'), DSVC_PY: this.python } : {}),
           DSVC_PITCH: this.pitchEngine?.() ?? 'fcpe',
           PORT: port,
         },
@@ -438,6 +447,8 @@ export class Setup {
       // engine installed by an older version: add our single-process preprocessing (official preprocess.py spawns on Windows and hits the DotDict pickle issue)
       const one = fileURLToPath(new URL('../bridge/preprocess_one.py', import.meta.url));
       if (existsSync(one) && !existsSync(join(dir, 'preprocess_one.py'))) await copyFile(one, join(dir, 'preprocess_one.py')).catch(() => '');
+      const srv63 = fileURLToPath(new URL('../bridge/ddsp63_server.py', import.meta.url));
+      if (existsSync(srv63) && !existsSync(join(dir, 'ddsp63_server.py'))) await copyFile(srv63, join(dir, 'ddsp63_server.py')).catch(() => '');
       return `换声引擎源码已经在（${dir}），模型要你自己训`;
     }
     const unzip = async (zip: string, to: string) => {
@@ -456,6 +467,9 @@ export class Setup {
       if (!inner) throw new Error('源码包里没找到 ddsp/vocoder.py');
       await cp(join(tmp, inner), dir, { recursive: true });
       await rm(tmp, { recursive: true, force: true });
+      // 桥要用它起引擎（干净安装没有开发机上那份）；旧版没带就补上
+      const srv63 = fileURLToPath(new URL('../bridge/ddsp63_server.py', import.meta.url));
+      if (existsSync(srv63) && !existsSync(join(dir, 'ddsp63_server.py'))) await copyFile(srv63, join(dir, 'ddsp63_server.py')).catch(() => '');
       await unlink(srcZip).catch(() => '');
       // 2) official three pretrained pieces
       const pre = join(dir, 'pretrain');
@@ -467,6 +481,12 @@ export class Setup {
           try { await downloadTo(url, cv); lastErr = null; break; } catch (e) { lastErr = e as Error; }
         }
         if (lastErr) throw lastErr;
+      }
+      // DDSP 6.3 的 config.yaml 里 encoder_ckpt 写的是 checkpoint_best_legacy_500.pt：
+      // 同一个文件多给一个名字（硬链接），桥加载模型时才不报 FileNotFoundError
+      const cvAlias = join(pre, 'contentvec', 'checkpoint_best_legacy_500.pt');
+      if (existsSync(cv) && !existsSync(cvAlias)) {
+        try { await link(cv, cvAlias); } catch { await copyFile(cv, cvAlias).catch(() => ''); }
       }
       // RMVPE：选了「更稳」才下（368MB），没选就不占用户硬盘
     if (this.pitchEngine?.() === 'rmvpe') {
@@ -539,7 +559,7 @@ export class Setup {
     return `装好了 ${done} 个文件：${dir}`;
   }
 
-  private async installPretrain(id = 'ddsp6.3_6x512_10x2048'): Promise<string | { detail: string; state: StepState }> {
+  async installPretrain(id = 'ddsp6.3_6x512_10x2048'): Promise<string | { detail: string; state: StepState }> {
     const pack = PRETRAIN_PACKS.find((p) => p.id === id);
     if (!pack) return { detail: `不认识的底模：${id}`, state: 'skipped' };
     const svc = join(this.home, 'svc');

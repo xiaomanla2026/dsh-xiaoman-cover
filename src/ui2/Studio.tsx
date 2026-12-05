@@ -19,6 +19,10 @@ interface StudioState {
   models: Array<{ id: string; step: string; name: string; note: string; license: string; installed: boolean; bytes: number; downloading?: { done: number; total: number }; error?: string }>;
   voices: Array<{ id: string; name: string; index?: string }>;
   voice: string | null;
+  /** 换声桥实际在用的 ckpt（可能和上面选的不一致） */
+  bridgeCkpt?: string;
+  /** 桥 ckpt 对应哪个声音（按文件大小认） */
+  bridgeVoice?: string | null;
   mirror: boolean;
   paths: Record<string, string>;
   /** 换声用的音高提取器 */
@@ -51,6 +55,9 @@ export function TrainCard() {
     try { localStorage.setItem('dsh-xiaoman-cover.traincard', open ? '1' : '0'); } catch { /* 存不了就收起 */ }
   }, [open]);
   const [jobs, setJobs] = useState<TrainJob[]>([]);
+  // 训练一开跑就自动展开（要看进度）；练完保持用户自己的展开/收起选择
+  const running = jobs.some((x) => x.state === 'preparing' || x.state === 'training');
+  useEffect(() => { if (running) setOpen(true); }, [running]);
   // 记住上次选的干声目录：训练页关掉再开、切会话回来都还在（不然每次都变回默认）
   const [dir, setDir] = useState(() => {
     try { return localStorage.getItem('dsh-xiaoman-cover.dataset') ?? ''; } catch { return ''; }
@@ -69,6 +76,17 @@ export function TrainCard() {
   const [f0Max, setF0Max] = useState(800);
   // 底模：训练从哪个结构起步（点了就下载、选中就记住）
   const [packs, setPacks] = useState<Array<{ id: string; size: number; ready: boolean }>>([]);
+  // 分段折叠：每一段默认收起，用户打开过就记住他最后一次的样子
+  const persist = (key: string, dflt: boolean) => {
+    const [v, set] = useState(() => { try { const raw = localStorage.getItem(key); return raw === null ? dflt : raw === '1'; } catch { return dflt; } });
+    useEffect(() => { try { localStorage.setItem(key, v ? '1' : '0'); } catch { /* 存不了就算了 */ } }, [v]);
+    return [v, set] as const;
+  };
+  const [corpusOpen, setCorpusOpen] = persist('dsh-xiaoman-cover.corpus', false);
+  const [packsOpen, setPacksOpen] = persist('dsh-xiaoman-cover.packs', false);
+  const [paramsOpen, setParamsOpen] = persist('dsh-xiaoman-cover.params', false);
+  // 训练日志也折叠：摘要行看结果，想看细节再展开
+  const [logOpen, setLogOpen] = useState(false);
   const [pSel, setPSel] = useState('');
   const [pBusy, setPBusy] = useState('');
     // 干声语料：从歌里拆 / 自己的录音清洗 / 已经干净只切段
@@ -183,15 +201,19 @@ export function TrainCard() {
   return (
     <section className="xm-panel" id="xm-train-card">
       <div className="xm-panel-h xm-train-head" onClick={() => setOpen((v) => !v)}>
-        <span>训练音色模型{j ? ' · ' + stateText : ''}</span>
+        <span>训练音色模型{j ? ' · ' + stateText : ''}{j && j.state === 'done' ? '（' + (j.label ?? '').replace(/^练好了：/, '') + '，已经可以开始学歌）' : ''}</span>
         <span className="xm-sub" style={{ margin: 0 }}>{open ? '收起' : '展开'}</span>
       </div>
       {open ? (
         <>
-          <div className="xm-sub">给她一段干净的干声（清唱、朗读，至少 3 个 wav），用官方 DDSP-SVC 6.3 在这台电脑上训。要显卡：N 卡、A 卡都能跑；没独立显卡不建议训（要几个小时）。</div>
+          <div className="xm-sub">给她一段干净的干声：可以从歌里拆出来，也可以直接选手机录音/清唱/朗读（至少 3 个 wav）。用官方 DDSP-SVC 6.3 在这台电脑上训。要显卡：N 卡、A 卡都能跑；没独立显卡不建议训（要几个小时）。</div>
 
           <div className="xm-corpus">
-            <div className="xm-corpus-h">准备干声语料</div>
+            <div className="xm-corpus-h" style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }} onClick={() => setCorpusOpen((v) => !v)}>
+              <span>准备干声语料{dSrc.trim() ? '（已选 ' + dSrc.split(/\r?\n/).filter(Boolean).length + ' 个位置）' : ''}</span>
+              <span className="xm-sub" style={{ margin: 0 }}>{corpusOpen ? '收起' : '展开'}</span>
+            </div>
+            {corpusOpen ? <>
             <div className="xm-corpus-tabs">
               <button className={'xm-btn xm-btn-sm' + (dMode === 'song' ? ' is-on' : '')} onClick={() => setDMode('song')}>从歌曲拆</button>
               <button className={'xm-btn xm-btn-sm' + (dMode === 'clean' ? ' is-on' : '')} onClick={() => setDMode('clean')}>录音去混响</button>
@@ -205,7 +227,7 @@ export function TrainCard() {
                   : '录音已经够干净：只按 2–12 秒切段，不做任何处理。'}
             </div>
             <div className="xm-row" style={{ marginTop: 8 }}>
-              <button className="xm-btn xm-btn-sm" onClick={() => setPick({ kind: 'src', title: dMode === 'song' ? '选要处理的歌（可以勾多首）' : '选录音所在的文件夹', hint: '勾选要拆干的歌，或在文件夹里点「选文件夹」；别把整个音乐库倒进来' })}>选歌 / 文件夹</button>
+              <button className="xm-btn xm-btn-sm" onClick={() => setPick({ kind: 'src', title: dMode === 'song' ? '选要处理的歌（可以勾多首）' : '选录音文件或文件夹', hint: dMode === 'song' ? '勾选要拆干的歌，或在文件夹里点「选文件夹」；别把整个音乐库倒进来' : '勾选录音的 wav/mp3/flac，或点「选文件夹」整个目录一起处理' })}>{dMode === 'song' ? '选歌' : '选录音 / 文件夹'}</button>
               <span className="xm-sub xm-path">{dSrc.trim() ? dSrc.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).join(' · ') : '还没选'}</span>
             </div>
             <div className="xm-row" style={{ marginTop: 6 }}>
@@ -225,18 +247,25 @@ export function TrainCard() {
                     : '没成：' + (dJob.error ?? '看下面的日志')}
               </div>
             ) : null}
+            </> : null}
 
           </div>
           <div className="xm-row" style={{ marginTop: 10 }}>
               <button className="xm-btn xm-btn-sm" onClick={() => setPick({ kind: 'dataset', title: '选训练用的干声目录', hint: '你自己放进去的干声不会被删；从歌拆出来的语料练完可以清掉省空间' })}>选干声目录</button>
-              <input className="xm-input xm-path" style={{ flex: 1, minWidth: 0 }} value={dir} onChange={(e) => setDir(e.target.value)} placeholder="也可以直接把路径粘这里（从歌拆完会自动填上）" />
+              <input className="xm-input xm-path" style={{ flex: 1, minWidth: 0 }} value={dir} onChange={(e) => setDir(e.target.value)} placeholder="留空 = 用最近切好的语料；自己处理好的干声直接填目录，参数用默认就能训" />
             </div>
           <div className="xm-row" style={{ marginTop: 8 }}>
-            <span className="xm-sub xm-path">保存位置：{outRoot.trim() || '默认（换声引擎 exp/ 下）'}</span>
+            <span className="xm-sub xm-path">保存位置：{outRoot.trim() || '默认（数据目录里的换声引擎 exp/，训完会自动出现在「她的声音」里）'}</span>
           </div>
           <div className="xm-pretrain">
-            <div className="xm-sub" style={{ marginTop: 10 }}>底模：训练从它起步，网络结构自动跟它对齐；没装底模就从零训，几分钟语料容易出杂音。</div>
-            <div className="xm-packs">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+              <span className="xm-sub" style={{ margin: 0 }}>
+                底模：{(() => { const p = packs.find((x) => x.id === pSel); return p ? prettyPack(p.id) + (p.ready ? '（已装 ' + fmtSize(p.size) + '）' : '（未装 ' + fmtSize(p.size) + '）') : '训练从它起步，网络结构自动跟它对齐'; })()}
+              </span>
+              <button className="xm-btn xm-btn-sm" onClick={() => setPacksOpen((v) => !v)}>{packsOpen ? '收起底模' : '换底模'}</button>
+            </div>
+            {packsOpen ? <div className="xm-sub" style={{ marginTop: 4 }}>训练从它起步，网络结构自动跟它对齐；没装底模就从零训，几分钟语料容易出杂音。</div> : null}
+            {packsOpen ? <div className="xm-packs">
               {packs.map((p) => (
                 <div key={p.id} className={'xm-pack' + (p.id === pSel ? ' is-on' : '')} onClick={() => void pickPack(p.id)}>
                   <div className="xm-pack-t">{prettyPack(p.id)}</div>
@@ -246,17 +275,19 @@ export function TrainCard() {
                   ) : null}
                 </div>
               ))}
-            </div>
+            </div> : null}
           </div>
+          <div className="xm-corpus-h" style={{ cursor: 'pointer', marginTop: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }} onClick={() => setParamsOpen((v) => !v)}>
+            <span>训练参数 · {epochs} 轮 · {f0Min}–{f0Max} Hz{name.trim() ? ' · ' + name.trim() : ''}</span>
+            <span className="xm-sub" style={{ margin: 0 }}>{paramsOpen ? '收起' : '展开'}</span>
+          </div>
+          {paramsOpen ? <>
           <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center' }}>
             <input className="xm-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="模型名（可选，建议用英文/数字）" title="建议英文或数字：中文名有些环境会撞编码问题，起名 voice-1 这种最稳" style={{ flex: 1 }} />
             <span className="xm-sub" style={{ margin: 0 }}>轮数</span>
             <input className="xm-input" type="number" min={20} max={2000} value={epochs} onChange={(e) => setEpochs(Number(e.target.value) || 100)} style={{ width: 76 }} title="每轮 = 训练段数 / batch；段少时别调太大，容易过拟合" />
           </div>
-          <div className="xm-sub" style={{ marginTop: 4 }}>建议 100–150 轮（约等于每段被看这么多遍；段越多每轮时间越长，250 段时 100 轮约 20 分钟）</div>
-          <div style={{ display: 'flex', gap: 8, marginTop: 0 }}>
-            <button className="xm-btn xm-btn-sm" disabled={starting} onClick={() => void start()}>{starting ? '提交中…' : '开始训练'}</button>
-          </div>
+          <div className="xm-sub" style={{ marginTop: 4 }}>建议 200–250 轮（约 2400–3000 步）。太少（如 100 轮）声音会糊、发音像不敢唱；段越多每轮越久，250 段时 100 轮约 20 分钟</div>
           <div className="xm-sub" style={{ marginTop: 4 }}>模型名建议用英文或数字（如 voice-1）；中文名在部分环境会撞编码问题。不起名就自动排 voice-N。</div>
           <div className="xm-row" style={{ marginTop: 6, alignItems: 'center' }}>
             <span className="xm-sub" style={{ margin: 0 }}>音高范围</span>
@@ -265,14 +296,21 @@ export function TrainCard() {
             <input className="xm-input" type="number" min={200} max={2000} value={f0Max} onChange={(e) => setF0Max(Number(e.target.value) || 800)} style={{ width: 80 }} title="最高音高（Hz）" />
             <span className="xm-sub" style={{ margin: 0 }}>Hz · 普通女声 65–800；有海豚音调到 1300–1400</span>
           </div>
-          {pick ? <DirPick start={pick.kind === 'src' ? (dSrc.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).pop() ?? '') : pick.kind === 'dataset' ? dir : outRoot} title={pick.title} hint={pick.hint} multi={pick.kind === 'src' && dMode === 'song'}
+          </> : null}
+          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+            <button className="xm-btn xm-btn-sm" disabled={starting} onClick={() => void start()}>{starting ? '提交中…' : '开始训练'}</button>
+          </div>
+          {pick ? <DirPick start={pick.kind === 'src' ? (dSrc.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).pop() ?? '') : pick.kind === 'dataset' ? (dir || '@corpus') : outRoot} title={pick.title} hint={pick.hint} multi={pick.kind === 'src' && dMode === 'song'}
             onPick={(p) => { if (pick.kind === 'src') setDSrc((v) => (v.trim() ? v.replace(/\s+$/, '') + '\n' : '') + p); else if (pick.kind === 'dataset') setDir(p); else setOutRoot(p); setPick(null); }}
             onClose={() => setPick(null)} /> : null}
           {msg ? <div className="xm-sub" style={{ marginTop: 8 }}>{msg}</div> : null}
           {err ? <div className="xm-warn is-bad" style={{ marginTop: 8 }}>{err}</div> : null}
           {j ? (
             <div style={{ marginTop: 10 }}>
-              <div className="xm-sub">{j.name}：{stateText} · {j.label}{j.reason ? '（' + j.reason + '）' : ''}</div>
+              <div className="xm-sub" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span>{j.name}：{stateText} · {j.label}{j.reason ? '（' + j.reason + '）' : ''}</span>
+                {j.tail.length ? <button className="xm-btn xm-btn-sm" onClick={() => setLogOpen((v) => !v)}>{logOpen ? '收起日志' : '看日志'}</button> : null}
+              </div>
               {j.state === 'training' && j.steps ? (() => {
                 const done = Math.max(0, j.step ?? 0);
                 const total = j.steps;
@@ -290,7 +328,7 @@ export function TrainCard() {
                   </div>
                 );
               })() : null}
-              {j.tail.length ? <pre className="xm-tail">{j.tail.slice(-12).join('\n')}</pre> : null}
+              {j.tail.length && logOpen ? <pre className="xm-tail">{j.tail.slice(-12).join('\n')}</pre> : null}
             </div>
           ) : null}
         </>
@@ -613,7 +651,6 @@ export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: '
   }, [detailOpen]);
   const [importing, setImporting] = useState(false);
   const [vPick, setVPick] = useState<null | { dir: string; parent: string; dirs: string[]; files: { name: string; path: string }[] }>(null);
-  const [vAddr, setVAddr] = useState('');
   const [installDir, setInstallDir] = useState('');
   const normalizeDir = () => {
     const v = installDir.trim();
@@ -646,6 +683,9 @@ export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: '
     }).catch(() => setErr('连不上插件接口'));
   };
 
+  // 打开设置页时把桥正在用的模型收进声音列表：只做一次，不跟 2 秒轮询（轮询里做重 IO 会把 1GB 模型反复复制）
+  useEffect(() => { void post('voice-sync', {}).then(() => void load()).catch(() => {}); }, []);
+
   useEffect(() => {
     void load();
     const tick = () => { void load(); timer.current = window.setTimeout(tick, 2000); };
@@ -670,7 +710,11 @@ export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: '
   };
 
   const openVPick = (p?: string) => {
-    const url = BASE + '/browse?path=' + encodeURIComponent(p ?? '') + '&ext=pt,pth,index';
+    // 没指定就回到上次选过的目录（第一次才落到系统默认，省得每次从头翻）
+    let start = p ?? '';
+    if (!start) { try { start = localStorage.getItem('dsh-xiaoman-cover.voiceDir') ?? ''; } catch { /* ignore */ } }
+    if (!start) start = '@drives';
+    const url = BASE + '/browse?path=' + encodeURIComponent(start) + '&ext=pt,pth,index';
     fetch(url).then((r) => r.json()).then((r) => { if (r.ok) setVPick({ dir: r.dir, parent: r.parent, dirs: r.dirs ?? [], files: r.files ?? [] }); else setMsg(r.error ?? '读不了这个目录'); }).catch(() => setMsg('连不上插件接口'));
   };
   const importPath = async (pth: string) => {
@@ -721,7 +765,7 @@ export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: '
                 s.preparing ? (
                   <span className="xm-sub" style={{ margin: 0 }}>正在准备…（后台继续）</span>
                 ) : (
-                  <button className="xm-btn xm-btn-sm xm-btn-primary" disabled={prepBusy} onClick={() => { if (prepBusy) return; setPrepBusy(true); void post('prepare', {}).then(() => setTimeout(load, 500)); setTimeout(() => setPrepBusy(false), 3000); }}>一键准备（约 {gb(needBytes)}）</button>
+                  s.ready ? <button className="xm-btn xm-btn-sm" disabled={prepBusy} onClick={() => { if (prepBusy) return; setPrepBusy(true); void post('prepare', {}).then(() => setTimeout(load, 500)); setTimeout(() => setPrepBusy(false), 3000); }}>补装缺的（约 {gb(needBytes)}）</button> : null
                 )
               ) : (
                 <span className="xm-sub" style={{ margin: 0 }}>要装的都装好了</span>
@@ -765,14 +809,14 @@ export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: '
                 <div key={n.kind + (n.id ?? String(i))} className="xm-need"><i />{n.name}{n.bytes ? <em>{gb(n.bytes)}</em> : null}</div>
               )) : <div className="xm-need">该有的都有，可以学歌了</div>}
             </div>
-            <button className="xm-btn xm-btn-primary xm-big" disabled={s.preparing || prepBusy} onClick={() => {
+            {!s.ready ? <button className="xm-btn xm-btn-primary xm-big" disabled={s.preparing || prepBusy} onClick={() => {
               if (prepBusy) return;
               setPrepBusy(true);
               void post('prepare', {}).then(() => setTimeout(load, 500));
               setTimeout(() => setPrepBusy(false), 3000);
             }}>
               {s.preparing ? '正在准备……（可以关掉这里，后台继续）' : '一键准备（约 ' + gb(needBytes) + '）'}
-            </button>
+            </button> : null}
             {s.prepareError ? <div className="xm-warn is-bad" style={{ marginTop: 10 }}>没装成：{s.prepareError}。网络不好时再点一次会接着装。</div> : null}
             {s.preparing ? (
               <div className="xm-steps">
@@ -795,6 +839,16 @@ export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: '
 
         <section className="xm-panel">
           <div className="xm-panel-h">她的声音</div>
+          {s?.bridgeCkpt ? (() => {
+            const bv = s.bridgeVoice ? s.voices.find((v) => v.id === s.bridgeVoice) : undefined;
+            const label = bv?.name ?? String(s.bridgeCkpt).split(/[\\/]/).pop() ?? '';
+            const mismatch = !bv || s.voice !== s.bridgeVoice;
+            return (
+              <div className="xm-sub" style={{ marginTop: 6 }}>
+                桥正在用：{label}{mismatch ? '（和下面选的不一样：点一下下面那个声音会同步过去）' : ''}
+              </div>
+            );
+          })() : null}
           {s?.voices.length ? (
             <div className="xm-voices">
               {s.voices.map((v) => (
@@ -807,27 +861,24 @@ export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: '
             不建议拖进来或点这里：会走浏览器上传，1GB 很慢。请用下面的「从本机选 .pt」
           </label>
           <div className="xm-row" style={{ marginTop: 8 }}>
-            <button className="xm-btn xm-btn-sm" onClick={() => void openVPick()}>或从本机选 .pt…（不经过浏览器）</button>
-          </div>
-          <div className="xm-row" style={{ marginTop: 8 }}>
-            <input className="xm-input" style={{ flex: 1, minWidth: 0 }} value={ckptPath} onChange={(e) => setCkptPath(e.target.value)} placeholder="换声桥直接用的 .pt 路径（填完点「用这个」，桥会重新加载）" />
-            <button className="xm-btn xm-btn-sm" onClick={() => void useBridgeCkpt()}>用这个</button>
+            <input className="xm-input" style={{ flex: 1, minWidth: 0 }} value={ckptPath} onChange={(e) => setCkptPath(e.target.value)} placeholder="填 .pt 的完整路径，或点「浏览」选（选完点「用这个」）" />
+            <button className="xm-btn xm-btn-sm" onClick={() => { if (vPick) setVPick(null); else void openVPick(); }}>{vPick ? '关闭' : '浏览…'}</button>
+            <button className="xm-btn xm-btn-sm xm-btn-primary" onClick={() => void useBridgeCkpt()}>用这个</button>
           </div>
           {ckptNote ? <div className="xm-sub" style={{ marginTop: 4 }}>{ckptNote}</div> : null}
           {vPick ? (
             <div style={{ marginTop: 8, border: '1px solid rgba(255,255,255,.12)', borderRadius: 10, padding: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                <button className="xm-btn xm-btn-sm" onClick={() => void openVPick('@drives')}>我的电脑</button>
                 <button className="xm-btn xm-btn-sm" onClick={() => void openVPick(vPick.parent || '')}>↑ 上级</button>
-                <input className="xm-input" style={{ flex: 1, minWidth: 120 }} value={vAddr} onChange={(e) => setVAddr(e.target.value)} placeholder="粘贴完整路径（.pt 或文件夹），回车" onKeyDown={(e) => { if (e.key !== 'Enter') return; const v = vAddr.trim().replace(/^["']|["']$/g, ''); if (!v) return; if (/.(pt|pth)$/i.test(v)) { setVPick(null); void importPath(v); } else { void openVPick(v); } }} />
                 <span className="xm-sub" style={{ margin: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={vPick.dir}>{vPick.dir || '我的电脑'}</span>
-                <button className="xm-btn xm-btn-sm" onClick={() => setVPick(null)}>关闭</button>
               </div>
               <div style={{ maxHeight: 220, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
                 {vPick.dirs.map((d) => (
                   <button key={d} className="xm-btn xm-btn-sm" style={{ justifyContent: 'flex-start' }} onClick={() => void openVPick(d)}>📁 {d.split(/[\\/]/).filter(Boolean).pop() || d}</button>
                 ))}
                 {vPick.files.map((f) => (
-                  <button key={f.path} className="xm-btn xm-btn-sm" style={{ justifyContent: 'flex-start' }} title={f.path} onClick={() => { setVPick(null); void importPath(f.path); }}>📄 {f.name}</button>
+                  <button key={f.path} className="xm-btn xm-btn-sm" style={{ justifyContent: 'flex-start' }} title={f.path} onClick={() => { setVPick(null); setCkptPath(f.path); try { localStorage.setItem('dsh-xiaoman-cover.voiceDir', f.path.replace(/[\\/][^\\/]*$/, '')); } catch { /* ignore */ } }}>📄 {f.name}</button>
                 ))}
                 {!vPick.dirs.length && !vPick.files.length ? <div className="xm-sub">这个目录里没有 .pt 文件</div> : null}
               </div>

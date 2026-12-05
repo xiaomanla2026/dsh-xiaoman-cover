@@ -22,29 +22,8 @@ function Toast() {
   return <div className="xm-toast">{s.toast.text}</div>;
 }
 
-/** 匿名安装统计：只问一次；说明发的是什么、为什么发，由用户自己点。 */
-function ConsentCard({ onAnswer }: { onAnswer: (yes: boolean) => void }) {
-  return (
-    <div className="xm-tour" role="dialog" aria-modal="true">
-      <div className="xm-tour-card">
-        <div className="xm-tour-h">帮小满数一下，有多少人真的在用它</div>
-        <p className="xm-tour-lead">
-          这个插件做了挺久。npm 上的「下载次数」分不出真人和镜像——机器人会把整个包拉一遍，看着像几千人，也可能一个真人都没有。所以我只能笨办法问一句。
-        </p>
-        <div className="xm-tour-sec">发的是什么</div>
-        <p className="xm-tour-p">只给一个计数器加一，就一次。不带机器码、路径、账号、版本、时间，也不记 IP；服务器那边只知道「多了一次」，不知道是谁。</p>
-        <div className="xm-tour-sec">不想发完全可以</div>
-        <p className="xm-tour-p">点「不用了」就永远不再问，也不会发出任何请求，功能一点不受影响。</p>
-        <button className="xm-tour-ok" onClick={() => onAnswer(true)}>好，发这一次（谢谢你）</button>
-        <button className="xm-tour-ok" style={{ background: 'transparent', color: 'inherit', marginTop: 8 }} onClick={() => onAnswer(false)}>不用了，别打扰</button>
-        <div className="xm-tour-foot">只在你第一次打开时问一次。谢谢你看完这段话。</div>
-      </div>
-    </div>
-  )
-}
-
 /** 第一次安装后的引导：三步、为什么按预设走、最容易踩的坑。只在第一次出现。 */
-function TourCard({ onClose }: { onClose: () => void }) {
+function TourCard({ onClose }: { onClose: (telemetry?: boolean) => void }) {
   return (
     <div className="xm-tour" role="dialog" aria-modal="true">
       <div className="xm-tour-card">
@@ -58,36 +37,37 @@ function TourCard({ onClose }: { onClose: () => void }) {
           <li>学会了在歌库点开就听；要调哪里，播放页右上角有「修音」。</li>
         </ol>
 
-        <div className="xm-tour-sec">为什么建议按预设</div>
-        <p className="xm-tour-p">「推荐」配方是：Logic 六轨分离 → 拆主唱 → 去混响 → Qwen3 听词对时 → DDSP-SVC 换声（50 步、60 秒一段）。链路改一处就要整首重学，第一次先别动。</p>
+        <div className="xm-tour-sec">第一次先按预设跑通</div>
+        <p className="xm-tour-p">有独立显卡用「推荐」；没独显或配置小，用「快速」或「轻量」。链路改一处就要整首重学，第一次先别动。</p>
 
         <div className="xm-tour-sec">它都能干什么</div>
         <ul className="xm-tour-list">
-          <li><b>歌库</b>：已经会唱的直接点开听，放的就是她的版本，有歌词。</li>
-          <li><b>学新歌</b>：给 B 站链接/BV 号，或本地音频文件（flac 最好）。</li>
-          <li><b>修音</b>：某句哑了、跑调、高音破，播放页「修音」里按段改，改坏了能撤销。</li>
-          <li><b>模型货架</b>：不用全下，「一键准备」只装当前配方要用的那几个。</li>
-          <li><b>QQ 群点歌</b>：宿主 QQ 插件装好、群号配好之后，群里 @ 她说「唱 XX」就会按段发语音。</li>
+          <li><b>歌库</b>：点开就听她的版本，有歌词。</li>
+          <li><b>学新歌</b>：B 站链接/BV 号，或本地音频（flac 最好）。</li>
+          <li><b>修音</b>：某句哑了、跑调、高音破，播放页「修音」里按段改，能撤销。</li>
+          <li><b>训练声音</b>：两条路——拆自己的录音，或从歌曲里拆出干声；在这台电脑上训一个她自己的音色，练好自动接进学歌链路。<b>从别人歌曲里拆出来的声音，版权和人格权归原演唱者，插件只提供分离和训练工具，怎么用由你自己负责。</b></li>
         </ul>
 
         <div className="xm-tour-sec">最容易踩的坑</div>
         <ul className="xm-tour-list">
-          <li><b>显存</b>：换声会占显存，跟 ComfyUI、生图、别的 AI 同时开容易抢，抢不过就失败退回原唱。学歌时把别的 AI 先关掉。</li>
-          <li><b>别中途重启或关机</b>：学歌时重启 DSH 或断电，回来这条任务会是「上次没跑完」，<b>不会自动续跑</b>——这是有意的：以前某个模型崩溃后会自己重跑，反复几轮把 Windows 卡死，那个问题已经修好，那个模型也从货架下掉了。点一次「重学」重来就行，歌不会坏。</li>
-          <li><b>纯 CPU / 核显也能跑</b>：不用独显，但会吃满 CPU 和内存，速度慢很多，训练音色基本跑不动。</li>
-          <li><b>长歌</b>：默认只学 10 分钟以内的，设置里能改。</li>
-          <li><b>数据在</b> <code>~/.dsh/dsh-xiaoman-cover</code>：歌、模型、引擎都在这。卸载插件不会删，想彻底清干净要手动删这个目录；备份就整个拷走。</li>
-          <li><b>换声桥</b>由插件自己拉起，不用手动开；万一报「换声桥不可用」，重启一次 DSH 再学。</li>
-          <li><b>下载慢</b>：模型默认走国内镜像（ModelScope）；还是慢就在设置里换一个镜像地址。</li>
-          <li><b>删歌</b>：歌库里删只删这个歌库的副本，不动你电脑上的原文件。</li>
-          <li><b>断网</b>：学本地文件可以完全离线；从 B 站学、找歌词、对时间要联网。</li>
-          <li><b>连着点几首</b>：会排队一首首学，不用等它。</li>
+          <li><b>显存</b>：学歌时把别的 AI（ComfyUI、生图）先关掉，抢不过会退回原唱。</li>
+          <li><b>别中途重启</b>：任务会显示「上次没跑完」，点「重学」重来，歌不会坏。</li>
+          <li><b>数据在</b> <code>~/.dsh/dsh-xiaoman-cover</code>：卸载插件不删，备份整个拷走。</li>
+          <li><b>换声桥</b>插件自己拉起；报「桥不可用」就重启 DSH 再学。</li>
+          <li><b>删歌</b>只删歌库副本，不动原文件。</li>
         </ul>
 
-        <div className="xm-tour-sec">关于使用和再分发</div>
-        <p className="xm-tour-p">模型和代码取自开源项目，这个插件免费提供：可以免费下载、使用、修改、再分发；<b>不允许打包成收费软件出售</b>（换皮、套壳、做成付费安装包都算）。转载或二次分发，请标明 <code>https://github.com/xiaomanla2026/dsh-xiaoman-cover</code>。</p>
+        <div className="xm-tour-sec">许可</div>
+        <p className="xm-tour-p">本插件 AGPL-3.0：可免费使用、修改、再分发；<b>不允许打包成收费软件出售</b>（换皮、套壳、做成付费安装包都算）。转载或二次分发请标明 <code>https://github.com/xiaomanla2026/dsh-xiaoman-cover</code>。</p>
+        <p className="xm-tour-p">用到的开源组件各按自己的许可：DDSP-SVC 6.3（MIT）、Music-Source-Separation-Training（MIT）、OpenTune（AGPL-3.0，可选外部工具）、Qwen3-ASR（Apache-2.0）。</p>
 
-        <button className="xm-tour-ok" onClick={onClose}>知道了，按预设开始</button>
+        <div className="xm-tour-sec">帮小满数一下（可选，只发一次）</div>
+        <p className="xm-tour-p">要不要给匿名安装计数加一？只发一个「+1」，不带机器码、路径、账号、版本，也不记 IP；不发完全没影响，以后也不会再问。</p>
+        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+          <button className="xm-tour-ok" style={{ flex: 1, marginTop: 0 }} onClick={() => onClose(true)}>好，发这一次</button>
+          <button className="xm-tour-ok" style={{ flex: 1, marginTop: 0, background: 'transparent', color: 'inherit' }} onClick={() => onClose(false)}>不用了</button>
+        </div>
+        <button className="xm-tour-ok" style={{ marginTop: 8, background: 'transparent', color: 'inherit' }} onClick={() => onClose()}>先不管，开始用</button>
         <div className="xm-tour-foot">这些只在第一次出现，不再打扰。</div>
       </div>
     </div>
@@ -120,7 +100,6 @@ export function App2() {
   const [tour, setTour] = useState(false);
   const [needSetup, setNeedSetup] = useState(false);
   const [tourChecked, setTourChecked] = useState(false);
-  const [askTelemetry, setAskTelemetry] = useState(false);
 
   useEffect(() => {
     try { localStorage.setItem('dsh-xiaoman-cover.studio', studioOpen ? '1' : '0'); } catch { /* 存不了就每次按歌库来 */ }
@@ -144,20 +123,6 @@ export function App2() {
       .catch(() => {})
       .finally(() => setTourChecked(true));
   }, []);
-
-  // 匿名安装统计：引导卡先弹，关掉之后才问；问过一次就不再问
-  useEffect(() => {
-    if (!tourChecked || tour) return;
-    fetch('/api/dsh-xiaoman-cover/telemetry')
-      .then((r) => r.json())
-      .then((r) => { if (r?.telemetry && r.telemetry.asked !== true) setAskTelemetry(true); })
-      .catch(() => {});
-  }, [tourChecked, tour]);
-
-  const answerTelemetry = (yes: boolean) => {
-    setAskTelemetry(false);
-    void fetch('/api/dsh-xiaoman-cover/telemetry', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: yes, asked: true }) }).catch(() => {});
-  };
 
   useEffect(() => {
     setBg(api.assetUrl(theme === 'night' ? 'bg-night.webp' : 'bg-day.webp') + '&v=20261203d');
@@ -198,8 +163,12 @@ export function App2() {
       {trainOpen ? <TrainSheet onClose={() => setTrainOpen(false)} /> : null}
       {editId ? <EditSheet id={editId} onClose={() => setEditId(null)} /> : null}
       <Toast />
-      {askTelemetry ? <ConsentCard onAnswer={answerTelemetry} /> : null}
-      {tour ? <TourCard onClose={() => { setTour(false); void fetch('/api/dsh-xiaoman-cover/tour', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); if (needSetup) setStudioOpen(true); }} /> : null}
+      {tour ? <TourCard onClose={(telemetry) => {
+        setTour(false);
+        void fetch('/api/dsh-xiaoman-cover/tour', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+        if (telemetry !== undefined) void fetch('/api/dsh-xiaoman-cover/telemetry', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: telemetry, asked: true }) }).catch(() => {});
+        if (needSetup) setStudioOpen(true);
+      }} /> : null}
     </div>
   );
 }

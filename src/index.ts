@@ -31,12 +31,12 @@
  * Data directory: DSH_HOME/dsh-xiaoman-cover. The library directory defaults to songs inside it; more directories can be added in settings (read-only).
  */
 
-import { createReadStream, createWriteStream, existsSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, readdirSync, statSync } from 'node:fs';
 
 /** 正在后台补歌词的歌 id：避免打开播放页时反复起进程 */
 const lyricsFilling = new Set<string>();
 import { spawn } from 'node:child_process';
-import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, link, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
@@ -56,6 +56,28 @@ import { readTelemetry, reportInstallOnce, writeTelemetry } from './telemetry';
 
 export const name = 'dsh-xiaoman-cover';
 export const inject = ['connection'];
+
+/**
+ * 桥只认 exp 目录下的 ckpt，且加载时要同目录的 config.yaml。
+ * 把任意位置的模型硬链接到桥的 exp/voice-import/<name>/ 下，连同 config.yaml 一起带过去。
+ */
+function bridgeExpRoot(): string {
+  // 桥的 exp 跟着它用的引擎走：干净安装是自己的 svc/exp，老安装仍是开发机上的 F:/AI-Song
+  return existsSync(join(dataDir, 'svc', 'ddsp63_server.py')) ? join(dataDir, 'svc', 'exp') : 'F:/AI-Song/SVC Fusion/project/exp';
+}
+
+async function toBridgeExp(src: string, name: string): Promise<string> {
+  const dir = join(bridgeExpRoot(), 'voice-import', name);
+  const dst = join(dir, 'model.pth');
+  if (!existsSync(dst)) {
+    await mkdir(dir, { recursive: true });
+    try { await link(src, dst); } catch { await copyFile(src, dst); }
+  }
+  const cfgSrc = join(dirname(src), 'config.yaml');
+  const cfgDst = join(dir, 'config.yaml');
+  if (existsSync(cfgSrc) && !existsSync(cfgDst)) { try { await copyFile(cfgSrc, cfgDst); } catch { /* 没有就交给桥报错 */ } }
+  return dst;
+}
 
 export interface HostConnection {
   fetch: { register(route: { path: string; methods: string[]; requestBody: 'buffered'; fetch: (request: Request) => Response | Promise<Response> }): () => void };
@@ -280,24 +302,23 @@ let datasetPrep: DatasetPrep | null = null;
     library.setDirs(libraryDirs(settings));
     studio = new Studio(await loadCatalog(join(assetsDir, 'catalog.json')), dataDir, engineDir, () => settings, () => {});
     studio.trainer.onDone = (ckpt: string) => {
-      settings = { ...settings, paths: { ...settings.paths, svcCkpt: ckpt } };
-      void save();
+      // 训练完自动：收进「她的声音」、选中它、桥换成它 —— 用户不用再手动找目录和点「用这个」
       const tr = studio;
-      void tr?.voices.importPath(ckpt, '训练出的声音').then((id) => {
-        settings = normalize({ ...settings, voice: id });
-        return save();
-      }).catch(() => {});
-      // 训练完直接让换声桥加载新模型，不用等下一次学歌（桥没起就等下次 plan() 再同步）
       void (async () => {
         try {
+          const name = basename(ckpt).replace(/\.(pt|pth)$/i, '');
+          const id = await tr?.voices.importPath(ckpt, name);
+          const safe = await toBridgeExp(ckpt, id || name);
+          settings = normalize({ ...settings, voice: id ?? settings.voice, paths: { ...settings.paths, svcCkpt: safe } });
+          await save();
           const base = studio!.svcBase();
           await fetch(base + '/reload', {
             method: 'POST',
             headers: { 'content-type': 'application/json', ...(studio!.bridgeToken() ? { 'x-svc-token': studio!.bridgeToken() } : {}) },
-            body: JSON.stringify({ ckpt }),
-            signal: AbortSignal.timeout(15000),
-          });
-        } catch { /* 桥不在就留给下次学歌 */ }
+            body: JSON.stringify({ ckpt: safe }),
+            signal: AbortSignal.timeout(20000),
+          }).catch(() => undefined);
+        } catch { /* 训练产物有问题就只留文件，不影响下一首学歌 */ }
       })();
     };
     const st = studio;
@@ -551,8 +572,19 @@ let datasetPrep: DatasetPrep | null = null;
       if (/^[a-zA-Z]:$/.test(t)) return `${t.toUpperCase()}\\`;
       return t;
     })();
+    // "@corpus"：最近切好的语料目录（训练页「选干声目录」默认停这里；还没有就直接列盘符）
+    let pick = pickPath;
+    if (pick === '@corpus') {
+      let latest = '';
+      try {
+        const tr = join(dataDir, 'voices', 'train');
+        const dirs = readdirSync(tr).filter((x) => x.startsWith('corpus-')).sort();
+        latest = dirs.length ? join(tr, dirs[dirs.length - 1]) : '';
+      } catch { /* 没有语料 */ }
+      pick = latest || '@drives';
+    }
     // "@drives" is the top level: the list of drive roots
-    if (pickPath === '@drives') {
+    if (pick === '@drives') {
       const drives: string[] = [];
       for (let c = 65; c <= 90; c++) {
         const d = String.fromCharCode(c) + ':\\';
@@ -564,7 +596,7 @@ let datasetPrep: DatasetPrep | null = null;
     const extRe = extRaw.trim()
       ? new RegExp('\\.(' + extRaw.split(',').map((x) => x.trim().replace(/[^a-z0-9]/gi, '')).filter(Boolean).join('|') + ')$', 'i')
       : /\.(wav|mp3|flac|m4a|aac|ogg)$/i;
-    const target = pickPath ? resolve(pickPath) : join(homedir(), 'Music');
+    const target = pick ? resolve(pick) : join(homedir(), 'Music');
     const dirs: string[] = [];
     const files: { name: string; path: string; size: number }[] = [];
     try {
@@ -730,9 +762,15 @@ let datasetPrep: DatasetPrep | null = null;
       // without an artist name don't search: too many songs share titles (searching "轻轻" gets someone else's version); if no artist is found, honestly generate a background image
       // 本地学的歌歌手字段常常是空的，标题却是「歌手-歌名」；先把歌手猜出来再搜，不然只能落回生成的标题图
       const guess = /^\s*([^-–—_]{1,24}?)\s*[-–—_]\s*(.{1,80}?)\s*$/.exec(song.title ?? '');
-      const cArtist = (song.artist ?? '').trim() || (guess ? guess[1].trim() : '');
-      const cTitle = (song.artist ?? '').trim() ? song.title : (guess ? guess[2].trim() : song.title);
-      const online = cArtist ? await covers.search(cTitle, cArtist).catch(() => null) : null;
+      const artistIn = (song.artist ?? '').trim();
+      const cArtist = artistIn || (guess ? guess[1].trim() : '');
+      // 标题常是「歌手-歌名」：就算歌手字段已知，也要把前缀剥掉再搜（「张靓颖-我的路」搜不到）
+      const cTitle = guess && cArtist && guess[1].trim() === cArtist ? guess[2].trim() : song.title;
+      // 没有歌手也能搜：标题够长（>=5 个汉字/字符）时按标题搜，标题匹配就算——
+      // 「寂寞寂寞就好」这类独特歌名能搜到原唱专辑图；短名（轻轻）仍生成标题图，免得抓错别人的版本
+      const titleOk = (cTitle ?? '').trim().length >= 5;
+      const dur = song.durationSec;
+      const online = cArtist ? await covers.search(cTitle, cArtist, dur).catch(() => null) : (titleOk ? await covers.search(cTitle, '', dur).catch(() => null) : null);
       if (online) {
         await writeFile(onlineCache, online).catch(() => {});
         return jpg(online);
@@ -864,19 +902,39 @@ let datasetPrep: DatasetPrep | null = null;
   // ── song-learning setup ──
   route('/api/dsh-xiaoman-cover/studio', ['GET'], async () => json({ ok: true, ...(await studio!.status()) }));
 
+  // 打开设置页时调一次：把桥正在用的模型收进声音列表（只在打开时做，不在状态轮询里做）
+  route('/api/dsh-xiaoman-cover/voice-sync', ['POST'], async () => json({ ok: await studio!.syncBridgeVoice() }));
+
   // voice-conversion model: hand the trained .pt to the bridge. The bridge restarts the engine with the new model, and the next song learned uses this timbre
   route('/api/dsh-xiaoman-cover/svc-model', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { path?: string };
     const ckpt = (body.path ?? '').trim();
     if (!ckpt) return json({ ok: false, error: '要填一个 .pt 文件的绝对路径' }, 400);
-    settings = normalize({ ...settings, paths: { ...settings.paths, svcCkpt: ckpt } });
+    // 填的模型如果已经在声音列表里，直接选中它（列表里高亮），不重复导一份
+    let matched: string | null = settings.voice ?? null;
+    try {
+      const size = statSync(ckpt).size;
+      // 按 inode + 大小认同一个文件（同尺寸的不同模型很多，只比大小会误判）
+      const ino = statSync(ckpt).ino;
+      const hit = (await studio!.voices.list()).find((v) => { try { const st = statSync(v.model); return st.ino === ino && st.size === size; } catch { return false; } });
+      if (hit) matched = hit.id;
+      else {
+        // 列表里没有：收进来（名字取文件名），这样「她的声音」上方能看到它
+        const vid = await studio!.voices.importPath(ckpt, basename(ckpt));
+        matched = vid || matched;
+      }
+    } catch { /* 读不到就只切桥 */ }
+    // 和选声音一样：桥只认 exp 下的 ckpt，把模型接到桥的 exp 里再 reload（连带 config.yaml）
+    let safeCkpt = ckpt;
+    try { safeCkpt = await toBridgeExp(ckpt, basename(ckpt).replace(/\.(pt|pth)$/i, '')); } catch { /* 接不了就用原路径，让桥自己报错 */ }
+    settings = normalize({ ...settings, voice: matched, paths: { ...settings.paths, svcCkpt: safeCkpt } });
     await save();
     const base = studio!.svcBase();
     try {
       const r = await fetch(base + '/reload', {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(studio!.bridgeToken() ? { 'x-svc-token': studio!.bridgeToken() } : {}) },
-        body: JSON.stringify({ ckpt }),
+        body: JSON.stringify({ ckpt: safeCkpt }),
         signal: AbortSignal.timeout(20000),
       });
       const j = await r.json().catch(() => ({})) as object;
@@ -953,6 +1011,15 @@ let datasetPrep: DatasetPrep | null = null;
   route('/api/dsh-xiaoman-cover/train-stop', ['POST'], async () => json({ ok: studio!.trainer.stop() }));
   route('/api/dsh-xiaoman-cover/train-start', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { datasetDir?: string; name?: string; epochs?: number; outDir?: string; f0Min?: number; f0Max?: number };
+    // 没填目录就用最近切好的语料（用户自己处理好的干声：填目录即可直接训，参数用默认）
+    if (!String(body.datasetDir ?? '').trim()) {
+      try {
+        const tr = join(dataDir, 'voices', 'train');
+        const dirs = readdirSync(tr).filter((x) => x.startsWith('corpus-')).sort();
+        if (!dirs.length) return json({ ok: false, error: '还没有干声语料：先在上面选歌拆，或选一个干声目录再开始训练' }, 400);
+        body.datasetDir = join(tr, dirs[dirs.length - 1]);
+      } catch { return json({ ok: false, error: '还没有干声语料：先选一个干声目录' }, 400); }
+    }
     try {
       const job = studio!.trainer.start({ datasetDir: String(body.datasetDir ?? ''), name: body.name, epochs: body.epochs, outDir: body.outDir, f0Min: body.f0Min, f0Max: body.f0Max });
       return json({ ok: true, job });
@@ -1034,9 +1101,19 @@ function inspectCkpt(file: string): Promise<string> {
 
   route('/api/dsh-xiaoman-cover/voice-use', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { id?: string };
-    settings = normalize({ ...settings, voice: body.id ?? null });
+    // 选声音 = 换桥模型：顺便把 settings.paths.svcCkpt 指到这个声音的 model.pth，
+    // 否则学歌时 syncSvcModel 看到的还是旧路径，桥一直用上一个模型（设置页和实际不一致）
+    let ckpt = settings.paths?.svcCkpt ?? '';
+    if (body.id) {
+      const v = (await studio!.voices.list()).find((x) => x.id === body.id);
+      if (v?.model) {
+        ckpt = await toBridgeExp(v.model, body.id);
+      }
+    }
+    settings = normalize({ ...settings, voice: body.id ?? null, paths: { ...settings.paths, svcCkpt: ckpt } });
     await save();
-    return json({ ok: true });
+    if (ckpt) studio!.syncSvcModel(settings.paths);
+    return json({ ok: true, ckpt });
   });
 
   route('/api/dsh-xiaoman-cover/voice-remove', ['POST'], async (request) => {

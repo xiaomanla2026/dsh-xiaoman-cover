@@ -195,11 +195,19 @@ export const CSS = `
 }
 @media (max-width: 900px) { .xm-mini { right: 22px; } }
 .xm-mini-cover { width: 40px; height: 40px; border-radius: 10px; background: #1a2a4f center / cover no-repeat; flex: none; }
-.xm-mini-text { min-width: 0; flex: 1; }
+.xm-mini-text { min-width: 0; flex: 1 1 auto; overflow: hidden; }
 .xm-mini-text b { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.xm-mini-text span { font-size: 11px; opacity: .7; }
-.xm-mini-bar { flex: 1.2; height: 16px; display: flex; align-items: center; cursor: pointer; }
+.xm-mini-text span { display: block; font-size: 11px; opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xm-mini-bar { flex: 1 1 80px; min-width: 60px; height: 16px; display: flex; align-items: center; cursor: pointer; }
 .xm-mini-bar .xm-bar-track { height: 3px; }
+/* 窄窗口：先保封面和标题，进度条和多余按钮让位，不要挤成竖排 */
+@media (max-width: 660px) {
+  .xm-mini { gap: 8px; padding: 8px 10px; }
+  .xm-mini-bar { display: none; }
+  .xm-mini .xm-ctl-btn { display: none; }
+  .xm-mini .xm-ctl-btn.xm-ctl-main { display: inline-flex; }
+  .xm-mini-cover { width: 32px; height: 32px; }
+}
 
 /* 浮层、面板 */
 .xm-overlay { position: absolute; inset: 0; z-index: 20; pointer-events: none; display: flex; align-items: center; justify-content: center; }

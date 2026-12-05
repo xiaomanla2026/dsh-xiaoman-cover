@@ -6,7 +6,7 @@
 
 **在 DSH 里点一首歌，她去学，用你自己显卡上的算力唱给你听。**
 
-[![license](https://img.shields.io/badge/license-MIT-2f3f74)](./LICENSE)
+[![license](https://img.shields.io/badge/license-AGPL--3.0-2f3f74)](./LICENSE)
 [![version](https://img.shields.io/badge/version-0.1.1-4356b4)](./package.json)
 [![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-3f9b88)](./README.md)
 
@@ -314,8 +314,14 @@ pnpm add link:../你的路径/dsh-sing-xiaoman
 
 ## 许可与来路
 
-MIT。
+本插件 **AGPL-3.0**（见 [LICENSE](./LICENSE)）：可免费使用、修改、再分发；不允许打包成收费软件出售；转载或二次分发请标明本仓库地址。
 
-- 分离 [MSST](https://github.com/Anjok07/ultimatevocalremovergui)，换声 [DDSP-SVC 6.3](https://github.com/yxlllc/DDSP-SVC)，识别 Whisper large-v3。
+用到的开源组件各按自己的许可：
+
+- [DDSP-SVC 6.3](https://github.com/yxlllc/DDSP-SVC)（MIT）：换声
+- [Music-Source-Separation-Training](https://github.com/ZFTurbo/Music-Source-Separation-Training)（MIT）：分离
+- [OpenTune](https://github.com/YuFeng926/OpenTune)（AGPL-3.0，可选外部工具）：修音准
+- Qwen3-ASR（Apache-2.0）：听词对时
+- 识别兜底 Whisper large-v3（MIT）
 - 改动记录在 [README-xiaoman.md](./README-xiaoman.md)，上游对照留在 [README-upstream.md](./README-upstream.md)。
 - 界面结构参考过 [luckui/dsh-sing](https://github.com/luckui/dsh-sing)，谢谢他开源。

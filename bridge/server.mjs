@@ -13,9 +13,10 @@ const LOG = path.join(HOME, 'svc-bridge.log');
 const ENGINE_LOG = path.join(HOME, 'engine.log');
 
 // 2026-11-30 换模型：DDSP-SVC 6.3（原来是 Diffusion-SVC 1 Stable 的 model_10000）
-const DSVC_HOME = 'F:/AI-Song/SVC Fusion/project';
-const DSVC_PY = 'F:/AI-Song/SVC Fusion/project/.conda/python.exe';
-const DSVC_SERVER = path.join(DSVC_HOME, 'ddsp63_server.py');
+// 2026-12-06：引擎目录优先用插件传进来的（干净安装在自己的数据目录里），没有才回退到开发机上的固定路径
+const DSVC_HOME = process.env.DSVC_HOME || 'F:/AI-Song/SVC Fusion/project';
+const DSVC_PY = process.env.DSVC_PY || path.join(DSVC_HOME, '.conda/python.exe');
+const DSVC_SERVER = process.env.DSVC_SERVER || path.join(DSVC_HOME, 'ddsp63_server.py');
 const ENGINE = 'http://127.0.0.1:6844';
 /** 闲置多久就把引擎停掉（释放显存）。 */
 const IDLE_MS = Number(process.env.SVC_IDLE_MS || 10 * 60 * 1000);   // 空闲这么久就把引擎退掉、把显存还回去（下次换声再花十几秒加载）
@@ -214,9 +215,10 @@ const server = createServer(async (req, res) => {
     return json(200, {
       ready: true,
       engine: 'ddsp63',
-      model: 'xiaoman63',
+      model: ckptOverride ? ckptOverride.split(/[\\/]/).pop() : '待加载',
       engineWarm: engineReady,
       ckpt: ckptOverride || null,
+      home: HOME,
       idleMs: lastUsed ? Date.now() - lastUsed : null,
       pid: enginePid,
       lastError,

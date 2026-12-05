@@ -6,13 +6,13 @@
  * Manual mode (python and sing.json filled in settings) is for people who like tinkering: use their own environment, skip all this.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { buildConfig, modelsFor, msstComplete, resolveRecipe, type RecipeChoice } from './recipe';
 import { Setup } from './setup';
 import { Shelf, type Catalog } from './shelf';
-import { Voices } from './voices';
+import { Voices, type Voice } from './voices';
 import type { Plan } from './learner';
 import type { ToolPaths } from './index';
 import { Trainer } from './train';
@@ -31,9 +31,11 @@ export interface StudioSettings {
   mirror: string;
   /** local toolchain path (empty = bundled default) */
   paths: ToolPaths;
+  /** 引导卡是否看过 */
+  tourSeen?: boolean;
 }
 
-export interface Need { kind: 'env' | 'model' | 'voice' | 'msst'; id?: string; name: string; bytes?: number }
+export interface Need { kind: 'env' | 'model' | 'voice' | 'msst' | 'asr'; id?: string; name: string; bytes?: number }
 
 export class Studio {
   readonly setup: Setup;
@@ -195,7 +197,12 @@ export class Studio {
   }
 
   /** env vars for running the learning program: the plugin's own environment needs the bin directory containing ffmpeg */
-  private env(managed: boolean): NodeJS.ProcessEnv {
+  private env(managed: boolean): Record<string, string> {
+    const clean = (e: NodeJS.ProcessEnv): Record<string, string> => {
+      const out: Record<string, string> = {};
+      for (const [k, v] of Object.entries(e)) if (typeof v === 'string') out[k] = v;
+      return out;
+    };
     // voice-conversion bridge address: the python side (svc_convert.py / edit_worker.py) reads this env var, default 9881
     // 桥可能从 9881 往后让过端口：给 python 的地址要跟桥实际监听的一致
     const svc = this.setup.resolvedSvcUrl();
@@ -217,10 +224,10 @@ export class Studio {
       ...(amodel ? { DSH_SING_ASR_MODEL: amodel } : {}),
       ...(aalign ? { DSH_SING_ALIGNER: aalign } : {}),
     };
-    if (!managed) return baseEnv;
+    if (!managed) return clean(baseEnv);
     const sep = process.platform === 'win32' ? ';' : ':';
     // 2026-12-01: the child process must know the plugin's own data directory, otherwise the default ASR/whisper paths in prepare.py point at ~/.dsh
-    return { ...baseEnv, DSH_SING_HOME: this.dataDir, KMP_DUPLICATE_LIB_OK: 'TRUE', HF_HUB_OFFLINE: '1', PATH: `${join(this.setup.root, 'bin')}${sep}${process.env.PATH ?? ''}` };
+    return clean({ ...baseEnv, DSH_SING_HOME: this.dataDir, KMP_DUPLICATE_LIB_OK: 'TRUE', HF_HUB_OFFLINE: '1', PATH: `${join(this.setup.root, 'bin')}${sep}${process.env.PATH ?? ''}` });
   }
 
   /** what runs the pitch page's resident process: the config used when learning this song (recipe mode has recipe.json in the song directory; manual mode uses sing.json from settings) */
@@ -265,7 +272,7 @@ export class Studio {
   }
 
   /** the bridge's voice-conversion model: if settings has svcCkpt and it differs from the bridge's current one, make it switch; doesn't block learning */
-  private syncSvcModel(paths: Partial<ToolPaths>): void {
+  syncSvcModel(paths: Partial<ToolPaths>): void {
     const ckpt = (paths.svcCkpt ?? '').trim();
     if (!ckpt) return;
     const base = this.setup.resolvedSvcUrl();
@@ -307,6 +314,79 @@ export class Studio {
     return { route: 'faster-whisper', missing };
   }
 
+  /** 上一次自动导入的桥 ckpt：避免每次状态轮询都重复导入 */
+  private lastBridgeCkpt = '';
+  /** 正在导入的桥 ckpt：挡掉并发的重复导入 */
+  private importingVoice = '';
+  /** 声音列表 + 桥实际用的那个：桥在用的模型如果还不在列表里就自动导入，并高亮它（设置页看到的就是真在用的） */
+  /** 打开设置页时同步一次：桥在用的模型不在声音列表里就导入（带锁、按名字判断，轮询路径不碰这里） */
+  async syncBridgeVoice(): Promise<boolean> {
+    try {
+      // 没有自己的桥（干净环境）就别去连 9881 上别人的桥，否则会把别人的模型导进来
+      if (!existsSync(join(this.dataDir, 'bridge', 'port')) && !existsSync(join(this.dataDir, 'bridge', 'server.mjs'))) return false;
+      const base = this.setup.resolvedSvcUrl();
+      const h = await (await fetch(base + '/health', { signal: AbortSignal.timeout(1500) })).json() as { ckpt?: string | null };
+      const ckpt = (h?.ckpt ?? '').trim();
+      if (!ckpt) return false;
+      const name = basename(ckpt);
+      const list = await this.voices.list();
+      if (list.some((v) => v.name === name)) return true;
+      // 同大小就当已经收过（同一个模型换了文件名，别再存一份 1GB 副本）
+      try { const size = statSync(ckpt).size; if (list.some((v) => statSync(v.model).size === size)) return true; } catch { /* 读不到就不比 */ }
+      if (this.importingVoice === ckpt) return false;
+      this.importingVoice = ckpt;
+      try { await this.voices.importPath(ckpt, name); } finally { this.importingVoice = ''; }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async voiceState(): Promise<{ voices: Voice[]; voice: string | null; bridgeCkpt: string; bridgeVoice: string | null }> {
+    try {
+      return await this.voiceStateInner();
+    } catch {
+      // 声音列表读失败（目录权限、桥返回怪东西）不能拖垮整个设置页
+      return { voices: [], voice: null, bridgeCkpt: '', bridgeVoice: null };
+    }
+  }
+
+  private async voiceStateInner(): Promise<{ voices: Voice[]; voice: string | null; bridgeCkpt: string; bridgeVoice: string | null }> {
+    let bridgeCkpt = '';
+    // 只有「这个数据目录自己的桥」才算数：端口可能被别的 DSH 实例的桥占着，连上去会显示别人的模型（干净环境误连）
+    const ownBridge = existsSync(join(this.dataDir, 'bridge', 'port')) || existsSync(join(this.dataDir, 'bridge', 'server.mjs'));
+    if (!ownBridge) return { voices: await this.voices.list(), voice: (await this.voices.get(this.settings().voice))?.id ?? null, bridgeCkpt: '', bridgeVoice: null };
+    try {
+      const h = await (await fetch(this.setup.resolvedSvcUrl() + '/health', { signal: AbortSignal.timeout(1200) })).json() as { ckpt?: string | null };
+      bridgeCkpt = h?.ckpt ?? '';
+    } catch { /* 桥没起 */ }
+    let voices = await this.voices.list();
+    // 同一系列的旧步数不占地方：model_750 被 model_1200 超过后只显示 1200（名字完全不同才都留）
+    // 只把「同一个文件」的多份副本合并成一个：不同步数的模型是不同模型（model_1200 和 model_3000 要都留着）
+    const seenIno = new Set<string>();
+    voices = voices.filter((v) => {
+      try { const st = statSync(v.model); const k = String(st.ino) + ':' + st.size; if (seenIno.has(k)) return false; seenIno.add(k); return true; }
+      catch { return true; }
+    });
+    // 用户明确选过的声音优先显示（别被「桥在用的」覆盖，否则点了没反应就是它改回去的）
+    const chosen = this.settings().voice;
+    let picked = (chosen && voices.some((v) => v.id === chosen)) ? chosen : null;
+    if (!picked && bridgeCkpt) {
+      // 没选过就看桥在用的；列表里有同名的就高亮（没有也不导入）
+      picked = voices.find((v) => v.name === basename(bridgeCkpt))?.id ?? null;
+    }
+    if (!picked) picked = voices[0]?.id ?? null;
+    // 桥 ckpt 是硬链接过去的 model.pth，文件名和声音名对不上：按文件大小认定是哪个声音
+    let bridgeVoice: string | null = null;
+    if (bridgeCkpt) {
+      try {
+        const st0 = statSync(bridgeCkpt);
+        bridgeVoice = voices.find((v) => { try { const st = statSync(v.model); return st.ino === st0.ino && st.size === st0.size; } catch { return false; } })?.id ?? null;
+      } catch { /* 读不到就算了 */ }
+    }
+    return { voices, voice: picked, bridgeCkpt, bridgeVoice };
+  }
+
   async status() {
     const recipe = this.recipe();
     const models = await this.shelf.status();
@@ -322,8 +402,7 @@ export class Studio {
       recipes: this.catalog.recipes,
       steps: this.catalog.steps,
       models: this.catalog.models.map((m) => ({ ...m, files: undefined, msst: undefined, place: undefined, ...models.find((x) => x.id === m.id) })),
-      voices: await this.voices.list(),
-      voice: (await this.voices.get(this.settings().voice))?.id ?? null,
+      ...(await this.voiceState()),
       paths: this.settings().paths,
       asr: this.asrRoute(),
       tourSeen: this.settings().tourSeen === true,
@@ -331,6 +410,14 @@ export class Studio {
     pitchEngine: this.settings().pitchEngine ?? 'fcpe',
     pretrainModel: this.settings().pretrainModel ?? 'ddsp6.3_6x512_10x2048',
     pretrain: this.setup.pretrainState(),
+    // 最近切好的语料目录：训练页「选干声目录」默认停在这里，不用从盘符翻
+    lastCorpus: (() => {
+      try {
+        const tr = join(this.dataDir, 'voices', 'train');
+        const dirs = readdirSync(tr).filter((x) => x.startsWith('corpus-')).sort();
+        return dirs.length ? join(tr, dirs[dirs.length - 1]) : '';
+      } catch { return ''; }
+    })(),
     };
   }
 }

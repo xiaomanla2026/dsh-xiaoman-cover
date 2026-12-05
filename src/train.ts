@@ -9,6 +9,7 @@
  * Only one at a time (there is only one GPU), queued.
  */
 import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { PRETRAIN_PACKS } from './setup.js';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { copyFile, link } from 'node:fs/promises';
@@ -93,6 +94,24 @@ export class Trainer {
             ? { ...j, state: 'failed' as const, label: '上次训练被打断了' }
             : j,
         );
+        // 失败记录但 exp/<name>/ 里已经有更大步数的模型：多半是后来续训或在插件外跑完了，
+        // 按磁盘上的事实标成 done，别让页面一直挂着「没练成」
+        let reconciled = false;
+        for (const j of this.jobs) {
+          if (j.state !== 'failed') continue;
+          try {
+            const dir = join(opts.svcDir, 'exp', j.name);
+            if (!existsSync(dir)) continue;
+            let best = j.step ?? 0;
+            let bestName = '';
+            for (const file of readdirSync(dir)) {
+              const m = /^model_(\d+)\.pt$/.exec(file);
+              if (m && Number(m[1]) > best) { best = Number(m[1]); bestName = file; }
+            }
+            if (bestName) { j.state = 'done'; j.step = best; j.label = '练好了：' + bestName; reconciled = true; }
+          } catch { /* 读不了目录就保持原样 */ }
+        }
+        if (reconciled) this.save();
       }
     } catch { /* no history file */ }
   }

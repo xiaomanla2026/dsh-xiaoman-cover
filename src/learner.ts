@@ -9,7 +9,7 @@
 
 import { cleanTitle } from './library';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, copyFileSync, createWriteStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { constants, setPriority, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -336,10 +336,15 @@ export class Learner {
       // --lyrics-only 需要 --audio（听词对时间用干声；没有干声就用原曲）
       const dryForLyr = join(final, 'edit', 'dry.flac');
       const srcForLyr = existsSync(dryForLyr) ? dryForLyr : join(final, 'orig.mp3');
-      const lyr = spawn(exe, [this.options.script, '--lyrics-only', '--config', plan.config, '--audio', srcForLyr, '--out', final,
-        '--title', meta.title, '--artist', meta.artist], { stdio: 'ignore', windowsHide: true, detached: true, env: plan.env });
+      const logPath = join(this.options.songsDir, '..', 'lyrics-spawn.log');
+      const logFd = openSync(logPath, 'a');
+      // 重学时 plan.config 在临时 .relearn-<id> 里，歌换好之后那个目录就没了 —— 用最终目录里的 recipe.json
+      const lyr = spawn(exe, [this.options.script, '--lyrics-only', '--config', join(final, 'recipe.json'), '--audio', srcForLyr, '--out', final,
+        '--title', meta.title, '--artist', meta.artist], { stdio: ['ignore', logFd, logFd], windowsHide: true, detached: true, env: plan.env });
+      lyr.on('error', (e) => { try { appendFileSync(logPath, new Date().toISOString() + ' spawn error ' + (e as Error).message + ' exe=' + exe + ' script=' + this.options.script + '\n'); } catch { /* 记不了日志就算了 */ } });
+      lyr.on('exit', (code) => { try { appendFileSync(logPath, new Date().toISOString() + ' exit ' + String(code) + '\n'); } catch { /* 同上 */ } });
       lyr.unref();
-    } catch { /* 补歌词失败不影响歌已经能播 */ }
+    } catch (e) { try { appendFileSync(join(this.options.songsDir, '..', 'lyrics-spawn.log'), new Date().toISOString() + ' spawn threw ' + String(e) + ' script=' + this.options.script + '\n'); } catch { /* 同上 */ } }
   }
 
   /** 打开一首歌发现没有歌词：后台补一次（独立步骤，不算学歌完成；已经在补就不重复） */
