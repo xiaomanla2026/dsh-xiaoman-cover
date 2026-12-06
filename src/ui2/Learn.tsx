@@ -7,10 +7,11 @@ import { api, type BrowseList, type Hit } from '../core/api';
 import { getEngine } from '../core/engine';
 import { fmtTime } from './theme';
 
-export type LearnTab = 'bili' | 'local' | 'jobs';
+export type LearnTab = 'bili' | 'youtube' | 'local' | 'jobs';
 
 interface Pick {
   bvid?: string;
+  ytId?: string;
   page?: number;
   file?: string;
   title: string;
@@ -39,7 +40,7 @@ export function LearnSheet({ onClose, initialTab }: { onClose: () => void; initi
     setErr(null);
     const my = ++seq.current;
     try {
-      const r = await api.search(t);
+      const r = await api.search(t, tab === 'youtube' ? 'youtube' : undefined);
       if (my === seq.current) { setHits(r); setHq(t); }
     } catch (e) {
       if (my === seq.current) { setErr(String((e as Error)?.message ?? e)); setHits([]); }
@@ -70,6 +71,7 @@ export function LearnSheet({ onClose, initialTab }: { onClose: () => void; initi
   const startLearn = (p: Pick) => {
     void engine.learn({
       ...(p.bvid ? { bvid: p.bvid, page: p.page } : {}),
+      ...(p.ytId ? { ytId: p.ytId } : {}),
       ...(p.file ? { file: p.file } : {}),
       title: p.title,
       artist: p.artist || undefined,
@@ -90,13 +92,14 @@ export function LearnSheet({ onClose, initialTab }: { onClose: () => void; initi
 
         <div className="xm-seg xm-tabs">
           <button className={tab === 'bili' ? 'is-on' : ''} onClick={() => setTab('bili')}>B 站找</button>
+          <button className={tab === 'youtube' ? 'is-on' : ''} onClick={() => setTab('youtube')}>YouTube 找</button>
           <button className={tab === 'local' ? 'is-on' : ''} onClick={() => setTab('local')}>本地文件</button>
           <button className={tab === 'jobs' ? 'is-on' : ''} onClick={() => setTab('jobs')}>
             学歌进度{s.jobs.some((j) => j.state === 'running' || j.state === 'queued') ? ' ·' : ''}
           </button>
         </div>
 
-        {tab === 'bili' ? (
+        {(tab === 'bili' || tab === 'youtube') ? (
           <>
             <div className="xm-searchrow">
               <input
@@ -117,7 +120,7 @@ export function LearnSheet({ onClose, initialTab }: { onClose: () => void; initi
             {hits && hits.length ? (
               <div className="xm-hits">
                 {hits.map((h) => {
-                  const id = `${h.bvid}-p${h.page}`;
+                  const id = `${h.bvid || ('yt-' + (h.ytId ?? ''))}-p${h.page}`;
                   const state = learned.has(id) ? 'learned' : learning.has(id) ? 'learning' : '';
                   return (
                     <div key={id} className="xm-hit">
@@ -131,7 +134,7 @@ export function LearnSheet({ onClose, initialTab }: { onClose: () => void; initi
                       ) : state === 'learning' ? (
                         <button className="xm-btn xm-btn-sm xm-hit-btn" disabled>正在学…</button>
                       ) : (
-                        <button className="xm-btn xm-btn-sm xm-btn-primary xm-hit-btn" onClick={() => setPick({ bvid: h.bvid, page: h.page, title: h.guess || h.title, artist: '' })}>学这首</button>
+                        <button className="xm-btn xm-btn-sm xm-btn-primary xm-hit-btn" onClick={() => setPick(h.ytId ? { ytId: h.ytId, title: h.guess || h.title, artist: '' } : { bvid: h.bvid, page: h.page, title: h.guess || h.title, artist: '' })}>学这首</button>
                       )}
                     </div>
                   );

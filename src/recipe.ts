@@ -71,10 +71,10 @@ export function chainOf(use: RecipeUse): Array<{ id: string; params?: Record<str
   const out: Array<{ id: string }> = [{ id: 'load' }, { id: 'separate' }];
   if (use.karaoke) out.push({ id: 'karaoke' });
   if (use.dereverb) out.push({ id: 'dereverb' });
+  // 修音准修的是原唱干声，放在换声前；换声会重新生成唱腔，修音痕迹不会留在成品上
+  if (use.opentune) out.push({ id: 'opentune' });
   if (use.pitch) out.push({ id: 'pitch' });
   out.push({ id: 'key' }, { id: 'convert' });
-  // 修音准修的是换声后她唱出来的音，排在 convert 后
-  if (use.opentune) out.push({ id: 'opentune' });
   out.push({ id: 'analyze' }, { id: 'mix' });
   // 2026-11-30: lyrics go last — once mixing is done the result is complete; lyrics only affect the word PV inside the plugin page
   out.push({ id: 'lyrics' });
@@ -84,13 +84,13 @@ export function chainOf(use: RecipeUse): Array<{ id: string; params?: Record<str
 /** build the prepare.py config; throw a human-readable message when something is missing */
 /** Chunk length for voice conversion: long songs convert piece by piece so VRAM follows the piece, not the song. */
 function svcFor(use: RecipeUse, setup: Setup): { step?: number; chunkSec?: number } {
-  // 整首一次性喂给引擎：4 分钟的双声道浮点 wav 有 89MB，显存会跟着整首歌涨，
-  // 引擎在推理中途直接被杀（桥只看到 fetch failed，插件报“没有错误输出”）。默认按 60 秒分段，够了可以自己改。
+  // 2026-12-06: 默认整首一次换声（分段会在段边界掉音量、音色变亮，听感明显）。
+  // 显存小的卡（<12GB）才默认分段；整首失败时 prepare.py 也会自己退回分段。
   // 推荐/自定义默认 50 步（音色细节比 25 好一截）；快速/轻量本来就图快，默认 25
   const fast = use.separate !== 'logic-roformer';
-  const svc: { step?: number; chunkSec?: number } = { chunkSec: 60, step: fast ? 25 : 50, ...(use.svc ?? {}) };
+  const svc: { step?: number; chunkSec?: number } = { chunkSec: 0, step: fast ? 25 : 50, ...(use.svc ?? {}) };
   const mem = setup.gpu?.memoryMB ?? 0;
-  if (svc.chunkSec && mem > 0 && mem < 12000) svc.chunkSec = mem < 9000 ? 45 : 75;
+  if (mem > 0 && mem < 12000) svc.chunkSec = mem < 9000 ? 45 : 75;
   return svc;
 }
 
