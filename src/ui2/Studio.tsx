@@ -865,7 +865,18 @@ export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: '
           {s?.voices.length ? (
             <div className="xm-voices">
               {s.voices.map((v) => (
-                <button key={v.id} className={'xm-voice' + (v.id === s.voice ? ' is-on' : '')} onClick={() => { void post('voice-use', { id: v.id }).then(load); }}>🎤 {v.name}</button>
+                <span key={v.id} style={{ position: 'relative', display: 'inline-flex' }}>
+                  <button className={'xm-voice' + (v.id === s.voice ? ' is-on' : '')} onClick={() => { void post('voice-use', { id: v.id }).then(load); }}>🎤 {v.name}</button>
+                  <button
+                    title="删掉这个声音（模型文件一起删）"
+                    style={{ border: 0, background: 'transparent', color: 'rgba(255,255,255,.45)', cursor: 'pointer', fontSize: 14, lineHeight: 1, padding: '0 2px', marginLeft: -2 }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!confirm('删掉「' + v.name + '」？模型文件（约 1GB）会一起删掉，删了要重新训练或导入。')) return;
+                      void post('voice-remove', { id: v.id }).then(load);
+                    }}
+                  >×</button>
+                </span>
               ))}
             </div>
           ) : <div className="xm-sub">还没导入声音。学歌要一个 DDSP-SVC 6.3 练出来的 .pt。</div>}

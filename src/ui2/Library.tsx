@@ -5,10 +5,11 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { api, type SongSummary } from '../core/api';
 import { getEngine } from '../core/engine';
+import type { ThemePref } from './theme';
 
 type Sort = 'recent' | 'name';
 
-export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio, onOpenTrain }: { heroImage: string | null; onOpenNow: () => void; onOpenLearn: (tab: 'bili' | 'local' | 'jobs') => void; onOpenStudio: () => void; onOpenTrain: () => void }) {
+export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio, onOpenTrain, pref, onTheme }: { heroImage: string | null; onOpenNow: () => void; onOpenLearn: (tab: 'bili' | 'local' | 'jobs') => void; onOpenStudio: () => void; onOpenTrain: () => void; pref: ThemePref; onTheme: () => void }) {
   const engine = getEngine();
   const st = useSyncExternalStore(engine.subscribe, engine.getState);
   const [songs, setSongs] = useState<SongSummary[] | null>(null);
@@ -145,6 +146,7 @@ export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio, onOpe
           <option value="recent">最近学会</option>
           <option value="name">按歌名</option>
         </select>
+        <button className="xm-btn xm-btn-sm" onClick={onTheme} title="跟随 DSH / 白天 / 雨夜，点一下切一档">{pref === 'auto' ? '🕒 跟随 DSH' : pref === 'day' ? '☀ 白天' : '🌙 雨夜'}</button>
         <button className={'xm-btn xm-btn-sm xm-btn-primary' + (songs && songs.length === 0 ? ' xm-learn-hint' : '')} onClick={() => onOpenLearn('bili')}>＋ 学一首</button>
         <button className="xm-btn xm-btn-sm" onClick={() => onOpenStudio()}>设置</button>
       </div>

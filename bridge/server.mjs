@@ -1,4 +1,4 @@
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -142,6 +142,39 @@ function ensureEngine() {
   return warming;
 }
 
+
+/** 直接走 node:http 调引擎：Node 的 fetch(undici) 有 300 秒响应头超时，整首长歌会在这里被掐断（实测 5 分 18 秒必断）。
+ *  这里自己控制 socket 超时，默认 15 分钟，够 4 分钟歌 50 步推理。 */
+function enginePost(fields, fileField, filename, payload, timeoutMs = 900000) {
+  const boundary = '----svcbridge' + randomBytes(8).toString('hex');
+  const parts = [];
+  for (const [k, v] of Object.entries(fields)) {
+    parts.push(Buffer.from('--' + boundary + '\r\nContent-Disposition: form-data; name="' + k + '"\r\n\r\n' + v + '\r\n'));
+  }
+  parts.push(Buffer.from('--' + boundary + '\r\nContent-Disposition: form-data; name="' + fileField + '"; filename="' + filename + '"\r\nContent-Type: audio/wav\r\n\r\n'));
+  parts.push(payload);
+  parts.push(Buffer.from('\r\n--' + boundary + '--\r\n'));
+  const body = Buffer.concat(parts);
+  const u = new URL('/voiceChangeModel', ENGINE);
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({
+      hostname: u.hostname, port: u.port, path: u.pathname, method: 'POST',
+      headers: { 'content-type': 'multipart/form-data; boundary=' + boundary, 'content-length': body.length },
+    }, (res) => {
+      const bufs = [];
+      res.on('data', (c) => bufs.push(c));
+      res.on('end', () => {
+        const out = Buffer.concat(bufs);
+        if (res.statusCode !== 200) reject(new Error('engine ' + res.statusCode + ' ' + out.toString('utf8').slice(0, 300)));
+        else resolve(out);
+      });
+    });
+    req.setTimeout(timeoutMs, () => req.destroy(new Error('engine timeout ' + timeoutMs + 'ms')));
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
 async function convert(buf, key, f0) {
   await ensureEngine();
   lastUsed = Date.now();
@@ -154,15 +187,9 @@ async function convert(buf, key, f0) {
   fd.append('fPitchChange', String(key || 0));
   fd.append('sSpeakId', '0');
   fd.append('sample', new Blob([buf], { type: 'audio/wav' }), 'in.wav');
-  const r = await fetch(ENGINE + '/voiceChangeModel', {
-    method: 'POST',
-    body: fd,
-    // 2026-11-30：整首 4 分钟的歌 DDSP-SVC 6.3（infer_step 50）要 5 分钟以上，原来 300s 会超时
-    // 超时后插件走 passthrough 出原唱（学歌「成功」但没换声）。放到 15 分钟，够整首长歌。
-    signal: AbortSignal.timeout(900000),
-  });
-  if (!r.ok) throw new Error('engine ' + r.status + ' ' + (await r.text()).slice(0, 300));
-  return Buffer.from(await r.arrayBuffer());
+const fields = { sampleRate: '44100', sample_method: 'None', sample_interval: '10', skip_steps: '0', fPitchChange: String(key || 0), sSpeakId: '0' };
+  if (f0) fields.f0 = String(f0);
+  return enginePost(fields, 'sample', 'in.wav', buf);
 }
 
 setInterval(() => {

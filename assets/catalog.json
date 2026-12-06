@@ -1373,8 +1373,10 @@
         "lyrics": "whisper-large-v3",
         "pitch": true,
         "key": "auto",
-        "opentune": true,
-        "svc": {}
+        "opentune": false,
+        "svc": {
+          "chunkSec": 60
+        }
       }
     },
     {

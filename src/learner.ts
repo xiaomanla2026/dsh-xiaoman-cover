@@ -8,10 +8,11 @@
  */
 
 import { cleanTitle } from './library';
+import { downloadYoutube } from './youtube';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, closeSync, copyFileSync, createWriteStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { constants, setPriority, totalmem } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Bili } from './bili';
@@ -24,6 +25,8 @@ export interface Job {
   page: number;
   /** learn from a local file (absolute path); absent = learn from Bilibili */
   file?: string;
+  /** learn from YouTube: video id (youtube.com/watch?v=<id>) */
+  ytId?: string;
   title: string;
   artist: string;
   who: string;
@@ -50,6 +53,8 @@ export interface LearnRequest {
   bvid?: string;
   /** learn from a local file: absolute path (wav/mp3/flac/m4a all work; ffmpeg converts to one format) */
   file?: string;
+  /** learn from YouTube: video id */
+  ytId?: string;
   page?: number;
   title: string;
   artist?: string;
@@ -286,7 +291,9 @@ export class Learner {
     if (learned) rmSync(out, { recursive: true, force: true });
     const maxSec = this.options.maxSec();
     mkdirSync(out, { recursive: true });
-    const audio = join(out, 'source.m4a');
+    // 先拿 plan：YouTube 下载要用学歌环境的 python（recipe 模式在这生成配置，放在下载前不影响结果）
+    const plan = await this.options.plan(out);
+    const audio = job.ytId ? join(out, 'source.wav') : join(out, 'source.m4a');
     let meta: { title: string; artist: string; source: string; who: string };
     if (job.file) {
       // 2026-11-29 fork: local files (wav/mp3/flac/m4a all work; ffmpeg converts later)
@@ -294,6 +301,12 @@ export class Learner {
       this.patch(job, { who: '本地', cover: '' });
       if (!existsSync(audio)) copyFileSync(job.file, audio);
       meta = { title: job.title, artist: job.artist, source: job.file, who: '本地' };
+    } else if (job.ytId) {
+      // YouTube：用学歌环境里的 yt-dlp 搜/下，下载成 44.1k wav 再走同一条链路
+      if (!existsSync(audio)) {
+        await downloadYoutube(plan.python, job.ytId, dirname(audio), 'source');
+      }
+      meta = { title: job.title, artist: job.artist, source: 'https://www.youtube.com/watch?v=' + job.ytId, who: 'YouTube' };
     } else {
       const info = await this.bili.info(job.bvid);
       if (!info) throw new Error('B 站上找不到这个视频（可能删了或者要登录才能看）');
@@ -312,7 +325,6 @@ export class Learner {
       meta = { title: job.title, artist: job.artist, source: `https://www.bilibili.com/video/${job.bvid}?p=${part.page}`, who: info.up };
     }
     this.patch(job, { progress: 3 / TOTAL, label: STEPS[1].label });
-    const plan = await this.options.plan(out);
     if (plan.remote) await this.prepareRemote(job, out, audio, meta, plan, maxSec);
     else {
       await this.runPrepare(job, plan.python, [this.options.script, '--config', plan.config, '--audio', audio, '--out', out,

@@ -6,8 +6,10 @@
 
 **在 DSH 里点一首歌，她去学，用你自己显卡上的算力唱给你听。**
 
+**AMD 显卡也能跑**——整套链路（分离 / 拆主唱 / 去混响 / 修音准 / 换声 / 听词）都走 ROCm，不用换成 N 卡；N 卡 CUDA 当然也支持。
+
 [![license](https://img.shields.io/badge/license-AGPL--3.0-2f3f74)](./LICENSE)
-[![version](https://img.shields.io/badge/version-0.1.5-4356b4)](./package.json)
+[![version](https://img.shields.io/badge/version-0.1.0-4356b4)](./package.json)
 [![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-3f9b88)](./README.md)
 
 </div>
@@ -313,6 +315,21 @@ pnpm add link:../你的路径/dsh-sing-xiaoman
 | 现在插件状态怎么样 | 环境、模型、显卡、歌库 |
 
 ---
+
+## 联网与权限
+
+装之前你可以知道它会碰什么：
+
+| 做什么 | 碰什么 |
+| --- | --- |
+| **读** | 你选的音频文件（B 站视频或本地文件）、数据目录里的干声和产物 |
+| **写** | 数据目录（`DSH-唱歌` 或默认数据目录）：引擎、模型、歌库、训练语料、日志 |
+| **本机网络** | 换声桥 `127.0.0.1:9881`（被占会自动往后让）、OpenTune 控制端口——都只监听本机 |
+| **外网** | 下载模型/依赖（ModelScope、GitHub、镜像）、搜封面（QQ 音乐 / 网易云）、B 站学歌时的视频下载 |
+| **可选：安装统计** | 默认**关**。你在设置页里点了「好，发这一次」才会发一次，只给计数器 +1，不带机器码/路径/账号/版本 |
+| **QQ** | 只有你自己配好 OneBot（NapCat / SnowLuma 等）并填了群号才会收发消息 |
+
+不开遥测就**不会**有任何后台外发；所有音频处理都在本机完成。
 
 ## 已知限制
 

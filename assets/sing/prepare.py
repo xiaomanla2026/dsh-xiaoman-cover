@@ -189,12 +189,13 @@ def convert(cfg: dict, source: Path, out: Path, key: int) -> dict:
         fit_rate(dst, sf.info(str(src)).samplerate)
         return json.loads(rows[-1]) if rows else {}
 
-    # 2026-12-04: 整首一次喂引擎会撑爆显存（4 分钟双声道浮点 wav 有 89MB），
-    # 引擎在推理中途被系统杀掉，桥只看到 fetch failed，插件报“没有错误输出”。
-    # 没配 chunkSec 时，超过 90 秒的歌自动按 60 秒分段（峰值显存只跟一段走）。
+    # 2026-12-06: 整首一次推理听感最自然（分段每段独立起音，段边界会掉音量、音色变亮）。
+    # 默认整首；真跑不动（显存不足/引擎崩）再退到 60 秒分段，并打印原因。
     if chunk <= 0:
-        _info = sf.info(str(source))
-        if _info.duration and _info.duration > 90:
+        try:
+            return once(source, out)
+        except Exception as err:
+            emit(step="convert", state="log", message="整首换声失败，改成分段重试：" + str(err)[-160:])
             chunk = 60.0
 
     if chunk > 0:
@@ -206,6 +207,21 @@ def convert(cfg: dict, source: Path, out: Path, key: int) -> dict:
         def chunked(seg_len: float) -> dict:
             # Long song: convert one chunk at a time so peak VRAM follows the chunk, not the song.
             fade, parts = 0.3, source.parent / "svc_parts"
+            # 2026-12-06: 切点找换气/句间停顿（10ms 能量包络里最安静的位置），不切在音中间——
+            # 段边界落在静音里，拼接处听不出来。
+            hop10 = int(0.01 * sr)
+            nfr = len(data) // hop10
+            env = np.sqrt((data[:nfr * hop10].astype(np.float64).reshape(nfr, hop10) ** 2).mean(axis=1)) if nfr else np.array([])
+
+            def cut_at(sec: float) -> float:
+                if len(env) < 10:
+                    return sec
+                c, half = int(sec * 100), 400  # ±4 秒里找
+                lo, hi = max(1, c - half), min(len(env) - 1, c + half)
+                if hi <= lo:
+                    return sec
+                sm = np.convolve(env, np.ones(6) / 6, mode="same")
+                return (lo + int(np.argmin(sm[lo:hi]))) / 100.0
             shutil.rmtree(parts, ignore_errors=True)
             parts.mkdir(parents=True, exist_ok=True)
             acc = np.zeros(len(data), dtype=np.float32)
@@ -214,13 +230,22 @@ def convert(cfg: dict, source: Path, out: Path, key: int) -> dict:
             start, idx, last = 0.0, 0, {}
             while start < total - 0.05:
                 a = int(round(start * sr))
-                b = min(len(data), int(round(min(total, start + seg_len + fade) * sr)))
+                end = min(total, start + seg_len)
+                if end < total - 0.5:
+                    end = max(end - 6.0, cut_at(end))  # 别切到上一段里去
+                b = min(len(data), int(round(min(total, end + fade) * sr)))
+                # 带 2 秒前文：让模型知道「前面在唱什么」，起音更像连续唱下去；出来再把前文裁掉
+                pre = int(2.0 * sr)
+                a_ctx = max(0, a - pre)
                 seg_in, seg_out = parts / ("in%02d.wav" % idx), parts / ("out%02d.wav" % idx)
-                sf.write(str(seg_in), data[a:b], sr)
+                sf.write(str(seg_in), data[a_ctx:b], sr)
                 last = once(seg_in, seg_out)
                 seg, _ = sf.read(str(seg_out), dtype="float32")
                 if getattr(seg, "ndim", 1) > 1:
                     seg = seg[:, 0]
+                lead = a - a_ctx
+                if lead > 0:
+                    seg = seg[lead:]
                 n = min(len(seg), len(data) - a)
                 w = np.ones(n, dtype=np.float32)
                 if a > 0:
@@ -229,7 +254,7 @@ def convert(cfg: dict, source: Path, out: Path, key: int) -> dict:
                 acc[a:a + n] += seg[:n] * w
                 wsum[a:a + n] += w
                 idx += 1
-                start += seg_len
+                start = end
             sf.write(str(out), acc / np.maximum(wsum, 1e-6), sr)
             res = dict(last)
             res["segments"] = idx
@@ -379,12 +404,12 @@ def default_chain(cfg: dict) -> list:
         ch.append("karaoke")
     if cfg.get("dereverb"):
         ch.append("dereverb")
+    # OpenTune 修的是原唱干声的音准：放在换声前，让换声重新生成唱腔和起伏，修音痕迹不会留在成品上
+    if cfg.get("opentune"):
+        ch.append("opentune")
     if cfg.get("pitchFix", True):
         ch.append("pitch")
     ch += ["key", "convert"]
-    # OpenTune 修的是她唱出来的音准（换声后），所以排在 convert 之后
-    if cfg.get("opentune"):
-        ch.append("opentune")
     ch += ["analyze", "mix", "lyrics"]
     return ch
 

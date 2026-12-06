@@ -42,6 +42,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Bili, guessTitle, parseVideoRef } from './bili';
+import { searchYoutube } from './youtube';
 import { Covers } from './covers';
 import { DatasetPrep } from './dataset';
 import { EditWorker, b64, editDir, hasEdit, readEditState, readNpy, writeEditState, type EditOp } from './editor';
@@ -858,9 +859,17 @@ let datasetPrep: DatasetPrep | null = null;
   });
 
   route('/api/dsh-xiaoman-cover/search', ['POST'], async (request) => {
-    const body = await request.json().catch(() => ({})) as { q?: string };
+    const body = await request.json().catch(() => ({})) as { q?: string; source?: string };
     const q = String(body.q ?? '').trim().slice(0, 80);
     if (!q) return json({ ok: false, error: '要搜什么？' }, 400);
+    if (body.source === 'youtube') {
+      try {
+        const hits = await searchYoutube(studio!.setup.python, q, 6);
+        return json({ ok: true, hits: hits.map((h) => ({ ytId: h.id, title: h.title, up: 'YouTube', durationSec: h.duration ?? 0, views: 0, cover: h.thumbs?.[0] ?? '', guess: guessTitle(h.title, q) })) });
+      } catch (e) {
+        return json({ ok: false, error: 'YouTube 搜不到（网络或 yt-dlp 的问题）：' + String((e as Error).message).slice(-160) }, 502);
+      }
+    }
     const ref = parseVideoRef(q);
     if (ref) {
       const info = await bili.info(ref.bvid);
@@ -874,13 +883,14 @@ let datasetPrep: DatasetPrep | null = null;
   });
 
   route('/api/dsh-xiaoman-cover/learn', ['POST'], async (request) => {
-    const body = await request.json().catch(() => ({})) as { bvid?: string; file?: string; page?: number; title?: string; artist?: string; autoplay?: boolean; relearn?: boolean };
+    const body = await request.json().catch(() => ({})) as { bvid?: string; ytId?: string; file?: string; page?: number; title?: string; artist?: string; autoplay?: boolean; relearn?: boolean };
     const local = String(body.file ?? '').trim();
-    const ref = local ? null : parseVideoRef(String(body.bvid ?? ''));
-    if ((!local && !ref) || !learner) return json({ ok: false, error: local ? '找不到这个文件' : '没有 BV 号' }, 400);
+    const ytId = String(body.ytId ?? '').trim();
+    const ref = (local || ytId) ? null : parseVideoRef(String(body.bvid ?? ''));
+    if ((!local && !ytId && !ref) || !learner) return json({ ok: false, error: local ? '找不到这个文件' : ytId ? '没有视频 id' : '没有 BV 号' }, 400);
     const lack = await studio!.check();
     if (lack) return json({ ok: false, error: lack, needs: await studio!.needs() }, 409);
-    const job = learner.learn({ bvid: ref?.bvid ?? '', ...(local ? { file: local } : {}), page: body.page ?? ref?.page ?? 1, title: String(body.title ?? ''), artist: body.artist, autoplay: body.autoplay !== false, relearn: body.relearn === true });
+    const job = learner.learn({ bvid: ref?.bvid ?? '', ...(local ? { file: local } : {}), ...(ytId ? { ytId } : {}), page: body.page ?? ref?.page ?? 1, title: String(body.title ?? ''), artist: body.artist, autoplay: body.autoplay !== false, relearn: body.relearn === true });
     return json({ ok: true, job });
   });
 

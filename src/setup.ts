@@ -36,6 +36,8 @@ const AMD_MIRROR = 'https://mirrors.nju.edu.cn/rocm-pypi';        // domestic mi
 // 这份由我们用官方源码 OPENTUNE_ENABLE_CONTROL_API=ON 编出来，放在 ModelScope 公开模型仓，
 // 源码补丁与构建步骤在仓库 README 里（AGPL 要求）。
 const OPENTUNE_REPO = 'https://modelscope.cn/api/v1/models/xiaomanla2026/opentune-control/repo?Revision=master&FilePath=';
+/** 国际站（modelscope.ai）同一份文件：国内用户先走 .cn，海外慢或失败时自动换 .ai */
+const OPENTUNE_REPO_INTL = 'https://modelscope.ai/api/v1/models/xiaomanla2026/opentune-control/repo?Revision=master&FilePath=';
 const OPENTUNE_FILES: { name: string; size: number }[] = [
   { name: 'OpenTune.exe', size: 39339520 },
   { name: 'OpenTuneOnnxRuntime_1_24_4.dll', size: 17328152 },
@@ -56,6 +58,7 @@ const ASR_MODELS = [
     size: 2473017600,
     urls: [
       'https://modelscope.cn/models/audio-cpp/audio.cpp-gguf/resolve/main/Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-q8_0.gguf',
+      'https://modelscope.ai/models/audio-cpp/audio.cpp-gguf/resolve/main/Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-q8_0.gguf',
       'https://hf-mirror.com/audio-cpp/audio.cpp-gguf/resolve/main/Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-q8_0.gguf',
       'https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-q8_0.gguf',
     ],
@@ -65,6 +68,7 @@ const ASR_MODELS = [
     size: 1142622368,
     urls: [
       'https://modelscope.cn/models/audio-cpp/audio.cpp-gguf/resolve/main/Qwen3-ForcedAligner-0.6B-GGUF/qwen3-forced-aligner-0.6b-q8_0.gguf',
+      'https://modelscope.ai/models/audio-cpp/audio.cpp-gguf/resolve/main/Qwen3-ForcedAligner-0.6B-GGUF/qwen3-forced-aligner-0.6b-q8_0.gguf',
       'https://hf-mirror.com/audio-cpp/audio.cpp-gguf/resolve/main/Qwen3-ForcedAligner-0.6B-GGUF/qwen3-forced-aligner-0.6b-q8_0.gguf',
     ],
   },
@@ -556,8 +560,9 @@ export class Setup {
       await mkdir(expDir, { recursive: true });
       await mkdir(voiceDir, { recursive: true });
       const base = 'https://modelscope.cn/api/v1/models/xiaomanla2026/xiaoman-voice/repo?Revision=master&FilePath=';
-      if (!existsSync(model)) await downloadAny([base + 'model_3000.pt'], model);
-      if (!existsSync(join(expDir, 'config.yaml'))) await downloadAny([base + 'config.yaml'], join(expDir, 'config.yaml'));
+      const baseIntl = 'https://modelscope.ai/api/v1/models/xiaomanla2026/xiaoman-voice/repo?Revision=master&FilePath=';
+      if (!existsSync(model)) await downloadAny([base + 'model_3000.pt', baseIntl + 'model_3000.pt'], model);
+      if (!existsSync(join(expDir, 'config.yaml'))) await downloadAny([base + 'config.yaml', baseIntl + 'config.yaml'], join(expDir, 'config.yaml'));
       if (!existsSync(voiceModel)) { try { await link(model, voiceModel); } catch { await copyFile(model, voiceModel); } }
       if (!existsSync(join(voiceDir, 'voice.json'))) await writeFile(join(voiceDir, 'voice.json'), JSON.stringify({ name: '小满（DDSP-SVC 6.3 · 3000 步）', addedAt: Date.now() }, null, 2));
       return '默认音色装好了（小满）';
@@ -577,7 +582,7 @@ export class Setup {
       const dest = join(dir, f.name);
       if (existsSync(dest) && statSync(dest).size === f.size) { done++; continue; }
       const url = OPENTUNE_REPO + encodeURIComponent(f.name);
-      await downloadTo(url, dest);
+      await downloadAny([url, OPENTUNE_REPO_INTL + encodeURIComponent(f.name)], dest);
       if (!existsSync(dest) || statSync(dest).size !== f.size) throw new Error(`${f.name} 没下完整，再点一次准备`);
       done++;
     }

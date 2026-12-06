@@ -151,7 +151,7 @@ export function App2() {
       <div className="xm-bg" aria-hidden style={bg ? { backgroundImage: `url(${bg})` } : undefined} />
       <div className="xm-views">
         <div className="xm-pane xm-pane-lib" aria-hidden={view !== 'library'}>
-          <Library heroImage={bg} onOpenNow={() => setView('now')} onOpenLearn={(t) => setLearnOpen(t)} onOpenStudio={() => { setTrainOpen(false); setStudioOpen(true); }} onOpenTrain={() => { setStudioOpen(false); setTrainOpen(true); }} />
+          <Library heroImage={bg} pref={pref} onTheme={cycle} onOpenNow={() => setView('now')} onOpenLearn={(t) => setLearnOpen(t)} onOpenStudio={() => { setTrainOpen(false); setStudioOpen(true); }} onOpenTrain={() => { setStudioOpen(false); setTrainOpen(true); }} />
         </div>
         <div className="xm-pane xm-pane-now" aria-hidden={view !== 'now'}>
           <NowPlaying onBack={() => setView('library')} theme={theme} pref={pref} onTheme={cycle} onEdit={(id) => setEditId(id)} />
