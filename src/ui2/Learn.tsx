@@ -111,7 +111,7 @@ export function LearnSheet({ onClose, initialTab }: { onClose: () => void; initi
                 autoFocus
               />
               <button className="xm-btn xm-btn-primary" disabled={busy || !q.trim()} onClick={() => void search()}>
-                {busy ? '找…' : '去 B 站找'}
+                {busy ? '找…' : tab === 'youtube' ? '去 YT 找' : '去 B 站找'}
               </button>
             </div>
             {err ? <div className="xm-warn is-bad">{err}</div> : null}

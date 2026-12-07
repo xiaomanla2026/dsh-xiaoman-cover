@@ -25,7 +25,12 @@ function run(exe: string, args: string[], opts: { cwd?: string } = {}): Promise<
 /** 搜 YouTube（ytsearchN:），ytdlp 指向学歌环境的 python -m yt_dlp */
 export async function searchYoutube(python: string, query: string, n = 6): Promise<YtHit[]> {
   const r = await run(python, ['-m', 'yt_dlp', '--flat-playlist', '--dump-single-json', '--no-warnings', 'ytsearch' + n + ':' + query]);
-  if (r.code !== 0) throw new Error('YouTube 搜索失败：' + (r.err || '').slice(-200));
+  if (r.code !== 0) {
+    const err = (r.err || '').slice(-400);
+    if (/No module named '?yt_dlp'?/i.test(err)) throw new Error('学歌环境里没有 yt-dlp（YouTube 搜索组件）。打开设置 → 一键准备，它会补装；或先改用「B 站找」。');
+    if (/URL open error|timed out|getaddrinfo|Name or service not known|Connection refused|Unable to download|proxy/i.test(err)) throw new Error('连不上 YouTube。国内网络访问 YouTube 需要代理：请先开代理再搜，或改用「B 站找」。');
+    throw new Error('YouTube 搜索失败：' + err.slice(-200));
+  }
   const j = JSON.parse(r.out) as { entries?: Array<Record<string, unknown>> };
   return (j.entries ?? []).map((e) => ({
     id: String(e.id ?? ''),

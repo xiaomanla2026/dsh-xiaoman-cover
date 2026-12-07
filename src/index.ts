@@ -769,9 +769,9 @@ let datasetPrep: DatasetPrep | null = null;
       const cTitle = guess && cArtist && guess[1].trim() === cArtist ? guess[2].trim() : song.title;
       // 没有歌手也能搜：标题够长（>=5 个汉字/字符）时按标题搜，标题匹配就算——
       // 「寂寞寂寞就好」这类独特歌名能搜到原唱专辑图；短名（轻轻）仍生成标题图，免得抓错别人的版本
-      const titleOk = (cTitle ?? '').trim().length >= 5;
       const dur = song.durationSec;
-      const online = cArtist ? await covers.search(cTitle, cArtist, dur).catch(() => null) : (titleOk ? await covers.search(cTitle, '', dur).catch(() => null) : null);
+      // 短歌名也搜：没有歌手字段时按歌名直接找原唱封面（搜到就用，匹配靠 covers.search 内部规则守住）
+      const online = cArtist ? await covers.search(cTitle, cArtist, dur).catch(() => null) : await covers.search(cTitle, '', dur).catch(() => null);
       if (online) {
         await writeFile(onlineCache, online).catch(() => {});
         return jpg(online);

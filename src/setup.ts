@@ -525,9 +525,9 @@ export class Setup {
       if (existsSync(one)) await copyFile(one, join(dir, 'preprocess_one.py'));
       // 4) service dependencies (torch/librosa already exist in the learning environment, don't install again)
       const env = process.env;
-      const probe = await run(this.python, ['-c', 'import fastapi, uvicorn, multipart, torchcrepe, torchfcpe, pyworld, parselmouth, soundfile, resampy, sklearn, transformers, yaml'], env).then(() => true, () => false);
+      const probe = await run(this.python, ['-c', 'import fastapi, uvicorn, multipart, torchcrepe, torchfcpe, pyworld, parselmouth, soundfile, resampy, sklearn, transformers, yaml, yt_dlp'], env).then(() => true, () => false);
       if (!probe) {
-        await run(this.uv, ['pip', 'install', '--python', this.python, 'fastapi', 'uvicorn', 'python-multipart', 'torchcrepe', 'torchfcpe', 'pyworld', 'praat-parselmouth', 'soundfile', 'resampy', 'scikit-learn', 'transformers', 'PyYAML', '--index-url', TSINGHUA], env);
+        await run(this.uv, ['pip', 'install', '--python', this.python, 'fastapi', 'uvicorn', 'python-multipart', 'torchcrepe', 'torchfcpe', 'pyworld', 'praat-parselmouth', 'soundfile', 'resampy', 'scikit-learn', 'transformers', 'PyYAML', 'yt-dlp', '--index-url', TSINGHUA], env);
       }
       // 5) the source imports (which means the pretrained paths are right)
       await run(this.python, ['-c', 'import ddsp.vocoder, reflow.vocoder'], { ...env, cwd: dir, PYTHONPATH: dir });

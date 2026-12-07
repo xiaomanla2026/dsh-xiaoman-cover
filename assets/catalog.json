@@ -1333,6 +1333,12 @@
       "why": "找到对的歌词并对上时间，播放时逐字亮。"
     },
     {
+      "id": "opentune",
+      "name": "OpenTune 修音准",
+      "optional": true,
+      "why": "把跑调的音拉回准星（真改干声，不是只记一笔）。默认配方不跑，想唱得更准就把它加进链路。"
+    },
+    {
       "id": "pitch",
       "name": "修音高",
       "optional": true,

@@ -146,7 +146,6 @@ export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio, onOpe
           <option value="recent">最近学会</option>
           <option value="name">按歌名</option>
         </select>
-        <button className="xm-btn xm-btn-sm" onClick={onTheme} title="跟随 DSH / 白天 / 雨夜，点一下切一档">{pref === 'auto' ? '🕒 跟随 DSH' : pref === 'day' ? '☀ 白天' : '🌙 雨夜'}</button>
         <button className={'xm-btn xm-btn-sm xm-btn-primary' + (songs && songs.length === 0 ? ' xm-learn-hint' : '')} onClick={() => onOpenLearn('bili')}>＋ 学一首</button>
         <button className="xm-btn xm-btn-sm" onClick={() => onOpenStudio()}>设置</button>
       </div>
