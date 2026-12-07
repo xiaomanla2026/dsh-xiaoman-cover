@@ -1,6 +1,6 @@
 # bridge —— 换声桥（默认引擎：官方 DDSP-SVC 6.3）
 
-dsh-sing 学歌的最后一步「把唱的人换成你的音色」，不是插件自己跑的，而是 POST 给本机一个 HTTP 服务。这里就是那个桥（Node 常驻 + Python 引擎），零 npm 依赖。
+小满的歌（dsh-xiaoman-cover）学歌的最后一步「把唱的人换成你的音色」，不是插件自己跑的，而是 POST 给本机一个 HTTP 服务。这里就是那个桥（Node 常驻 + Python 引擎），零 npm 依赖。
 
 ## 它是什么
 
@@ -45,9 +45,12 @@ node server.mjs
 ## 自检
 
 ```bash
-curl http://127.0.0.1:9881/health
+TOKEN=$(cat token)
+curl -H "x-svc-token: $TOKEN" http://127.0.0.1:9881/health
 # {"ready":true,"engine":"ddsp63","ckpt":"…","engineWarm":false}
 ```
+
+`token` 文件在同目录，由插件首次启动时生成；不带 `x-svc-token` 的请求会被 401 拒绝。`/health` 也建议带，好排查有没有被别的东西占了端口。
 
 `engineWarm:false` 是正常的，模型还没加载；第一次 `/convert` 会把它拉起来。
 

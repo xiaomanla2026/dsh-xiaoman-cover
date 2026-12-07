@@ -1,9 +1,9 @@
 {
   "name": "dsh-xiaoman-cover",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "在 DSH 里点歌学翻唱：给 B 站视频、本地音频或 YouTube，自动分离人声、修音准、修音高、换成她的声音、混音出成品，全程本机 GPU。AMD 显卡（ROCm）和 NVIDIA（CUDA）都能跑；能用自己的干声训练音色，支持 QQ 群点歌，链路和配方可自定义。",
   "type": "module",
-  "license": "AGPL-3.0-only",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "author": "xiaoman",
   "contributors": [
     "luckui (original dsh-singinglab, the project this one grew out of)"

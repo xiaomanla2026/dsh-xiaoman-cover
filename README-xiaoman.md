@@ -4,15 +4,15 @@
 
 ## 装法
 
-在 DSH 的 profile 目录 `F:/Users/Administrator/.dsh/profiles/desktop`：
+在 DSH 的 profile 目录（`<你的 DSH 数据目录>/profiles/desktop`）：
 
 ```jsonc
 // package.json
-"dependencies": { "dsh-xiaoman-cover": "link:F:/Xiaoman/tools/dsh-sing-xiaoman" },
+"dependencies": { "dsh-xiaoman-cover": "link:<本插件源码目录>" },
 "dsh": { "profile": { "bundles": [ /* … */ "dsh-xiaoman-cover" ] } }
 ```
 
-`node_modules/dsh-xiaoman-cover` 是 junction → 本目录（`F:/Xiaoman/tools/dsh-sing-xiaoman`）。
+`node_modules/dsh-xiaoman-cover` 是 junction → 本目录。
 
 - 原版整包备份：`node_modules/dsh-singinglab.bak-20261129`
 - 旧 junction 备份：`node_modules/dsh-singinglab.bak-junction-20261129`
