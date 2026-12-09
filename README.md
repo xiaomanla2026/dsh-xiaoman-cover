@@ -360,6 +360,12 @@ pnpm add link:../你的路径/dsh-xiaoman-cover
 
 ---
 
+## 更新记录
+
+- **0.1.3**（2026-12-09）：只补文档——把 0.1.2 的更新说明补进来，无功能变化。
+- **0.1.2**（2026-12-09）：支持 DSH 0.2.3。HTTP 路由对两种宿主都兼容（0.2.2 的 `connection.fetch` / 0.2.3 的 `webServer`），两种注册方式都执行宿主准入检查（`peer.principal.kind === 'owner'`）；歌词对齐改用重采样后的采样率（`prepare.py` 的 `SR`）。
+- **0.1.1**（2026-12-07）：文档与插件现状对齐（AMD/显存/耗时/桥鉴权说明）；许可换成 PolyForm Noncommercial。
+
 ## 许可与来路
 
 本插件 **PolyForm Noncommercial 1.0.0**（见 [LICENSE](./LICENSE)）：个人学习、研究、爱好、非营利组织可免费使用、修改、再分发；不允许商业用途或收费分发。再分发时请保留许可并标明本仓库地址。
