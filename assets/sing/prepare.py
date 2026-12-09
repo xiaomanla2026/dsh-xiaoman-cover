@@ -661,7 +661,7 @@ def main() -> None:
 
     t = time.time()
     if on("lyrics") and not a.no_lyrics:
-        lines, found = run_lyrics(cfg, a, dry, orig_sr)
+        lines, found = run_lyrics(cfg, a, dry, SR)
         times["lyrics"] = round(time.time() - t, 1)
     else:
         lines, found = [], {"found": False, "reason": "歌词留到学完再补（不挡播放）"}

@@ -56,7 +56,20 @@ import { Library, cleanTitle, validId } from './library';
 import { readTelemetry, reportInstallOnce, writeTelemetry } from './telemetry';
 
 export const name = 'dsh-xiaoman-cover';
+/**
+ * 依旧 inject ['connection']：0.2.2 及以前宿主原生提供；
+ * 0.2.3+ 宿主没有这个服务了，由 dsh-connection-bridge（同目录安装）基于 webServer 补回来。
+ * route() 里也保留了 webServer 直连分支，桥没装时也能直接注册。
+ */
 export const inject = ['connection'];
+
+type WsRegisterOpts = {
+  kind: 'exact' | 'prefix';
+  auth: 'required' | 'none';
+  path: string;
+  handler: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, peer?: { principal?: { kind?: string } }) => Promise<void> | void;
+};
+type WsService = { register(opts: WsRegisterOpts): () => void };
 
 /**
  * 桥只认 exp 目录下的 ckpt，且加载时要同目录的 config.yaml。
@@ -411,20 +424,73 @@ let datasetPrep: DatasetPrep | null = null;
     }
   };
 
-  const route = (path: string, methods: string[], fetch: (request: Request) => Response | Promise<Response>) =>
-    ctx.effect(() => ctx.connection.fetch.register({
-      path, methods, requestBody: 'buffered',
-      fetch: async (request) => {
-        const denied = denyByHost(request);
-        if (denied) return json({ ok: false, error: 'unauthorized' }, denied);
-        await ready;
-        try {
-          return await fetch(request);
-        } catch (err) {
-          return json({ ok: false, error: (err as Error).message }, 500);
-        }
-      },
-    }), `dsh-xiaoman-cover ${path}`);
+  const hostConn = ctx.get('connection') as HostConnection | undefined;
+  const webServer = ctx.get('webServer') as WsService | undefined;
+
+  const route = (path: string, methods: string[], fetch: (request: Request) => Response | Promise<Response>) => {
+    // 0.2.2 及以前：connection.fetch.register（Fetch 风格）
+    if (hostConn?.fetch && typeof hostConn.fetch.register === 'function') {
+      return ctx.effect(() => hostConn.fetch.register({
+        path, methods, requestBody: 'buffered',
+        fetch: async (request) => {
+          const denied = denyByHost(request);
+          if (denied) return json({ ok: false, error: 'unauthorized' }, denied);
+          await ready;
+          try {
+            return await fetch(request);
+          } catch (err) {
+            return json({ ok: false, error: (err as Error).message }, 500);
+          }
+        },
+      }), `dsh-xiaoman-cover ${path}`);
+    }
+    // 0.2.3 起：webServer.register（Node http 风格），准入由宿主 auth:'required' + peer.principal 负责
+    if (webServer && typeof webServer.register === 'function') {
+      return ctx.effect(() => webServer.register({
+        kind: 'exact',
+        auth: 'required',
+        path,
+        handler: async (nreq, nres, peer) => {
+          try {
+            if (peer?.principal?.kind && peer.principal.kind !== 'owner') {
+              nres.writeHead(403, { 'content-type': 'application/json' });
+              nres.end(JSON.stringify({ ok: false, error: 'unauthorized' }));
+              return;
+            }
+            const method = (nreq.method ?? 'GET').toUpperCase();
+            if (!methods.map((m) => m.toUpperCase()).includes(method)) {
+              nres.writeHead(405);
+              nres.end();
+              return;
+            }
+            const chunks: Buffer[] = [];
+            for await (const chunk of nreq) chunks.push(Buffer.from(chunk));
+            const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
+            const hostHeader = nreq.headers.host ?? '127.0.0.1';
+            const origin = `http://${hostHeader}`;
+            const request = new Request(`${origin}${nreq.url || path}`, {
+              method,
+              headers: Object.fromEntries(Object.entries(nreq.headers).filter(([, v]) => typeof v === 'string')) as Record<string, string>,
+              body: body && method !== 'GET' && method !== 'HEAD' ? body : undefined,
+            });
+            await ready;
+            const response = await fetch(request);
+            const headers: Record<string, string> = {};
+            response.headers.forEach((value, key) => { headers[key] = value; });
+            nres.writeHead(response.status, headers);
+            nres.end(Buffer.from(await response.arrayBuffer()));
+          } catch (err) {
+            nres.writeHead(500, { 'content-type': 'application/json' });
+            nres.end(JSON.stringify({ ok: false, error: (err as Error).message }));
+          }
+        },
+      }), `dsh-xiaoman-cover ${path}`);
+    }
+    // 两个服务都没有：跳过注册，别让整个插件崩掉
+    console.warn(`[dsh-xiaoman-cover] 宿主没有 connection/webServer 服务，路由 ${path} 未注册`);
+    return () => {};
+  };
+
   const idOf = (request: Request) => new URL(request.url).searchParams.get('id');
 
   route('/api/dsh-xiaoman-cover/library', ['GET'], async () => json({ ok: true, songs: await library.list() }));
