@@ -113,7 +113,10 @@ export function hostDenied(connection: HostConnection | undefined, request: Requ
   if (!connection) return 403;
   try {
     if (typeof connection.requestRejection === 'function') return connection.requestRejection(request) || undefined;
-    if (typeof connection.admit === 'function') return undefined;
+    if (typeof connection.admit === 'function') {
+      const r = connection.admit(request) as { rejection?: number } | undefined;
+      return r ? r.rejection : 403;
+    }
   } catch {
     return 403;
   }

@@ -12,11 +12,12 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { createReadStream, createWriteStream, existsSync, openSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, openSync, readSync, closeSync, readFileSync, statSync } from 'node:fs';
 import { chmod, copyFile, cp, link, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 
 export type StepState = 'pending' | 'running' | 'done' | 'failed' | 'skipped';
 export interface SetupStep { id: string; name: string; state: StepState; detail?: string; sec?: number }
@@ -38,13 +39,29 @@ const AMD_MIRROR = 'https://mirrors.nju.edu.cn/rocm-pypi';        // domestic mi
 const OPENTUNE_REPO = 'https://modelscope.cn/api/v1/models/xiaomanla2026/opentune-control/repo?Revision=master&FilePath=';
 /** 国际站（modelscope.ai）同一份文件：国内用户先走 .cn，海外慢或失败时自动换 .ai */
 const OPENTUNE_REPO_INTL = 'https://modelscope.ai/api/v1/models/xiaomanla2026/opentune-control/repo?Revision=master&FilePath=';
-const OPENTUNE_FILES: { name: string; size: number }[] = [
-  { name: 'OpenTune.exe', size: 39339520 },
-  { name: 'OpenTuneOnnxRuntime_1_24_4.dll', size: 17328152 },
-  { name: 'DirectML.dll', size: 18527776 },
-  { name: 'fcpe.onnx', size: 43340548 },
-  { name: 'hifigan.onnx', size: 56616643 },
+const OPENTUNE_FILES: { name: string; size: number; sha256?: string }[] = [
+  { name: 'OpenTune.exe', size: 39339520, sha256: 'ad4919ba321d2bb278d41fa8453c83d4958809e9e7f2f0705fc43c9f8f470fc9' },
+  { name: 'OpenTuneOnnxRuntime_1_24_4.dll', size: 17328152, sha256: 'e7eedec6a6f26dc39dc948276a75ef6d2bee3fff944d874ceed0bbd3b97bff40' },
+  { name: 'DirectML.dll', size: 18527776, sha256: '9c9e6d822561c6c41b90e6994b3e8857cf1d66dbfb1e0c4c799c7c89b4e92da1' },
+  { name: 'fcpe.onnx', size: 43340548, sha256: '013b507acd406de122b61ee497300ac6be082511101bc2136b886e48d9737e5d' },
+  { name: 'hifigan.onnx', size: 56616643, sha256: 'b297c0c790dbcfe6b2123d87cc20bf8718969f91ffa3170a198c8fb53686155d' },
 ];
+
+/** 校验一个已存在的文件：大小必须对；给了 sha256 就再验内容（`.pt`/`.onnx` 这类会被反序列化的产物，光验大小防不住镜像劫持或篡改）。 */
+function verifyFile(p: string, size: number, sha256?: string): boolean {
+  if (!existsSync(p) || statSync(p).size !== size) return false;
+  if (!sha256) return true;
+  const h = createHash('sha256');
+  const fd = openSync(p, 'r');
+  try {
+    const buf = Buffer.alloc(4 * 1024 * 1024);
+    let n: number;
+    while ((n = readSync(fd, buf, 0, buf.length, null)) > 0) h.update(buf.subarray(0, n));
+  } finally {
+    closeSync(fd);
+  }
+  return h.digest('hex') === sha256;
+}
 
 const AUDIOCPP_URLS = [
   'https://ghfast.top/https://github.com/0xShug0/audio.cpp/releases/download/v0.9.6/audio-v0.9.6-bin-windows-x64-vulkan.zip',
@@ -575,15 +592,15 @@ export class Setup {
     if (process.platform !== 'win32') return { detail: 'OpenTune 只提供 Windows 版本，这台机器跳过', state: 'skipped' };
     const dir = join(this.home, 'opentune');
     const exe = join(dir, 'OpenTune.exe');
-    if (existsSync(exe) && statSync(exe).size === OPENTUNE_FILES[0].size) return '已经装好了';
+    if (verifyFile(exe, OPENTUNE_FILES[0].size, OPENTUNE_FILES[0].sha256)) return '已经装好了';
     await mkdir(dir, { recursive: true });
     let done = 0;
     for (const f of OPENTUNE_FILES) {
       const dest = join(dir, f.name);
-      if (existsSync(dest) && statSync(dest).size === f.size) { done++; continue; }
+      if (verifyFile(dest, f.size, f.sha256)) { done++; continue; }
       const url = OPENTUNE_REPO + encodeURIComponent(f.name);
       await downloadAny([url, OPENTUNE_REPO_INTL + encodeURIComponent(f.name)], dest);
-      if (!existsSync(dest) || statSync(dest).size !== f.size) throw new Error(`${f.name} 没下完整，再点一次准备`);
+      if (!verifyFile(dest, f.size, f.sha256)) throw new Error(`${f.name} 校验没过（大小或 sha256 不对），删掉重下`);
       done++;
     }
     return `装好了 ${done} 个文件：${dir}`;

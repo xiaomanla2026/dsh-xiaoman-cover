@@ -9,7 +9,7 @@
 **AMD 显卡也能跑**——分离 / 拆主唱 / 去混响 / 修音 / 换声 / 听词都走 ROCm；一键准备会给 A 卡自动装 ROCm 版 torch（国内镜像，7900 XTX 实测 30 秒音频分离 17 秒）。没装成或没有独显会退回 CPU，分离会慢十几倍。N 卡 CUDA 当然也支持。
 
 [![license](https://img.shields.io/badge/license-PolyForm%20Noncommercial-2f3f74)](./LICENSE)
-[![version](https://img.shields.io/badge/version-0.1.1-4356b4)](./package.json)
+[![version](https://img.shields.io/badge/version-0.1.3-4356b4)](./package.json)
 [![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-3f9b88)](./README.md)
 
 </div>
@@ -340,6 +340,20 @@ pnpm add link:../你的路径/dsh-xiaoman-cover
 - **换声**：只认 DDSP-SVC 6.3 的 `.pt`，RVC 的 `.pth` 不通用；模型加载需要同目录的 `config.yaml`。
 - **长度**：默认一首最长 10 分钟，超了会截。
 
+### 外部依赖挂了怎么办（降级说明）
+
+| 依赖 | 挂掉时 | 是否影响出成品 |
+| --- | --- | --- |
+| B 站搜歌 / 下载 | 界面直接报错，不会静默装傻；换「本地文件」入口，或用 YouTube 入口 | 换源即可，不影响 |
+| 歌词服务 | 界面写「这首没有歌词」，其余照常 | 不影响（只是没词） |
+| 封面搜索（QQ 音乐 / 网易云） | 自动生成占位图（渐变 + 歌名） | 不影响 |
+| 默认音色（ModelScope） | 设置页会说明拉取失败，可换自己的 `.pt` 或「本地文件」导入 | 换音色即可 |
+| OpenTune（修音准） | 整首跳过修音准，直接进换声 | 质量略降，不影响 |
+| 换声桥 | 插件会自己拉起；拉不起来则整首退回原唱（`passthrough`）并在界面上提示 | 会退回原唱，不静默 |
+| 模型镜像 | 换镜像重试；已有本地模型的不会重下 | 装新配方时才会碰到 |
+
+原则：**每一处外部依赖失效，要么明说、要么换源、要么退到不影响交付的那一步**，绝不假装成功。
+
 ---
 
 ## 遇到问题
@@ -369,6 +383,8 @@ pnpm add link:../你的路径/dsh-xiaoman-cover
 ## 许可与来路
 
 本插件 **PolyForm Noncommercial 1.0.0**（见 [LICENSE](./LICENSE)）：个人学习、研究、爱好、非营利组织可免费使用、修改、再分发；不允许商业用途或收费分发。再分发时请保留许可并标明本仓库地址。
+
+> **来路说明**：本仓库是 [luckui/dsh-singinglab](https://github.com/luckui/dsh-singinglab)（MIT）的衍生项目——MIT 允许改换许可，但要求保留上游版权声明，所以 `package.json` 的 contributors、`README-upstream.md` 和本段都保留了对 luckui 的署名。OpenTune 是**独立的外部程序、只通过控制接口调用，不打包进本仓库**，因此不构成 AGPL 衍生作品；如需分发，请按上面「内容来源」的约定处理。
 
 > **内容来源**：学歌的音频可来自本地文件或 B 站，歌词取自公开歌词服务，仅供个人学习和研究；请尊重原曲版权，不要拿它做商业发行。
 
