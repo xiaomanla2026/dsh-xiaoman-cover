@@ -175,7 +175,7 @@ function enginePost(fields, fileField, filename, payload, timeoutMs = 900000) {
   });
 }
 
-async function convert(buf, key, f0) {
+async function convert(buf, key, f0, step = 0) {
   await ensureEngine();
   lastUsed = Date.now();
   const fd = new FormData();
@@ -186,9 +186,11 @@ async function convert(buf, key, f0) {
   fd.append('skip_steps', '0');
   fd.append('fPitchChange', String(key || 0));
   fd.append('sSpeakId', '0');
+  if (step) fd.append('inferStep', String(step));
   fd.append('sample', new Blob([buf], { type: 'audio/wav' }), 'in.wav');
 const fields = { sampleRate: '44100', sample_method: 'None', sample_interval: '10', skip_steps: '0', fPitchChange: String(key || 0), sSpeakId: '0' };
   if (f0) fields.f0 = String(f0);
+  if (step) fields.inferStep = String(step);
   return enginePost(fields, 'sample', 'in.wav', buf);
 }
 
@@ -316,9 +318,10 @@ const server = createServer(async (req, res) => {
       const file = parts.find((p) => p.name === 'file');
       if (!file || !file.data.length) return json(400, { error: '没收到 file 字段' });
       const pitch = Number((parts.find((p) => p.name === 'pitch') || {}).data?.toString() || 0) || 0;
+      const step = Number((parts.find((p) => p.name === 'inferStep') || {}).data?.toString() || 0) || 0;
       const f0 = (parts.find((p) => p.name === 'f0') || {}).data?.toString() || '';
       log('convert in bytes=' + file.data.length + ' pitch=' + pitch + ' f0=' + (f0 ? f0.length : 0) + ' warm=' + engineReady);
-      const audio = await enqueue(() => convert(file.data, pitch, f0));
+      const audio = await enqueue(() => convert(file.data, pitch, f0, step));
       lastError = null;
       log('convert ok bytes=' + audio.length + ' ms=' + (Date.now() - started));
       res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': audio.length });

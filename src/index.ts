@@ -31,7 +31,7 @@
  * Data directory: DSH_HOME/dsh-xiaoman-cover. The library directory defaults to songs inside it; more directories can be added in settings (read-only).
  */
 
-import { createReadStream, createWriteStream, existsSync, readdirSync, statSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 
 /** 正在后台补歌词的歌 id：避免打开播放页时反复起进程 */
 const lyricsFilling = new Set<string>();
@@ -173,6 +173,12 @@ export interface ToolPaths {
 
 /** ../assets next to lib/index.js */
 const assetsDir = fileURLToPath(new URL('../assets/', import.meta.url));
+
+/** 引擎版本：三处（插件 / 桌面 / 独立点歌服务）都读 assets/engine-version.json，不各写各的 */
+const ENGINE_VERSION = (() => {
+  try { return String((JSON.parse(readFileSync(join(assetsDir, 'engine-version.json'), 'utf-8')) as { engine?: string }).engine || 'unknown'); }
+  catch { return 'unknown'; }
+})();
 /** song-learning engine (inference code for MSST / Applio, the open-source part given to outsiders): ../engine next to lib/index.js */
 const engineDir = fileURLToPath(new URL('../engine/', import.meta.url));
 
@@ -213,7 +219,7 @@ const DEFAULTS: Settings = { libraries: [], python: '', config: '', remote: '', 
 
 // 2026-12-03 改名为 dsh-xiaoman-cover：用自己的家目录；DSH_SING_HOME 可以覆盖。
 const dataDir = (() => {
-  const override = process.env.DSH_SING_HOME;
+  const override = process.env.XIAOMAN_SING_HOME || process.env.DSH_SING_HOME;
   if (override) return override;
   const root = process.env.DSH_HOME ?? join(homedir(), '.dsh');
   return join(root, 'dsh-xiaoman-cover');
@@ -495,6 +501,8 @@ let datasetPrep: DatasetPrep | null = null;
   };
 
   const idOf = (request: Request) => new URL(request.url).searchParams.get('id');
+
+  route('/api/dsh-xiaoman-cover/status', ['GET'], async () => json({ ok: true, engineVersion: ENGINE_VERSION, dataDir }));
 
   route('/api/dsh-xiaoman-cover/library', ['GET'], async () => json({ ok: true, songs: await library.list() }));
 
