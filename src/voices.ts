@@ -4,7 +4,10 @@
  * Drag a file onto the web page to import; can also import from a path on the computer (for her inside DSH: when the user says "use this model", she hands over the path).
  */
 
-import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { basename, join, resolve, sep } from 'node:path';
 
 export interface Voice {
@@ -65,6 +68,43 @@ export class Voices {
     if (!dir) throw new Error('声音 id 不合法');
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, kind === 'model' ? 'model.pth' : 'model.index'), bytes);
+    const metaFile = join(dir, 'voice.json');
+    const meta = await readFile(metaFile, 'utf8').then(JSON.parse).catch(() => ({ name: name.replace(/\.(pth|index)$/i, ''), addedAt: Date.now() }));
+    await writeFile(metaFile, JSON.stringify(meta, null, 2));
+    return vid;
+  }
+
+  /**
+   * web upload, streamed: a 1 GB voice model must not sit in memory first (request.arrayBuffer() would).
+   * Writes straight to <dir>/model.* via a .part file; over 2 GB or under 1 KB is rejected and cleaned up.
+   */
+  async putStream(id: string | null, name: string, kind: 'model' | 'index', body: ReadableStream<Uint8Array>): Promise<string> {
+    let vid = this.newId(name);
+    if (id) {
+      if (!voicePath(this.dir, id)) throw new Error('声音 id 不合法');
+      vid = id;
+    }
+    const dir = voicePath(this.dir, vid);
+    if (!dir) throw new Error('声音 id 不合法');
+    await mkdir(dir, { recursive: true });
+    const dest = join(dir, kind === 'model' ? 'model.pth' : 'model.index');
+    const tmp = dest + '.part';
+    let n = 0;
+    try {
+      const stream = Readable.fromWeb(body as Parameters<typeof Readable.fromWeb>[0]);
+      await pipeline(stream, async function* (src: AsyncIterable<Buffer>) {
+        for await (const chunk of src) {
+          n += chunk.length;
+          if (n > 2_000_000_000) throw new Error('文件太大了（音色模型一般不到 1 GB）');
+          yield chunk;
+        }
+      }, createWriteStream(tmp));
+      if (n < 1000) throw new Error('文件是空的');
+      await rename(tmp, dest);
+    } catch (e) {
+      await rm(tmp, { force: true }).catch(() => undefined);
+      throw e;
+    }
     const metaFile = join(dir, 'voice.json');
     const meta = await readFile(metaFile, 'utf8').then(JSON.parse).catch(() => ({ name: name.replace(/\.(pth|index)$/i, ''), addedAt: Date.now() }));
     await writeFile(metaFile, JSON.stringify(meta, null, 2));

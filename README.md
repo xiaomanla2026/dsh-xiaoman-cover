@@ -386,7 +386,7 @@ pnpm add link:../你的路径/dsh-xiaoman-cover
 
 本插件 **PolyForm Noncommercial 1.0.0**（见 [LICENSE](./LICENSE)）：个人学习、研究、爱好、非营利组织可免费使用、修改、再分发；不允许商业用途或收费分发。再分发时请保留许可并标明本仓库地址。
 
-> **来路说明**：本仓库是 [luckui/dsh-singinglab](https://github.com/luckui/dsh-singinglab)（MIT）的衍生项目——MIT 允许改换许可，但要求保留上游版权声明，所以 `package.json` 的 contributors、`README-upstream.md` 和本段都保留了对 luckui 的署名。OpenTune 是**独立的外部程序、只通过控制接口调用，不打包进本仓库**，因此不构成 AGPL 衍生作品；如需分发，请按上面「内容来源」的约定处理。
+> **来路说明**：本仓库是 [luckui/dsh-singinglab](https://github.com/luckui/dsh-singinglab)（MIT）的衍生项目——MIT 允许改换许可，但要求保留上游版权声明，所以 `package.json` 的 contributors、`README-upstream.md` 和本段都保留了对 luckui 的署名。OpenTune 是**可选的外部程序（AGPL-3.0）**：不打包进本仓库代码；「一键准备」下载的二进制是开启 Control API 的构建，源码来自 [YuFeng926/OpenTune](https://github.com/YuFeng926/OpenTune)，构建参数为 `-DOPENTUNE_ENABLE_CONTROL_API=ON`。**不想装它完全可以**：设置里把修音准步骤关掉，学歌照常出成品（质量略降）。若本仓库分发任何修改过的 OpenTune 构建，相应源码补丁会放在 `docs/opentune/` 一并以 AGPL-3.0 提供。
 
 > **内容来源**：学歌的音频可来自本地文件或 B 站，歌词取自公开歌词服务，仅供个人学习和研究；请尊重原曲版权，不要拿它做商业发行。
 

@@ -817,7 +817,7 @@ async function chunkedDownload(url: string, dest: string): Promise<boolean> {
   let total = 0;
   try {
     const out = await run('curl', ['-sIL', '--connect-timeout', '15', url], process.env);
-    const m = out.match(/content-length:s*(d+)/i);
+    const m = out.match(/content-length:\s*(\d+)/i);
     if (m) total = Number(m[1]);
   } catch {
     return false;

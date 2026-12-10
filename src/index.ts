@@ -1135,10 +1135,15 @@ let datasetPrep: DatasetPrep | null = null;
     const name = (q.get('name') ?? 'voice').slice(0, 80);
     const len = Number(request.headers.get('content-length') ?? 0);
     if (len > 2_000_000_000) return json({ ok: false, error: '文件太大了（音色模型一般不到 1 GB）' }, 413);
-    const bytes = new Uint8Array(await request.arrayBuffer());
-    if (bytes.length > 2_000_000_000) return json({ ok: false, error: '文件太大了' }, 413);
-    if (bytes.length < 1000) return json({ ok: false, error: '文件是空的' }, 400);
-    const id = await studio!.voices.put(q.get('id'), name, kind, bytes);
+    const body = request.body;
+    if (!body) return json({ ok: false, error: '没收到文件' }, 400);
+    // 流式落盘：1 GB 的 .pth 不能先整个读进内存
+    let id: string;
+    try {
+      id = await studio!.voices.putStream(q.get('id'), name, kind, body);
+    } catch (e) {
+      return json({ ok: false, error: e instanceof Error ? e.message : '音色写入失败' }, 400);
+    }
     if (kind === 'model' && !settings.voice) { settings = normalize({ ...settings, voice: id }); await save(); }
     return json({ ok: true, id });
   });

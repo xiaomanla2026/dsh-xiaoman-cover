@@ -12,3 +12,6 @@ tmp/
 
 # 桥调用凭据（运行时生成，绝不入库）
 bridge/token
+
+# 内部改动记录，含开发机路径，不公开
+README-xiaoman.md
