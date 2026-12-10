@@ -9,3 +9,6 @@ __pycache__/
 # 本地测试产物
 tmp/
 *.tgz
+
+# 桥调用凭据（运行时生成，绝不入库）
+bridge/token
