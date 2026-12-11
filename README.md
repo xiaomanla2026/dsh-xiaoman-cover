@@ -9,7 +9,7 @@
 **AMD 显卡也能跑**——分离 / 拆主唱 / 去混响 / 修音 / 换声 / 听词都走 ROCm；一键准备会给 A 卡自动装 ROCm 版 torch（国内镜像，7900 XTX 实测 30 秒音频分离 17 秒）。没装成或没有独显会退回 CPU，分离会慢十几倍。N 卡 CUDA 当然也支持。
 
 [![license](https://img.shields.io/badge/license-PolyForm%20Noncommercial-2f3f74)](./LICENSE)
-[![version](https://img.shields.io/badge/version-0.1.3-4356b4)](./package.json)
+[![version](https://img.shields.io/badge/version-0.1.5-4356b4)](./package.json)
 [![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-3f9b88)](./README.md)
 
 </div>
@@ -349,6 +349,7 @@ pnpm add link:../你的路径/dsh-xiaoman-cover
 | 封面搜索（QQ 音乐 / 网易云） | 自动生成占位图（渐变 + 歌名） | 不影响 |
 | 默认音色（ModelScope） | 设置页会说明拉取失败，可换自己的 `.pt` 或「本地文件」导入 | 换音色即可 |
 | OpenTune（修音准） | 整首跳过修音准，直接进换声 | 质量略降，不影响 |
+| OpenTune 在 Linux | OpenTune 只有 Windows 版，Linux 上自动跳过修音（进度里标 skipped） | 质量略降，不影响 |
 | 换声桥 | 插件会自己拉起；拉不起来则整首退回原唱（`passthrough`）并在界面上提示 | 会退回原唱，不静默 |
 | 模型镜像 | 换镜像重试；已有本地模型的不会重下 | 装新配方时才会碰到 |
 | ffmpeg / ffprobe | 启动时检测：缺了「一键准备」会先装（BtbN 构建，走镜像）；运行时缺则界面明说「没装 ffmpeg」，学歌/剪辑/修音直接停，不会产出坏文件 | 装它即可 |
@@ -379,6 +380,8 @@ pnpm add link:../你的路径/dsh-xiaoman-cover
 
 ## 更新记录
 
+- **0.1.5**（2026-12-12）：支持 Linux（换声链路修复、frazer 分离模型、QQ LRC 歌词、选歌器、桥 `/reload` 白名单）；加 RDNA2（6000 系）提示——Windows 上 ROCm 是实验性支持，学歌可能驱动崩溃或重启。
+- **0.1.4**（2026-12-11）：修宿主准入与下载校验缺漏；桥支持 `step` 参数（inferStep 透传）、HOME 统一（XIAOMAN_SING_HOME / DSH_SING_HOME）、引擎版本 0.2.0 上报（/health 的 engineVersion）。
 - **0.1.3**（2026-12-09）：只补文档——把 0.1.2 的更新说明补进来，无功能变化。
 - **0.1.2**（2026-12-09）：支持 DSH 0.2.3。HTTP 路由对两种宿主都兼容（0.2.2 的 `connection.fetch` / 0.2.3 的 `webServer`），两种注册方式都执行宿主准入检查（`peer.principal.kind === 'owner'`）；歌词对齐改用重采样后的采样率（`prepare.py` 的 `SR`）。
 - **0.1.1**（2026-12-07）：文档与插件现状对齐（AMD/显存/耗时/桥鉴权说明）；许可换成 PolyForm Noncommercial。

@@ -10,7 +10,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { buildConfig, modelsFor, msstComplete, resolveRecipe, type RecipeChoice } from './recipe';
-import { Setup } from './setup';
+import { ASR_CLI_NAME, Setup } from './setup';
 import { Shelf, type Catalog } from './shelf';
 import { Voices, type Voice } from './voices';
 import type { Plan } from './learner';
@@ -51,7 +51,7 @@ export class Studio {
       const p = this.settings().paths ?? {};
       const asr = (name: string) => join(dataDir, 'asr', name);
       return {
-        cli: p.asrCli?.trim() || asr('audiocpp_cli.exe'),
+        cli: p.asrCli?.trim() || asr(ASR_CLI_NAME),
         model: p.asrModel?.trim() || asr('qwen3-asr-1.7b-q8_0.gguf'),
         aligner: p.asrAligner?.trim() || asr('qwen3-forced-aligner-0.6b-q8_0.gguf'),
       };
@@ -311,7 +311,7 @@ export class Studio {
     const p = this.settings().paths ?? {};
     const asrBase = this.settings().paths?.installDir?.trim() ? join(this.settings().paths!.installDir.trim(), 'asr') : join(this.setup.root, '..', 'asr');
     const asr = (name: string) => join(asrBase, name);
-    const cli = p.asrCli?.trim() || asr('audiocpp_cli.exe');
+    const cli = p.asrCli?.trim() || asr(ASR_CLI_NAME);
     const model = p.asrModel?.trim() || asr('qwen3-asr-1.7b-q8_0.gguf');
     const aligner = p.asrAligner?.trim() || asr('qwen3-forced-aligner-0.6b-q8_0.gguf');
     const missing = [cli, model, aligner].filter((f) => !existsSync(f));

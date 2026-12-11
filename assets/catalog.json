@@ -1374,7 +1374,7 @@
       "note": "质量最好，推荐。",
       "use": {
         "separate": "logic-roformer",
-        "karaoke": "kara-becruily",
+        "karaoke": "kara-frazer",
         "dereverb": "derev-anvuew",
         "lyrics": "whisper-large-v3",
         "pitch": true,
@@ -1404,7 +1404,7 @@
       "note": "低配友好，省显存，不带歌词；换声 75 秒一段，8G 显卡也能整首换。",
       "use": {
         "separate": "sep-anvuew",
-        "karaoke": "kara-becruily",
+        "karaoke": "kara-frazer",
         "dereverb": "derev-anvuew",
         "lyrics": null,
         "pitch": true,

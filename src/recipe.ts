@@ -44,13 +44,16 @@ export function msstComplete(home: string): boolean {
     'utils/audio_utils.py',
     'models',
     'configs/logic_pro_config_v1.yaml',
-    'configs/config_karaoke_becruily.yaml',
     'configs/dereverb_mel_band_roformer_anvuew.yaml',
     'pretrain/logic_roformer.pt',
-    'pretrain/mel_band_roformer_karaoke_becruily.ckpt',
     'pretrain/dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt',
   ];
-  return need.every((f) => existsSync(join(home, f)));
+  // 拆主唱权重：老安装是 becruily(1.7G)，新安装是 frazer(195MB)——有其中一套就算齐
+  const kara = [
+    ['configs/config_karaoke_frazer_becruily.yaml', 'pretrain/bs_roformer_karaoke_frazer_becruily.ckpt'],
+    ['configs/config_karaoke_becruily.yaml', 'pretrain/mel_band_roformer_karaoke_becruily.ckpt'],
+  ].some(([c, w]) => existsSync(join(home, c)) && existsSync(join(home, w)));
+  return kara && need.every((f) => existsSync(join(home, f)));
 }
 
 /**
@@ -141,20 +144,24 @@ export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf
   const sep = use.separate === 'logic-roformer'
     ? { type: 'bs_roformer', config: GPU.logicCfg, checkpoint: GPU.logicCkpt, msst: true }
     : { ...needModel(use.separate, 'PolarFormer 分离'), msst: false };
-  const kara = use.karaoke
-    ? (use.karaoke === 'kara-becruily' ? { type: 'mel_band_roformer', config: GPU.karaCfg, checkpoint: GPU.karaCkpt } : needModel(use.karaoke, '拆主唱'))
-    : null;
+  const kara = use.karaoke === 'kara-becruily'
+    ? { type: 'mel_band_roformer', config: GPU.karaCfg, checkpoint: GPU.karaCkpt }
+    : use.karaoke === 'kara-frazer'
+      ? { type: 'bs_roformer', config: MSST + '/configs/config_karaoke_frazer_becruily.yaml', checkpoint: MSST + '/pretrain/bs_roformer_karaoke_frazer_becruily.ckpt' }
+      : use.karaoke ? needModel(use.karaoke, '拆主唱') : null;
   const derev = use.dereverb
     ? (use.dereverb === 'derev-anvuew' ? { type: 'mel_band_roformer', config: GPU.dereverbCfg, checkpoint: GPU.dereverbCkpt } : needModel(use.dereverb, '去混响'))
     : null;
   // when the machine changed but the path wasn't filled in, stop and say clearly what's missing, instead of waiting for python to report "file not found"
   if (!existsSync(GPU.py)) throw new Error('还没装分离模型：找不到 ' + GPU.py + '。去学歌页点一次「一键准备」');
   if (!existsSync(GPU.home)) throw new Error('还没装分离模型：' + GPU.home + ' 不存在。去学歌页点一次「一键准备」，它会自动装（约 3.3GB）');
+  const karaChecks = kara?.type === 'bs_roformer'
+    ? [['拆主唱的配置（frazer）', kara.config], ['拆主唱的权重（frazer）', kara.checkpoint]] as const
+    : [['拆主唱的配置（karaCfg）', GPU.karaCfg], ['拆主唱的权重（karaCkpt）', GPU.karaCkpt]] as const;
   if (sep.msst) for (const [label, v] of [
     ['分离的六轨配置（logicCfg）', GPU.logicCfg],
     ['六轨权重（logicCkpt）', GPU.logicCkpt],
-    ['拆主唱的配置（karaCfg）', GPU.karaCfg],
-    ['拆主唱的权重（karaCkpt）', GPU.karaCkpt],
+    ...karaChecks,
     ['去混响的配置（dereverbCfg）', GPU.dereverbCfg],
     ['去混响的权重（dereverbCkpt）', GPU.dereverbCkpt],
   ] as const) {

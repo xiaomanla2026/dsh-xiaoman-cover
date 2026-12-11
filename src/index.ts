@@ -77,7 +77,8 @@ type WsService = { register(opts: WsRegisterOpts): () => void };
  */
 function bridgeExpRoot(): string {
   // 桥的 exp 跟着它用的引擎走：干净安装是自己的 svc/exp，老安装仍是开发机上的 F:/AI-Song
-  return existsSync(join(dataDir, 'svc', 'ddsp63_server.py')) ? join(dataDir, 'svc', 'exp') : 'F:/AI-Song/SVC Fusion/project/exp';
+  if (existsSync(join(dataDir, 'svc', 'ddsp63_server.py'))) return join(dataDir, 'svc', 'exp');
+  return process.platform === 'win32' ? 'F:/AI-Song/SVC Fusion/project/exp' : join(dataDir, 'svc', 'exp');
 }
 
 async function toBridgeExp(src: string, name: string): Promise<string> {
@@ -345,13 +346,32 @@ let datasetPrep: DatasetPrep | null = null;
       })();
     };
     const st = studio;
+    /**
+     * Make the bridge use the voice model from settings. DSH restarts take the bridge with them, so
+     * the fresh bridge starts with no ckpt and learning would fall back to the original singer; link
+     * the model into the bridge's exp/ (the only place it may read from) and point the bridge there.
+     */
+    const ensureVoiceCkpt = async (): Promise<void> => {
+      const id = settings.voice;
+      if (!st || !id) return;
+      try {
+        const v = (await st.voices.list()).find((x) => x.id === id);
+        if (!v?.model || !existsSync(v.model)) return;
+        const safe = await toBridgeExp(v.model, id);
+        if (settings.paths?.svcCkpt !== safe) {
+          settings = normalize({ ...settings, paths: { ...settings.paths, svcCkpt: safe } });
+          await save();
+        }
+        st.syncSvcModel(settings.paths);
+      } catch { /* no model or no bridge: just keep the original voice */ }
+    };
     learner = new Learner(bili, {
       songsDir: songsDirOf(settings),
       stateFile: join(dataDir, 'jobs.json'),
       script: join(assetsDir, 'sing', 'prepare.py'),
       maxSec: () => settings.maxSec,
       check: () => st.check(),
-      plan: (out) => st.plan(out),
+      plan: async (out) => { await ensureVoiceCkpt(); return st.plan(out); },
       onChange: () => {},
     });
     datasetPrep = new DatasetPrep({
@@ -361,8 +381,8 @@ let datasetPrep: DatasetPrep | null = null;
       defaultOut: () => join(dataDir, 'voices', 'train', 'corpus-' + new Date().toISOString().slice(5, 10).replace('-', '')),
     });
     Object.assign(runtime, { studio, learner, library, bili });
-    // DSH 重启会把桥一起带走（它挂在本进程的 job object 里），插件起来时自己补一次
-    void st.ensureBridge();
+    // DSH 重启会把桥一起带走（它挂在本进程的 job object 里），插件起来时自己补一次；桥是新进程、没带模型，顺手把当前音色接上
+    void st.ensureBridge().then(() => ensureVoiceCkpt());
     setStarted();
   })();
   runtime.ready = ready;
@@ -535,7 +555,7 @@ let datasetPrep: DatasetPrep | null = null;
     const root = songsDirOf(settings);
     const dir = join(root, id);
     await mkdir(dir, { recursive: true });
-    const py = join(dataDir, 'engine', 'venv', 'Scripts', 'python.exe');
+    const py = join(dataDir, 'engine', 'venv', process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'python.exe' : 'python');
     const key = Number(body.key) || 0;
     void spawn(py, [
       '-u', join(assetsDir, 'sing', 'cover_two.py'),
@@ -646,6 +666,7 @@ let datasetPrep: DatasetPrep | null = null;
     // "F" / "F:" alone should mean the drive root, not a relative path under the profile
     const pickPath = (() => {
       const t = raw.trim().replace(/^["'“”]+|["'“”]+$/g, '');
+      if (process.platform !== 'win32') return t;
       if (/^[a-zA-Z]$/.test(t)) return `${t.toUpperCase()}:\\`;
       if (/^[a-zA-Z]:$/.test(t)) return `${t.toUpperCase()}\\`;
       return t;
@@ -661,20 +682,59 @@ let datasetPrep: DatasetPrep | null = null;
       } catch { /* 没有语料 */ }
       pick = latest || '@drives';
     }
-    // "@drives" is the top level: the list of drive roots
+    // "@drives" is the top level: 用户看着舒服的「常用位置」，不是一串系统路径
     if (pick === '@drives') {
-      const drives: string[] = [];
-      for (let c = 65; c <= 90; c++) {
-        const d = String.fromCharCode(c) + ':\\';
-        if (existsSync(d)) drives.push(d);
+      const AUDIO = /\.(wav|mp3|flac|m4a|aac|ogg)$/i;
+      const countAudio = (dir: string) => {
+        let n = 0;
+        try { for (const e of readdirSync(dir, { withFileTypes: true })) if (e.isFile() && AUDIO.test(e.name)) n++; } catch { /* 读不了就当 0 */ }
+        return n;
+      };
+      const countDirs = (dir: string) => {
+        let n = 0;
+        try { for (const e of readdirSync(dir, { withFileTypes: true })) if (e.isDirectory() && !e.name.startsWith('.')) n++; } catch { /* 读不了就当 0 */ }
+        return n;
+      };
+      const place = (name: string, path: string) => ({ name, path, audios: countAudio(path), dirs: countDirs(path) });
+      const places: { name: string; path: string; audios: number; dirs: number }[] = [];
+      if (process.platform === 'win32') {
+        for (let c = 65; c <= 90; c++) {
+          const d = String.fromCharCode(c) + ':\\';
+          if (existsSync(d)) places.push(place(`${String.fromCharCode(c)} 盘`, d));
+        }
+      } else {
+        for (const m of [join(homedir(), 'Music'), join(homedir(), '音乐')]) {
+          if (existsSync(m)) { places.push(place('音乐', m)); break; }
+        }
+        try {
+          for (const e of readdirSync('/mnt', { withFileTypes: true })) {
+            if (e.isDirectory() && !e.name.startsWith('.')) {
+              const p2 = join('/mnt', e.name);
+              places.push(place(/^[A-Za-z]$/.test(e.name) ? `${e.name.toUpperCase()} 盘` : e.name, p2));
+            }
+          }
+        } catch { /* 没有 /mnt */ }
+        try {
+          for (const u of readdirSync('/media', { withFileTypes: true })) {
+            if (!u.isDirectory()) continue;
+            const up = join('/media', u.name);
+            let subs: string[] = [];
+            try { subs = readdirSync(up).filter((x) => !x.startsWith('.')); } catch { /* skip */ }
+            if (!subs.length) { places.push(place(u.name, up)); continue; }
+            for (const sub of subs) places.push(place(sub.length > 14 ? sub.slice(0, 14) + '…' : sub, join(up, sub)));
+          }
+        } catch { /* 没有 /media */ }
+        places.push(place('主目录', homedir()));
       }
-      return json({ ok: true, dir: '', parent: '', dirs: drives, files: [] });
+      places.sort((a, b) => b.audios - a.audios || b.dirs - a.dirs);
+      return json({ ok: true, dir: '', parent: '', dirs: places.map((x) => x.path), places, files: [] });
     }
     const extRaw = new URL(request.url).searchParams.get('ext') ?? '';
     const extRe = extRaw.trim()
       ? new RegExp('\\.(' + extRaw.split(',').map((x) => x.trim().replace(/[^a-z0-9]/gi, '')).filter(Boolean).join('|') + ')$', 'i')
       : /\.(wav|mp3|flac|m4a|aac|ogg)$/i;
-    const target = pick ? resolve(pick) : join(homedir(), 'Music');
+    const musicDir = join(homedir(), 'Music');
+    const target = pick ? resolve(pick) : existsSync(musicDir) ? musicDir : homedir();
     const dirs: string[] = [];
     const files: { name: string; path: string; size: number }[] = [];
     try {
@@ -690,8 +750,8 @@ let datasetPrep: DatasetPrep | null = null;
     } catch (err) {
       return json({ ok: false, error: `读不了这个目录：${(err as Error).message}` }, 400);
     }
-    // a drive root's parent is the drive list, not itself
-    const atRoot = /^[A-Za-z]:\\?$/.test(target);
+    // a drive/filesystem root's parent is the top list, not itself
+    const atRoot = process.platform === 'win32' ? /^[A-Za-z]:\\?$/.test(target) : target === '/';
     return json({ ok: true, dir: target, parent: atRoot ? '@drives' : dirname(target), dirs: dirs.sort().slice(0, 300), files: files.slice(0, 500) });
   });
 
@@ -830,7 +890,8 @@ let datasetPrep: DatasetPrep | null = null;
     const bytes = bvid ? await covers.get(bvid) : null;
     if (bytes) return new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
     // 本地学的歌没有 B 站封面。不从下载音频里提内嵌图（常被换成广告），只用线上搜到并缓存的封面。
-    const jpg = (b: Uint8Array, maxAge = 86400) => new Response(b as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': `private, max-age=${maxAge}` } });
+    // 封面会换（先搜到真专辑图、后来补一张），缓存别卡一整天：正常用有一分钟缓存，换图一分钟内生效
+    const jpg = (b: Uint8Array, maxAge = 60) => new Response(b as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': `private, max-age=${maxAge}` } });
     const coverDir = join(songsDirOf(settings), id);
     const onlineCache = join(coverDir, 'cover.online.jpg');
     const cachedOnline = await readFile(onlineCache).catch(() => null);
@@ -856,7 +917,7 @@ let datasetPrep: DatasetPrep | null = null;
       const genFile = join(coverDir, 'cover.gen.jpg');
       const cachedGen = await readFile(genFile).catch(() => null);
       if (cachedGen) return jpg(cachedGen);
-      const py = join(dataDir, 'engine', 'venv', 'Scripts', 'python.exe');
+      const py = join(dataDir, 'engine', 'venv', process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'python.exe' : 'python');
       if (existsSync(py)) {
         await new Promise<void>((resolve) => {
           const child = spawn(py, [join(assetsDir, 'sing', 'cover_gen.py'), '--title', song.title, '--artist', song.artist ?? '', '--out', genFile], {
@@ -1060,7 +1121,11 @@ let datasetPrep: DatasetPrep | null = null;
       return json({ ok: false, error: '只能打开插件自己的数据目录' }, 403);
     }
     await mkdir(target, { recursive: true }).catch(() => {});
-    spawn('explorer.exe', [target], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+    if (process.platform === 'win32') {
+      spawn('explorer.exe', [target], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+    } else {
+      spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [target], { detached: true, stdio: 'ignore' }).unref();
+    }
     return json({ ok: true, path: target });
   });
 
@@ -1158,7 +1223,7 @@ let datasetPrep: DatasetPrep | null = null;
 
 /** best-effort: guess the framework of a checkpoint so the UI can warn instead of silently misloading */
 function inspectCkpt(file: string): Promise<string> {
-  const py = join(dataDir, 'engine', 'venv', 'Scripts', 'python.exe');
+  const py = join(dataDir, 'engine', 'venv', process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'python.exe' : 'python');
   const script = join(assetsDir, 'inspect_ckpt.py');
   if (!existsSync(py) || !existsSync(script)) return Promise.resolve('unknown');
   return new Promise((resolve) => {

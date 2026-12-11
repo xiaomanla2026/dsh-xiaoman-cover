@@ -12,7 +12,7 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { createReadStream, createWriteStream, existsSync, openSync, readSync, closeSync, readFileSync, statSync } from 'node:fs';
+import { chmodSync, createReadStream, createWriteStream, existsSync, openSync, readSync, closeSync, readFileSync, statSync } from 'node:fs';
 import { chmod, copyFile, cp, link, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -63,9 +63,15 @@ function verifyFile(p: string, size: number, sha256?: string): boolean {
   return h.digest('hex') === sha256;
 }
 
+/** audio.cpp's CLI binary name differs by platform (Windows ships audiocpp_cli.exe) */
+export const ASR_CLI_NAME = process.platform === 'win32' ? 'audiocpp_cli.exe' : 'audiocpp_cli';
+const AUDIOCPP_VERSION = 'v0.9.6';
+// audio.cpp ships both platforms: windows-x64-vulkan.zip and ubuntu-x64-vulkan-portable.tar.gz
+const AUDIOCPP_ASSET = process.platform === 'win32' ? 'windows-x64-vulkan.zip' : 'ubuntu-x64-vulkan-portable.tar.gz';
 const AUDIOCPP_URLS = [
-  'https://ghfast.top/https://github.com/0xShug0/audio.cpp/releases/download/v0.9.6/audio-v0.9.6-bin-windows-x64-vulkan.zip',
-  'https://github.com/0xShug0/audio.cpp/releases/download/v0.9.6/audio-v0.9.6-bin-windows-x64-vulkan.zip',
+  `https://gh-proxy.com/https://github.com/0xShug0/audio.cpp/releases/download/${AUDIOCPP_VERSION}/audio-${AUDIOCPP_VERSION}-bin-${AUDIOCPP_ASSET}`,
+  `https://ghfast.top/https://github.com/0xShug0/audio.cpp/releases/download/${AUDIOCPP_VERSION}/audio-${AUDIOCPP_VERSION}-bin-${AUDIOCPP_ASSET}`,
+  `https://github.com/0xShug0/audio.cpp/releases/download/${AUDIOCPP_VERSION}/audio-${AUDIOCPP_VERSION}-bin-${AUDIOCPP_ASSET}`,
 ];
 /** the two ggufs for lyrics/timing: official audio.cpp GGUF package; if HF is slow use hf-mirror */
 
@@ -148,11 +154,11 @@ const SEP_MODELS = [
     ],
   },
   {
-    name: 'mel_band_roformer_karaoke_becruily.ckpt',
-    size: 1719139254,
+    name: 'bs_roformer_karaoke_frazer_becruily.ckpt',
+    size: 204436907,
     urls: [
-      'https://hf-mirror.com/becruily/mel-band-roformer-karaoke/resolve/main/mel_band_roformer_karaoke_becruily.ckpt',
-      'https://huggingface.co/becruily/mel-band-roformer-karaoke/resolve/main/mel_band_roformer_karaoke_becruily.ckpt',
+      'https://hf-mirror.com/becruily/bs-roformer-karaoke/resolve/main/bs_roformer_karaoke_frazer_becruily.ckpt',
+      'https://huggingface.co/becruily/bs-roformer-karaoke/resolve/main/bs_roformer_karaoke_frazer_becruily.ckpt',
     ],
   },
   {
@@ -176,7 +182,7 @@ export class Setup {
     { id: 'torch', name: '安装 PyTorch（约 3 GB）', state: 'pending' },
     { id: 'deps', name: '安装其余依赖', state: 'pending' },
     { id: 'code', name: '放好学歌引擎', state: 'pending' },
-    { id: 'sep', name: '装分离模型（约 3.3 GB）', state: 'pending' },
+    { id: 'sep', name: '装分离模型（约 1.8 GB）', state: 'pending' },
     { id: 'asr', name: '装听词组件（推荐配方装，约 3.6 GB）', state: 'pending' },
     { id: 'bridge', name: '架好换声桥', state: 'pending' },
     { id: 'svc', name: '装换声引擎（约 770 MB）', state: 'pending' },
@@ -253,7 +259,7 @@ export class Setup {
       await this.step('gpu', async () => {
         const gpu = await this.ensureGpu();
         if (!gpu) return '没找到独立显卡（N 卡/A 卡都没有）：分离一首歌要几个小时，这套插件不推荐装';
-        if (gpu.vendor === 'amd') return `${gpu.name}（AMD）：会装 AMD 官方 ROCm 版 torch（2.10+rocm7.13），分离/修音/训练都走显卡`;
+        if (gpu.vendor === 'amd') return `${gpu.name}（AMD）：会装 AMD 官方 ROCm 版 torch（2.10+rocm7.13），分离/修音/训练都走显卡${/6\d{3}/.test(gpu.name) ? '。注意：6000 系（RDNA2）在 Windows 上的 ROCm 支持是实验性的，学歌时可能驱动崩溃、甚至电脑重启' : ''}`;
         return `${gpu.name}，显存 ${Math.round(gpu.memoryMB / 1024)} GB，驱动 ${gpu.driver}`;
       });
       await this.step('uv', () => this.installUv());
@@ -405,7 +411,8 @@ export class Setup {
     const dst = join(this.home, 'bridge');
     // 干净安装的引擎目录（svc/ 有官方源码、还没有 exp/）也要有起引擎的脚本，否则桥会找不到自己的引擎
     const svcDir = join(this.home, 'svc');
-    if (existsSync(join(svcDir, 'ddsp')) && !existsSync(join(svcDir, 'exp')) && !existsSync(join(svcDir, 'ddsp63_server.py'))) {
+    // svc/ 里只要有引擎源码（ddsp/ 或已解压的 exp/）就得补上起引擎的脚本：老条件要求「有 ddsp/ 且没 exp/」，exp/ 一存在就永远不复制，桥只能回退到开发机路径
+    if (existsSync(svcDir) && !existsSync(join(svcDir, 'ddsp63_server.py'))) {
       const srv63 = fileURLToPath(new URL('../bridge/ddsp63_server.py', import.meta.url));
       if (existsSync(srv63)) await copyFile(srv63, join(svcDir, 'ddsp63_server.py')).catch(() => '');
     }
@@ -477,7 +484,11 @@ export class Setup {
     }
     const unzip = async (zip: string, to: string) => {
       await mkdir(to, { recursive: true });
-      await run('powershell', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${to}' -Force`], process.env);
+      if (process.platform === 'win32') {
+        await run('powershell', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${to}' -Force`], process.env);
+      } else {
+        await run('unzip', ['-o', '-q', zip, '-d', to], process.env);
+      }
     };
     try {
       await mkdir(dir, { recursive: true });
@@ -643,24 +654,30 @@ export class Setup {
   /** Lyrics component: audio.cpp's Windows Vulkan package (works on NVIDIA/AMD/Intel, falls back to cpu with CPU only) + two Qwen ggufs.
    *  Failure doesn't affect learning (it falls back to whisper automatically), so mark it skipped and don't abort "one-click prepare". */
   private async installAsr(opts: { dir?: string } = {}): Promise<string | { detail: string; state: StepState }> {
+    // 2026-12-11: audio.cpp ships a Linux build too (ubuntu-x64-vulkan-portable); same CLI, no .exe suffix.
     // 2026-12-03: put it on the drive the user picked for one-click prepare
     const dir = opts.dir?.trim() ? join(opts.dir.trim(), 'asr') : join(this.home, 'asr');
     const set = this.asrPaths?.();
     if (set && existsSync(set.cli) && existsSync(set.model) && existsSync(set.aligner)) {
       return '设置里已经配好听词路径，不用再下';
     }
-    const exe = join(dir, process.platform === 'win32' ? 'audiocpp_cli.exe' : 'audiocpp_cli');
+    const exe = join(dir, ASR_CLI_NAME);
     const models = ASR_MODELS.map((m) => ({ ...m, to: join(dir, m.name) }));
     const ok = existsSync(exe) && models.every((m) => existsSync(m.to) && statSync(m.to).size === m.size);
     if (ok) return '听词组件已经装好（Qwen3-ASR）';
     try {
       await mkdir(dir, { recursive: true });
       if (!existsSync(exe)) {
-        const zip = join(this.home, 'audiocpp.zip');
-        await downloadAny(AUDIOCPP_URLS, zip);
-        await run('powershell', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${dir}' -Force`], process.env);
-        await unlink(zip).catch(() => '');
-        if (!existsSync(exe)) throw new Error('压缩包里没找到 audiocpp_cli.exe');
+        const archive = join(this.home, process.platform === 'win32' ? 'audiocpp.zip' : 'audiocpp.tar.gz');
+        await downloadAny(AUDIOCPP_URLS, archive);
+        if (process.platform === 'win32') {
+          await run('powershell', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${archive}' -DestinationPath '${dir}' -Force`], process.env);
+        } else {
+          await run('tar', ['xzf', archive, '-C', dir], process.env);
+          chmodSync(exe, 0o755);
+        }
+        await unlink(archive).catch(() => '');
+        if (!existsSync(exe)) throw new Error(`压缩包里没找到 ${ASR_CLI_NAME}`);
       }
       for (const m of models) {
         if (existsSync(m.to) && statSync(m.to).size === m.size) continue;
@@ -718,7 +735,7 @@ export class Setup {
         }
         if (last) throw new Error(`${m.name}：${last.slice(-120)}`);
       }
-      return '六轨分离 + 拆主唱 + 去混响（约 3.3 GB，装在数据目录）';
+      return '六轨分离 + 拆主唱 + 去混响（约 1.8 GB，装在数据目录）';
     } catch (err) {
       return { state: 'failed', detail: `分离模型没装成：${(err as Error).message.slice(-200)}（可以重试一键准备）` };
     }
@@ -763,6 +780,26 @@ async function detectGpu(): Promise<Gpu | null> {
       const [name, mem, driver] = rows[Number.isInteger(pick) && rows[pick] ? pick : 0];
       if (name) return { name, memoryMB: Number(mem) || 0, driver, vendor: 'nvidia' };
     } catch { /* try the next location */ }
+  }
+  // Linux: no nvidia-smi / powershell — read the DRM sysfs; an AMD card shows vendor 0x1002
+  if (process.platform === 'linux') {
+    try {
+      for (const entry of await readdir('/sys/class/drm')) {
+        if (!/^card\d+$/.test(entry)) continue;
+        const dev = join('/sys/class/drm', entry, 'device');
+        try {
+          if ((await readFile(join(dev, 'vendor'), 'utf8')).trim() !== '0x1002') continue;
+          // amdgpu exposes the codename ("Navi 31") in product_name; the marketing name only lives in lspci
+          let name = await readFile(join(dev, 'product_name'), 'utf8').then((s) => s.trim(), () => '');
+          const out = await run('lspci', ['-nn'], process.env).catch(() => '');
+          const line = out.split(/\r?\n/).find((l) => /VGA|3D controller|Display controller/.test(l) && /1002:/.test(l));
+          const m = line?.match(/AMD\/ATI\]\s+(.+?)\s+\[1002:[0-9a-f]{4}\]/i);
+          if (m) name = m[1];
+          const mem = Number(await readFile(join(dev, 'mem_info_vram_total'), 'utf8').then((s) => s.trim(), () => '0'));
+          return { name: name || 'AMD Radeon', memoryMB: Number.isFinite(mem) && mem > 0 ? Math.round(mem / 1048576) : 0, driver: '', vendor: 'amd' };
+        } catch { /* next card */ }
+      }
+    } catch { /* no /sys/class/drm */ }
   }
   // with no NVIDIA card, check for an AMD card (on Windows query the card name with CIM)
   try {
