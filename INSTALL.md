@@ -24,7 +24,7 @@
 | # | 东西 | 大小 | 放哪 | 从哪拿 | 硬件/耗时 |
 | --- | --- | --- | --- | --- | --- |
 | 1 | 插件本体（本仓库） | 约 2MB | `D:/dsh-xiaoman-cover` | 本仓库 | 随装随有 |
-| 2 | 分离三件套：推理代码 + 三个权重 + 三个配置 | 代码 1MB（自带）+ 权重 **3.3GB** | `<数据目录>/msst/` | 「一键准备」自动下（HF / hf-mirror）；手动见第 1 节 | 需独立显卡，显存 ≥8GB |
+| 2 | 分离三件套：推理代码 + 三个权重 + 三个配置 | 代码 1MB（自带）+ 权重 **1.8GB** | `<数据目录>/msst/` | 「一键准备」自动下（HF / hf-mirror）；手动见第 1 节 | 需独立显卡，显存 ≥8GB |
 | 5 | **听词 + 对时间**：Qwen3-ASR 1.7B + ForcedAligner 0.6B + audio.cpp | **3.6GB**（模型）+ 87MB（程序） | `<数据目录>/asr/` | 「一键准备」自动下；手动见第 2 节；没有就回落 whisper | 有显卡走 GPU，没显卡走 CPU |
 | 6 | 学歌环境（插件自建 venv） | 约 4GB（torch 3GB + 依赖） | `<数据目录>/engine/` | 页面「一键准备」自动装 | 10–20 分钟 |
 | 7 | **换声引擎**：官方 DDSP-SVC 6.3 源码 + 官方预训练（contentvec / rmvpe / nsf_hifigan） | **约 770MB** | `<数据目录>/svc/` | 「一键准备」自动下；手动见第 3 节 | 训练和换声都吃显卡，没显卡也能跑但慢 |
@@ -41,7 +41,7 @@
 - [ ] 能访问 GitHub、HuggingFace、ModelScope（或备好代理）
 - [ ] 听词组件「一键准备」会自动装（第 2 节，约 3.7GB）；不想装就跳过，插件会自动回落 whisper
 - [ ] 换声桥「一键准备」会自动架（第 3 节）；引擎和音色模型要自己有
-- [ ] 分离三件套「一键准备」会自动装（第 1 节，约 3.3GB）；没显卡就别装了
+- [ ] 分离三件套「一键准备」会自动装（第 1 节，约 1.8GB）；没显卡就别装了
 - [ ] DSH 至少打开过一次，知道 profile 目录在哪（`~/.dsh/profiles/desktop`）
 
 
@@ -51,7 +51,7 @@
 
 > **不用自己装 MSST-GUI**。「学歌设置 → 一键准备」会把这套自动装到 `<数据目录>/msst/`：
 > - 推理代码（约 1MB，插件包里自带，来自 [MSST-GUI 仓库](https://github.com/AliceNavigator/Music-Source-Separation-Training-GUI)，MIT）
-> - 三个权重（约 3.3GB，国内走 hf-mirror，HF 直链备用）
+> - 三个权重（约 1.8GB：六轨 699MB + 拆主唱 frazer 195MB + 去混响 913MB，国内走 hf-mirror，HF 直链备用）
 > - 三个配置文件（也自带）
 >
 > 装完直接学歌，没有要你手动放的东西，`paths` 留空就走默认。装不上（网不通、空间不够）只标「失败」，可以重试，不影响其他步骤。
@@ -76,10 +76,12 @@
 | 用途 | 文件名 | 大小 | 放哪 | 从哪拿 |
 | --- | --- | --- | --- | --- |
 | 六轨分离 | `logic_roformer.pt` | 699MB | `<MSST>/pretrain/` | HuggingFace [`ChenTechnology/logic_bsroformer`](https://huggingface.co/ChenTechnology/logic_bsroformer)（直链 `/resolve/main/logic_roformer.pt`） |
-| 拆主唱 | `mel_band_roformer_karaoke_becruily.ckpt` | 1.72GB | `<MSST>/pretrain/` | HuggingFace [`becruily/mel-band-roformer-karaoke`](https://huggingface.co/becruily/mel-band-roformer-karaoke) |
+| 拆主唱（新链路） | `bs_roformer_karaoke_frazer_becruily.ckpt` | 195MB | `<MSST>/pretrain/` | HuggingFace [`becruily/bs-roformer-karaoke`](https://huggingface.co/becruily/bs-roformer-karaoke) |
+| 拆主唱（老安装兼容） | `mel_band_roformer_karaoke_becruily.ckpt` | 1.72GB | `<MSST>/pretrain/` | HuggingFace [`becruily/mel-band-roformer-karaoke`](https://huggingface.co/becruily/mel-band-roformer-karaoke) |
 | 去混响 | `dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt` | 913MB | `<MSST>/pretrain/` | HuggingFace [`anvuew/dereverb_mel_band_roformer`](https://huggingface.co/anvuew/dereverb_mel_band_roformer) |
 | 配置 | `logic_pro_config_v1.yaml` | 几 KB | `<MSST>/configs/` | [直链](https://huggingface.co/ChenTechnology/logic_bsroformer/resolve/main/logic_pro_config_v1.yaml) |
-| 配置 | `config_karaoke_becruily.yaml` | 几 KB | `<MSST>/configs/` | [直链](https://huggingface.co/becruily/mel-band-roformer-karaoke/resolve/main/config_karaoke_becruily.yaml) |
+| 配置 | `config_karaoke_frazer_becruily.yaml` | 几 KB | `<MSST>/configs/` | [直链](https://huggingface.co/becruily/bs-roformer-karaoke/resolve/main/config_karaoke_frazer_becruily.yaml) |
+| 配置（老安装兼容） | `config_karaoke_becruily.yaml` | 几 KB | `<MSST>/configs/` | [直链](https://huggingface.co/becruily/mel-band-roformer-karaoke/resolve/main/config_karaoke_becruily.yaml) |
 | 配置 | `dereverb_mel_band_roformer_anvuew.yaml` | 几 KB | `<MSST>/configs/` | [直链](https://huggingface.co/anvuew/dereverb_mel_band_roformer/resolve/main/dereverb_mel_band_roformer_anvuew.yaml) |
 
 > 文件名就是 MSST-GUI 模型列表里的原名，直接按名字找。去混响务必用 **fp32** 那份（913MB）；fp16 的 456MB 版本在部分显卡上会出杂音。
@@ -259,13 +261,13 @@ cd D:/dsh-xiaoman-cover && npm install && npm run build
 4. 装 PyTorch（cu126 / cu128 / cpu，约 3GB）
 5. 装其余依赖（清华 PyPI）
 6. 把仓库里的 `engine/`（工具代码）拷进环境
-7. 装分离模型（第 1 节）：推理代码 + 三个权重（约 3.3GB），网不通只标「失败」，可重试
+7. 装分离模型（第 1 节）：推理代码 + 三个权重（约 1.8GB），网不通只标「失败」，可重试
 8. 装听词组件（第 2 节）：audio.cpp 的 Vulkan 包 + Qwen3-ASR + ForcedAligner，约 3.6GB。网不通或没空间只标「跳过」，不影响学歌
 9. 架换声桥（第 3 节）：把 `bridge/` 摆到 `<数据目录>/bridge/` 并起起来；桥已经在跑就跳过
 10. 装换声引擎（第 3 节）：官方 DDSP-SVC 6.3 源码 + 官方预训练（约 770MB）到 `<数据目录>/svc/`，再补 fastapi 等 Python 包、验 `import ddsp.vocoder`。装不上只标「跳过」，不影响学歌
 11. 自检：导入一遍、看 CUDA 能不能用
 
-全程约 25–50 分钟（分离 3.3GB + 听词 3.6GB + 引擎 0.8GB 看网速），每一步的状态页面上都能看，失败会停在具体哪一步，可以直接重试那一项。
+全程约 25–50 分钟（分离 1.8GB + 听词 3.6GB + 引擎 0.8GB 看网速），每一步的状态页面上都能看，失败会停在具体哪一步，可以直接重试那一项。
 
 > **显卡分路**：一键准备给 NVIDIA 装 CUDA 版（cu128/cu126）、给 AMD 装 ROCm 版（`2.10.0+rocm7.13`，见 1.1）、没独显装 CPU 版。分离、修音、换声都跑这个环境。训练音色模型用的是另一个 venv（第 9.2 节），A 卡要训练得先给它换 ROCm 版 torch。
 

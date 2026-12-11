@@ -154,7 +154,7 @@ export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf
     : null;
   // when the machine changed but the path wasn't filled in, stop and say clearly what's missing, instead of waiting for python to report "file not found"
   if (!existsSync(GPU.py)) throw new Error('还没装分离模型：找不到 ' + GPU.py + '。去学歌页点一次「一键准备」');
-  if (!existsSync(GPU.home)) throw new Error('还没装分离模型：' + GPU.home + ' 不存在。去学歌页点一次「一键准备」，它会自动装（约 3.3GB）');
+  if (!existsSync(GPU.home)) throw new Error('还没装分离模型：' + GPU.home + ' 不存在。去学歌页点一次「一键准备」，它会自动装（约 1.8GB）');
   const karaChecks = kara?.type === 'bs_roformer'
     ? [['拆主唱的配置（frazer）', kara.config], ['拆主唱的权重（frazer）', kara.checkpoint]] as const
     : [['拆主唱的配置（karaCfg）', GPU.karaCfg], ['拆主唱的权重（karaCkpt）', GPU.karaCkpt]] as const;

@@ -692,10 +692,10 @@ export class Setup {
 
   /**
    * Install separation models: copy MSST's inference code (bundled assets/msst, about 1 MB) to <data dir>/msst/,
-   * and download the three weights (six-stem separation / vocal extraction / dereverb, about 3.3 GB) to <data dir>/msst/pretrain/.
+   * and download the three weights (six-stem separation / vocal extraction / dereverb, about 1.8 GB) to <data dir>/msst/pretrain/.
    */
   private async installSep(opts: { weights?: boolean; dir?: string } = {}): Promise<string | { detail: string; state: StepState }> {
-    // 2026-12-03: fast/light recipes only need MSST's inference code; the small PolarFormer weights come from the shelf, so skip the 3.3 GB six-stem download
+    // 2026-12-03: fast/light recipes only need MSST's inference code; the small PolarFormer weights come from the shelf, so skip the 1.8 GB six-stem download
     const wantWeights = opts.weights !== false;
     // one-click prepare installs into the plugin's data directory, or the drive picked on the prepare panel; a user-filled external MSST-GUI directory stays read-only (don't overwrite their environment)
     const picked = opts.dir?.trim();
@@ -717,7 +717,7 @@ export class Setup {
     try {
       await mkdir(pretrain, { recursive: true });
       if (!codeOk) await cp(src, dir, { recursive: true, force: true });
-      if (!wantWeights) return '分离代码放好（快速/轻量配方只下载小模型，不装六轨那 3.3 GB）';
+      if (!wantWeights) return '分离代码放好（快速/轻量配方只下载小模型，不装六轨那 1.8 GB）';
       for (const m of SEP_MODELS) {
         const to = join(pretrain, m.name);
         if (existsSync(to) && statSync(to).size === m.size) continue;

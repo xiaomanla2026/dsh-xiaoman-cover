@@ -80,7 +80,7 @@ pnpm add link:../你的路径/dsh-xiaoman-cover
 | 会装的东西 | 大小 |
 | --- | --- |
 | 学歌环境（Python 3.11 + PyTorch，A 卡走 ROCm 国内镜像） | 约 5 GB |
-| 六轨分离模型（Logic BS-RoFormer） | 约 3.3 GB |
+| 六轨分离 + 拆主唱 + 去混响（Logic + frazer） | 约 1.8 GB |
 | 听词组件（Qwen3-ASR + 对齐） | 约 3.6 GB |
 | 换声引擎（DDSP-SVC 6.3 源码） | 约 770 MB |
 | 训练底模（2048×10，和默认音色同款结构） | 约 1 GB |

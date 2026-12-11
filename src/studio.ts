@@ -93,7 +93,7 @@ export class Studio {
     // 2026-12-03: what the current recipe needs decides the download — the recommended one wants the six-stem set, fast/light only the small PolarFormer
     const use = this.recipe().use;
     if (use.separate === 'logic-roformer') {
-      if (await this.msstMissing()) out.push({ kind: 'msst', name: '六轨分离模型（logic，约 3.3 GB）', bytes: 3.3e9 });
+      if (await this.msstMissing()) out.push({ kind: 'msst', name: '六轨分离模型（logic，约 1.8 GB）', bytes: 1.8e9 });
       // 2026-12-03: prepare() also installs the optional ASR set for this recipe — list it (unless a Qwen route is already wired) so the button size isn't a surprise
       if (this.asrRoute().route !== 'qwen') out.push({ kind: 'asr', name: '听词组件（Qwen3 ASR + 对齐，可选，约 3.6 GB）', bytes: 3.6e9 });
     } else if (!(await this.shelf.installed(use.separate))) {
@@ -171,7 +171,7 @@ export class Studio {
       // run every time (each step is idempotent): if some step failed last time, it can be fixed this time; ready() only handles the environment, not separation/lyrics models
       const use = this.recipe().use;
       const sixStem = use.separate === 'logic-roformer';
-      // 2026-12-03: don't pull the six-stem 3.3 GB set and the 3.6 GB ASR set when the recipe only needs the small separator
+      // 2026-12-03: don't pull the six-stem 1.8 GB set and the 3.6 GB ASR set when the recipe only needs the small separator
       const installDir = this.settings().paths?.installDir?.trim();
       // 底模只在「推荐」配方下一键带：轻量/快速配方不占这 1 GB，训练页里想用再自己下
       const withPretrain = this.recipe().id === 'recommended';
