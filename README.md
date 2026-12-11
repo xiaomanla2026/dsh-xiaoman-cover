@@ -404,3 +404,7 @@ pnpm add link:../你的路径/dsh-xiaoman-cover
 - 默认音色「小满」：我们自己 3000 步训练，托管在 ModelScope（xiaomanla2026/xiaoman-voice）；这是本人声音，已获授权。
 - 改动记录在 [README-xiaoman.md](./README-xiaoman.md)，上游对照留在 [README-upstream.md](./README-upstream.md)。
 - 界面结构参考过 [luckui/dsh-singinglab](https://github.com/luckui/dsh-singinglab)，谢谢他开源。
+
+## 版本规则
+
+语义化版本：修 bug 升 PATCH（0.3.0 → 0.3.1），加功能升 MINOR（0.4.0），不兼容/推翻重做升 MAJOR（1.0.0）。发版打 tag `vX.Y.Z`，附件名带版本号；桌面端和插件各自独立升号、规则一致。
