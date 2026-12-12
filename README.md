@@ -9,7 +9,7 @@
 **AMD 显卡也能跑**——分离 / 拆主唱 / 去混响 / 修音 / 换声 / 听词都走 ROCm；一键准备会给 A 卡自动装 ROCm 版 torch（国内镜像，7900 XTX 实测 30 秒音频分离 17 秒）。没装成或没有独显会退回 CPU，分离会慢十几倍。N 卡 CUDA 当然也支持。
 
 [![license](https://img.shields.io/badge/license-PolyForm%20Noncommercial-2f3f74)](./LICENSE)
-[![version](https://img.shields.io/badge/version-0.1.5-4356b4)](./package.json)
+[![version](https://img.shields.io/badge/version-0.1.6-4356b4)](./package.json)
 [![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-3f9b88)](./README.md)
 
 </div>
@@ -380,6 +380,7 @@ pnpm add link:../你的路径/dsh-xiaoman-cover
 
 ## 更新记录
 
+- **0.1.6**（2026-12-12）：修学歌混音合轨削顶——mix 后加 alimiter 限到 -1dBFS；`sing.example.json` 与桌面端/Linux 包对齐。
 - **0.1.5**（2026-12-12）：支持 Linux（换声链路修复、frazer 分离模型、QQ LRC 歌词、选歌器、桥 `/reload` 白名单）；加 RDNA2（6000 系）提示——Windows 上 ROCm 是实验性支持，学歌可能驱动崩溃或重启。
 - **0.1.4**（2026-12-11）：修宿主准入与下载校验缺漏；桥支持 `step` 参数（inferStep 透传）、HOME 统一（XIAOMAN_SING_HOME / DSH_SING_HOME）、引擎版本 0.2.0 上报（/health 的 engineVersion）。
 - **0.1.3**（2026-12-09）：只补文档——把 0.1.2 的更新说明补进来，无功能变化。
