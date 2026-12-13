@@ -380,6 +380,7 @@ pnpm add link:../你的路径/dsh-xiaoman-cover
 
 ## 更新记录
 
+- **0.1.8**（2026-12-13）：一键准备补全推荐配方模型——kim（913M）+ becruily（1.7G）+ anvuew（913M，约 3.5GB）一次下齐，不再让用户去货架手动点；已下载的跳过；步骤文案同步改。
 - **0.1.7**（2026-12-13）：支持 DSH 0.3.0-rc.1。connection.fetch 路由信任宿主 createSharedFetchHandler 的 owner Peer 准入（0.3 交到插件的 Request 不带 Host 事实，旧逻辑复查会误判 403 unauthorized）。
 - **0.1.6**（2026-12-12）：修学歌混音合轨削顶——mix 后加 alimiter 限到 -1dBFS；`sing.example.json` 与桌面端/Linux 包对齐。
 - **0.1.5**（2026-12-12）：支持 Linux（换声链路修复、frazer 分离模型、QQ LRC 歌词、选歌器、桥 `/reload` 白名单）；加 RDNA2（6000 系）提示——Windows 上 ROCm 是实验性支持，学歌可能驱动崩溃或重启。

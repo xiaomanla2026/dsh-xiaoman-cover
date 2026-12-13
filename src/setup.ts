@@ -1,4 +1,4 @@
-/**
+﻿/**
  * One-click install of the song-learning environment (an independent environment managed by the plugin, not touching other Python installs on the user's computer):
  *   GPU    check with nvidia-smi for an NVIDIA card, VRAM, driver version (if the driver is too old, install the cu126 torch)
  *   uv     fetch the uv installer from Tsinghua PyPI, extract the uv executable
@@ -143,7 +143,7 @@ const RMVPE_URLS = [
   'https://huggingface.co/yxlllc/RMVPE/resolve/main/rmvpe.pt',
 ];
 
-/** 2026-12-13: 推荐链路改用 kim（货架）+ becruily（货架），msst 只需推理代码 + 去混响权重（不再下六轨/拆主唱的大包） */
+/** 2026-12-13: 推荐链路 = kim（分离）+ becruily（拆主唱）+ anvuew（去混响）——一键准备把这三个都下好，用户不用再去货架点 */
 const SEP_MODELS = [
   {
     name: 'dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt',
@@ -151,6 +151,38 @@ const SEP_MODELS = [
     urls: [
       'https://hf-mirror.com/anvuew/dereverb_mel_band_roformer/resolve/main/dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt',
       'https://huggingface.co/anvuew/dereverb_mel_band_roformer/resolve/main/dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt',
+    ],
+  },
+  {
+    name: 'MelBandRoformer.ckpt',
+    size: 913106900,
+    urls: [
+      'https://hf-mirror.com/KimberleyJSN/melbandroformer/resolve/main/MelBandRoformer.ckpt',
+      'https://huggingface.co/KimberleyJSN/melbandroformer/resolve/main/MelBandRoformer.ckpt',
+    ],
+  },
+  {
+    name: 'config_vocals_mel_band_roformer_kj.yaml',
+    size: 1721,
+    urls: [
+      'https://ghfast.top/https://raw.githubusercontent.com/ZFTurbo/Music-Source-Separation-Training/main/configs/KimberleyJensen/config_vocals_mel_band_roformer_kj.yaml',
+      'https://raw.githubusercontent.com/ZFTurbo/Music-Source-Separation-Training/main/configs/KimberleyJensen/config_vocals_mel_band_roformer_kj.yaml',
+    ],
+  },
+  {
+    name: 'mel_band_roformer_karaoke_becruily.ckpt',
+    size: 1719139254,
+    urls: [
+      'https://hf-mirror.com/becruily/mel-band-roformer-karaoke/resolve/main/mel_band_roformer_karaoke_becruily.ckpt',
+      'https://huggingface.co/becruily/mel-band-roformer-karaoke/resolve/main/mel_band_roformer_karaoke_becruily.ckpt',
+    ],
+  },
+  {
+    name: 'config_karaoke_becruily.yaml',
+    size: 1724,
+    urls: [
+      'https://hf-mirror.com/becruily/mel-band-roformer-karaoke/resolve/main/config_karaoke_becruily.yaml',
+      'https://huggingface.co/becruily/mel-band-roformer-karaoke/resolve/main/config_karaoke_becruily.yaml',
     ],
   },
 ];
@@ -166,7 +198,7 @@ export class Setup {
     { id: 'torch', name: '安装 PyTorch（约 3 GB）', state: 'pending' },
     { id: 'deps', name: '安装其余依赖', state: 'pending' },
     { id: 'code', name: '放好学歌引擎', state: 'pending' },
-    { id: 'sep', name: '装分离模型（约 1.8 GB）', state: 'pending' },
+    { id: 'sep', name: '装分离模型（推荐配方约 3.5 GB）', state: 'pending' },
     { id: 'asr', name: '装听词组件（推荐配方装，约 3.6 GB）', state: 'pending' },
     { id: 'bridge', name: '架好换声桥', state: 'pending' },
     { id: 'svc', name: '装换声引擎（约 770 MB）', state: 'pending' },
@@ -710,7 +742,7 @@ export class Setup {
     const modelsOk = SEP_MODELS.every(
       (m) => existsSync(join(pretrain, m.name)) && statSync(join(pretrain, m.name)).size === m.size,
     );
-    if (codeOk && (!wantWeights || modelsOk)) return wantWeights ? '分离模型已经装好（六轨分离 + 拆主唱 + 去混响）' : '分离代码已经放好（权重用配方自带的小模型）';
+    if (codeOk && (!wantWeights || modelsOk)) return wantWeights ? '分离模型已经装好（分离 + 拆主唱 + 去混响）' : '分离代码已经放好（权重用配方自带的小模型）';
     if (!existsSync(src)) return { state: 'skipped', detail: '插件包里没带 assets/msst，这个版本装不了分离模型' };
     try {
       await mkdir(pretrain, { recursive: true });
@@ -733,7 +765,7 @@ export class Setup {
         }
         if (last) throw new Error(`${m.name}：${last.slice(-120)}`);
       }
-      return '六轨分离 + 拆主唱 + 去混响（约 1.8 GB，装在数据目录）';
+      return '分离 + 拆主唱 + 去混响（约 3.5 GB，装在数据目录）';
     } catch (err) {
       return { state: 'failed', detail: `分离模型没装成：${(err as Error).message.slice(-200)}（可以重试一键准备）` };
     }
