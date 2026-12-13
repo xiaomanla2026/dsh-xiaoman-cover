@@ -380,6 +380,7 @@ pnpm add link:../你的路径/dsh-xiaoman-cover
 
 ## 更新记录
 
+- **0.1.7**（2026-12-13）：支持 DSH 0.3.0-rc.1。connection.fetch 路由信任宿主 createSharedFetchHandler 的 owner Peer 准入（0.3 交到插件的 Request 不带 Host 事实，旧逻辑复查会误判 403 unauthorized）。
 - **0.1.6**（2026-12-12）：修学歌混音合轨削顶——mix 后加 alimiter 限到 -1dBFS；`sing.example.json` 与桌面端/Linux 包对齐。
 - **0.1.5**（2026-12-12）：支持 Linux（换声链路修复、frazer 分离模型、QQ LRC 歌词、选歌器、桥 `/reload` 白名单）；加 RDNA2（6000 系）提示——Windows 上 ROCm 是实验性支持，学歌可能驱动崩溃或重启。
 - **0.1.4**（2026-12-11）：修宿主准入与下载校验缺漏；桥支持 `step` 参数（inferStep 透传）、HOME 统一（XIAOMAN_SING_HOME / DSH_SING_HOME）、引擎版本 0.2.0 上报（/health 的 engineVersion）。

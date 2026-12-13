@@ -470,6 +470,7 @@ const PATH_FIELDS: Array<{ key: string; label: string; hint: string }> = [
 ];
 
 function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
+  const [msg, setMsg] = useState('');
   const [advOpen, setAdvOpen] = useState(false);
   const [telemetry, setTelemetry] = useState<{ enabled: boolean; sentAt?: string } | null>(null);
   useEffect(() => { fetch(BASE + '/telemetry').then((r) => r.json()).then((r) => setTelemetry(r.telemetry)).catch(() => {}); }, []);
@@ -690,6 +691,7 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
       </div>
         </>
       ) : null}
+      {msg ? <div className="xm-sub">{msg}</div> : null}
     </div>
   );
 }

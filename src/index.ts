@@ -516,8 +516,13 @@ let datasetPrep: DatasetPrep | null = null;
       return ctx.effect(() => hostConn.fetch.register({
         path, methods, requestBody: 'buffered',
         fetch: async (request) => {
-          const denied = denyByHost(request);
-          if (denied) return json({ ok: false, error: 'unauthorized' }, denied);
+          // 0.2.3+/0.3.x：这条 fetch 路由已由 connection.createSharedFetchHandler 以 owner Peer 准入，
+          // 交到插件手里的 Request 不再带 Host 事实，再调 admit() 会误判成 401/403。
+          // 只有老宿主（提供 requestRejection 的）才需要插件自己复查来源。
+          if (hostConn && typeof (hostConn as { requestRejection?: unknown }).requestRejection === 'function') {
+            const denied = denyByHost(request);
+            if (denied) return json({ ok: false, error: 'unauthorized' }, denied);
+          }
           await ready;
           try {
             return await fetch(request);
