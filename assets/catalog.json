@@ -7,7 +7,7 @@
       "step": "separate",
       "name": "Logic BS-RoFormer 六轨分离",
       "license": "见作者页（ChenTechnology/logic_bsroformer）",
-      "note": "把整首歌拆成人声/伴奏（也分六轨），学歌默认用它，约 4GB 显存。",
+      "note": "vocals",
       "msst": {
         "type": "bs_roformer",
         "config": "logic_pro_config_v1.yaml",
@@ -24,14 +24,15 @@
             "https://huggingface.co/ChenTechnology/logic_bsroformer/resolve/main/logic_roformer.pt"
           ]
         }
-      ]
+      ],
+      "desc": "【推荐】多轨分离模型，效果惊艳，可分离贝斯，鼓，钢琴，吉他，人声，其他共六轨，该模型目前来看除人声外各器乐SDR指标都是最佳。"
     },
     {
       "id": "kara-becruily",
       "step": "karaoke",
       "name": "Mel-RoFormer 拆主唱（becruily）",
       "license": "见作者页（becruily/mel-band-roformer-karaoke）",
-      "note": "把主唱和和声分开，拆得最干净；偶尔会把主唱当成和声。",
+      "note": "Vocals",
       "msst": {
         "type": "mel_band_roformer",
         "config": "config_karaoke_becruily.yaml",
@@ -58,14 +59,15 @@
             "https://huggingface.co/becruily/mel-band-roformer-karaoke/resolve/main/config_karaoke_becruily.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "激进，能更好的区分和声和主唱，听起来更饱满，在一些歌里比Aufr33的模型表现更好，不过和其他模型一样依然不是特别能处理极端情况。"
     },
     {
       "id": "kara-anvuew",
       "step": "karaoke",
       "name": "BS-RoFormer 拆主唱（anvuew，小）",
       "license": "见作者页（anvuew/karaoke_bs_roformer）",
-      "note": "小很多（0.2 GB），少丢主唱，偶尔留一点和声。",
+      "note": "Vocals",
       "msst": {
         "type": "bs_roformer",
         "config": "karaoke_bs_roformer_anvuew.yaml",
@@ -92,14 +94,15 @@
             "https://huggingface.co/anvuew/karaoke_bs_roformer/resolve/main/karaoke_bs_roformer_anvuew.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【推荐】和frazer_becruily不相伯仲的模型，有些歌表现更好有些更差，此外它似乎可以去掉一些电话音的音效。"
     },
     {
       "id": "derev-anvuew",
       "step": "dereverb",
       "name": "Mel-RoFormer 去混响（anvuew）",
       "license": "见作者页（anvuew/dereverb_mel_band_roformer）",
-      "note": "擦掉人声里的混响，转出来的声音更干净。",
+      "note": "noreverb",
       "msst": {
         "type": "mel_band_roformer",
         "config": "dereverb_mel_band_roformer_anvuew.yaml",
@@ -126,7 +129,8 @@
             "https://huggingface.co/anvuew/dereverb_mel_band_roformer/resolve/main/dereverb_mel_band_roformer_anvuew.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "之前SDR得分最高的混响模型，亦有着不错的去和声能力。"
     },
     {
       "id": "whisper-large-v3",
@@ -187,7 +191,7 @@
       "step": "dereverb",
       "name": "BS-RoFormer 去混响（anvuew，小）",
       "license": "GPL-3.0（anvuew/dereverb_bs_roformer）",
-      "note": "只有 195MB，擦掉人声里的混响；比 870MB 那版小得多，效果稍弱。",
+      "note": "noreverb",
       "msst": {
         "type": "bs_roformer",
         "config": "config.yaml",
@@ -212,14 +216,15 @@
             "https://huggingface.co/anvuew/dereverb_bs_roformer/resolve/main/config.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【推荐】目前SDR最高的模型，也有一些去除和声的能力。"
     },
     {
       "id": "deverb-8x256",
       "step": "dereverb",
       "name": "BS-RoFormer 去混响（8×256，163MB）",
       "license": "GPL-3.0（anvuew/dereverb_bs_roformer）",
-      "note": "163MB 的轻量去混响，比 195MB 那版略弱、更快一点点。",
+      "note": "noreverb",
       "msst": {
         "type": "bs_roformer",
         "config": "deverb_bs_roformer_8_256dim_8depth.yaml",
@@ -244,14 +249,15 @@
             "https://huggingface.co/anvuew/dereverb_bs_roformer/resolve/main/archive/deverb_bs_roformer_8_256dim_8depth.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "旧的bs模型"
     },
     {
       "id": "derev-room",
       "step": "dereverb",
       "name": "去混响（房间混响，anvuew，118MB）",
       "license": "GPL-3.0（anvuew/dereverb_room）",
-      "note": "专门擦单声道人声的房间混响，118MB 最轻。",
+      "note": "noreverb",
       "msst": {
         "type": "bs_roformer",
         "config": "dereverb_room_anvuew.yaml",
@@ -276,14 +282,15 @@
             "https://huggingface.co/anvuew/dereverb_room/resolve/main/dereverb_room_anvuew.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【推荐】专精单声道房混模型，在领域内效果非常好，分离出来的干声更“实”，请注意它只接受单声道输入（不过推理会自动处理）"
     },
     {
       "id": "sep-speech-alice",
       "step": "separate",
       "name": "AliceN 说话人声分离（102MB）",
       "license": "见作者页（AliceN/Roformer-SpeechSep）",
-      "note": "专门分说话人声的轻量模型（102MB）；对唱歌一般，适合人声偏说话的音频。",
+      "note": "vocals",
       "msst": {
         "type": "bs_roformer",
         "config": "config_speech_bs_roformer_AliceN.yaml",
@@ -308,14 +315,15 @@
             "https://huggingface.co/AliceN/Roformer-SpeechSep/resolve/main/config_speech_bs_roformer_AliceN.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【分离】可以将说话人声从带人声的BGM中分离出来，较为稳定"
     },
     {
       "id": "sep-anvuew",
       "step": "separate",
       "name": "BS-RoFormer 分离（anvuew，204MB）",
       "license": "见作者页（anvuew/BS-RoFormer）",
-      "note": "204MB 的通用人声伴奏分离，比 PolarFormer 大一点、质量更稳。",
+      "note": "vocals",
       "msst": {
         "type": "bs_roformer",
         "config": "config.yaml",
@@ -340,14 +348,15 @@
             "https://huggingface.co/anvuew/BS-RoFormer/resolve/main/config.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【推荐】专精人声分离模型，听感相当干净，SDR得分也很高，但有时人声听起来略单薄，不如其他模型饱满。"
     },
     {
       "id": "sep-resurrection",
       "step": "separate",
       "name": "BS-RoFormer Resurrection 分离（204MB）",
       "license": "见作者页（pcunwa/BS-Roformer-Resurrection）",
-      "note": "204MB 的 Vocals 类分离模型，社区口碑不错。",
+      "note": "vocals",
       "msst": {
         "type": "bs_roformer",
         "config": "BS-Roformer-Resurrection-Config.yaml",
@@ -372,14 +381,15 @@
             "https://huggingface.co/pcunwa/BS-Roformer-Resurrection/resolve/main/BS-Roformer-Resurrection-Config.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "专精人声分离模型，保留更多人声与和声细节，SDR相当高（11.34）"
     },
     {
       "id": "kara-frazer",
       "step": "karaoke",
       "name": "BS-RoFormer 拆主唱（frazer，204MB）",
       "license": "见作者页（becruily/bs-roformer-karaoke）",
-      "note": "204MB 拆主唱/和声，becruily 发布；和 kara-anvuew 二选一。",
+      "note": "Vocals",
       "msst": {
         "type": "bs_roformer",
         "config": "config_karaoke_frazer_becruily.yaml",
@@ -404,14 +414,15 @@
             "https://huggingface.co/becruily/bs-roformer-karaoke/resolve/main/config_karaoke_frazer_becruily.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【推荐】即使贴很近的和声垫音也可以处理相当一部分，总体偏保守但在辨别主唱方面相当好，但请注意它并不严格保证单一主唱。"
     },
     {
       "id": "kara-gabox",
       "step": "karaoke",
       "name": "BS-Roformer 拆主唱（gabox，204MB）",
       "license": "见作者页（GaboxR67/MelBandRoformers）",
-      "note": "204MB 拆主唱/和声，GaboxR67 发布。",
+      "note": "vocals",
       "msst": {
         "type": "bs_roformer",
         "config": "karaoke_bs_roformer.yaml",
@@ -436,14 +447,15 @@
             "https://huggingface.co/GaboxR67/MelBandRoformers/resolve/main/bsroformers/karaoke_bs_roformer.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "实验性的模型，各方面表现很像是更保守一些的frazer_becruily模型，偶尔也会比前者好"
     },
     {
       "id": "sep-resurrection-inst",
       "step": "separate",
       "name": "BS-Roformer Resurrection 伴奏版（204MB）",
       "license": "见作者页（pcunwa/BS-Roformer-Resurrection）",
-      "note": "Resurrection 的 Inst 版（伴奏向），204MB。",
+      "note": "instrumental",
       "msst": {
         "type": "bs_roformer",
         "config": "BS-Roformer-Resurrection-Inst-Config.yaml",
@@ -468,14 +480,15 @@
             "https://huggingface.co/pcunwa/BS-Roformer-Resurrection/resolve/main/BS-Roformer-Resurrection-Inst-Config.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "fullness专精伴奏模型，听感相当干净舒适，没有像其他同类模型那么多的噪声，大多数歌曲的效果都相当棒。"
     },
     {
       "id": "derev-bs-8x384",
       "step": "dereverb",
       "name": "BS-RoFormer 去混响（8×384，345MB）",
       "license": "见作者页（anvuew/dereverb_bs_roformer）",
-      "note": "345MB 的去混响，比 8×256 强一点、慢一点。",
+      "note": "noreverb",
       "msst": {
         "type": "bs_roformer",
         "config": "deverb_bs_roformer_8_384dim_10depth.yaml",
@@ -500,14 +513,15 @@
             "https://huggingface.co/anvuew/dereverb_bs_roformer/resolve/main/archive/deverb_bs_roformer_8_384dim_10depth.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "使用了更多数据训练的新bs模型，SDR更高，在和声分离上比mel系的要保守"
     },
     {
       "id": "derev-mel-8x256",
       "step": "dereverb",
       "name": "Mel-RoFormer 去混响（8×256×6，419MB）",
       "license": "见作者页（anvuew/dereverb_mel_band_roformer）",
-      "note": "419MB 的 Mel 去混响。",
+      "note": "noreverb",
       "msst": {
         "type": "mel_band_roformer",
         "config": "deverb_mel_band_roformer_8_256dim_6depth.yaml",
@@ -532,14 +546,15 @@
             "https://huggingface.co/anvuew/dereverb_mel_band_roformer/resolve/main/archive%20only/8_256_6/deverb_mel_band_roformer_8_256dim_6depth.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "非常激进的去混响，视曲目不同可能会把人声剥残，但更激进也在一些场合有更好的效果"
     },
     {
       "id": "derev-mel-8x512",
       "step": "dereverb",
       "name": "Mel-RoFormer 去混响（8×512×12，1.6GB）",
       "license": "见作者页（anvuew/dereverb_mel_band_roformer）",
-      "note": "1.6GB 的大号去混响，质量最好、最慢。",
+      "note": "noreverb",
       "msst": {
         "type": "mel_band_roformer",
         "config": "deverb_mel_band_roformer_8_512dim_12depth.yaml",
@@ -564,14 +579,15 @@
             "https://huggingface.co/anvuew/dereverb_mel_band_roformer/resolve/main/archive%20only/8_512_12/deverb_mel_band_roformer_8_512dim_12depth.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "比8_256_6更大的网络带来稍高的SDR的同时消耗3倍以上推理时间"
     },
     {
       "id": "sep-speech-mel-alice",
       "step": "separate",
       "name": "AliceN 说话人声分离（Mel，415MB）",
       "license": "见作者页（AliceN/Roformer-SpeechSep）",
-      "note": "AliceN 的 Mel 版说话人声分离，415MB。",
+      "note": "vocals",
       "msst": {
         "type": "mel_band_roformer",
         "config": "config_speech_mel_roformer_AliceN.yaml",
@@ -596,14 +612,15 @@
             "https://huggingface.co/AliceN/Roformer-SpeechSep/resolve/main/config_speech_mel_roformer_AliceN.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【分离】可以将说话人声从带人声的BGM中分离出来，不太稳定，但在我很多测试样本中SDR更高"
     },
     {
       "id": "sep-aspiration",
       "step": "separate",
       "name": "Aspiration 分离（797MB）",
       "license": "见作者页（Sucial/Aspiration_Mel_Band_Roformer）",
-      "note": "社区 Aspiration 分离模型，797MB。",
+      "note": "other",
       "msst": {
         "type": "mel_band_roformer",
         "config": "config_aspiration_mel_band_roformer.yaml",
@@ -628,14 +645,15 @@
             "https://huggingface.co/Sucial/Aspiration_Mel_Band_Roformer/resolve/main/config_aspiration_mel_band_roformer.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【气声】用于分离各种气口的气声，例如说吸气声"
     },
     {
       "id": "sep-aspiration-less-aggr",
       "step": "separate",
       "name": "Aspiration 分离（less aggr，797MB）",
       "license": "见作者页（Sucial/Aspiration_Mel_Band_Roformer）",
-      "note": "Aspiration 保守版，797MB。",
+      "note": "other",
       "msst": {
         "type": "mel_band_roformer",
         "config": "config_aspiration_mel_band_roformer.yaml",
@@ -660,14 +678,15 @@
             "https://huggingface.co/Sucial/Aspiration_Mel_Band_Roformer/resolve/main/config_aspiration_mel_band_roformer.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【气声】保守一些版本的气声分离"
     },
     {
       "id": "kara-becruily-deux",
       "step": "karaoke",
       "name": "Mel-RoFormer 拆主唱（becruily deux，415MB）",
       "license": "见作者页（becruily/mel-band-roformer-deux）",
-      "note": "becruily 的 deux 版拆主唱，415MB。",
+      "note": "Vocals",
       "msst": {
         "type": "mel_band_roformer",
         "config": "config.yaml",
@@ -692,14 +711,15 @@
             "https://huggingface.co/becruily/mel-band-roformer-deux/resolve/main/config.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【推荐】Fullness多轨模型，人声/伴奏双轨，特点是人声轨Fullness极高(23.25)对细微和声捕捉极强，伴奏轨几乎没有相位问题可以直接用。"
     },
     {
       "id": "sep-vocals-becruily",
       "step": "separate",
       "name": "Mel-RoFormer 分离（becruily vocals，871MB）",
       "license": "见作者页（becruily/mel-band-roformer-vocals）",
-      "note": "becruily 的人声分离，871MB。",
+      "note": "vocals",
       "msst": {
         "type": "mel_band_roformer",
         "config": "config.yaml",
@@ -724,14 +744,15 @@
             "https://huggingface.co/becruily/mel-band-roformer-vocals/resolve/main/config.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "使用fullness指标的专精人声分离模型，保留更多细节，效果非常好。（fullness更注重声音的饱满细节，但会引入更多噪音）"
     },
     {
       "id": "sep-apollo-restore",
       "step": "separate",
       "name": "Apollo 音频修复（63MB）",
       "license": "见作者页（baicai1145/pymss）",
-      "note": "老歌 MP3 修复（去失真），63MB。",
+      "note": "restored",
       "msst": {
         "type": "bs_roformer",
         "config": "Apollo_LQ_MP3_restoration.yaml",
@@ -756,14 +777,15 @@
             "https://huggingface.co/baicai1145/pymss/resolve/main/cleanup/audio_restoration/Apollo_LQ_MP3_restoration.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【修复】用于修复mp3音质的模型，修复至44.1 kHz"
     },
     {
       "id": "sep-big-beta5e",
       "step": "separate",
       "name": "Mel-RoFormer 大模型 big_beta5e（1.4GB）",
       "license": "见作者页（pcunwa/Mel-Band-Roformer-big）",
-      "note": "pcunwa 的大模型，1.4GB，质量好但很吃显存。",
+      "note": "vocals",
       "msst": {
         "type": "mel_band_roformer",
         "config": "big_beta5e.yaml",
@@ -788,14 +810,15 @@
             "https://huggingface.co/pcunwa/Mel-Band-Roformer-big/resolve/main/big_beta5e.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "使用fullness指标的非常巨大的模型，为目前fullness得分最高的人声分离模型（fullness更注重声音的饱满细节，但会引入更多噪音）"
     },
     {
       "id": "derev-echo-fused",
       "step": "dereverb",
       "name": "Mel-RoFormer 去混响+回声融合（435MB）",
       "license": "见作者页（Sucial/Dereverb-Echo_Mel_Band_Roformer）",
-      "note": "三个模型融合的去混响+去回声，435MB。",
+      "note": "dry",
       "msst": {
         "type": "mel_band_roformer",
         "config": "config_dereverb-echo_mel_band_roformer.yaml",
@@ -820,14 +843,15 @@
             "https://huggingface.co/Sucial/Dereverb-Echo_Mel_Band_Roformer/resolve/main/config_dereverb-echo_mel_band_roformer.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【推荐】可以去除delay和echo的模型，在混响特别大的时候优于anvuew的两个模型"
     },
     {
       "id": "sep-inst-v1e",
       "step": "separate",
       "name": "Mel-RoFormer 伴奏 inst_v1e（871MB）",
       "license": "见作者页（pcunwa/Mel-Band-Roformer-Inst）",
-      "note": "pcunwa 的伴奏分离，871MB。",
+      "note": "instrumental",
       "msst": {
         "type": "mel_band_roformer",
         "config": "config_melbandroformer_inst.yaml",
@@ -852,14 +876,15 @@
             "https://huggingface.co/pcunwa/Mel-Band-Roformer-Inst/resolve/main/config_melbandroformer_inst.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "使用fullness指标的专精伴奏分离模型，听感更接近原版伴奏。（fullness更注重声音的饱满细节，但会引入更多噪音）"
     },
     {
       "id": "sep-bs-317",
       "step": "separate",
       "name": "BS-RoFormer ep_317（305MB）",
       "license": "见作者页（licyk/rvc-model）",
-      "note": "社区常用的 BS-RoFormer ep_317，305MB。",
+      "note": "Vocals",
       "msst": {
         "type": "bs_roformer",
         "config": "model_bs_roformer_ep_317_sdr_12.9755.yaml",
@@ -884,7 +909,8 @@
             "https://huggingface.co/licyk/rvc-model/resolve/main/separation/model_bs_roformer_ep_317_sdr_12.9755.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "注：1297的SDR稍高，但有反馈指出可能引入极高频上的噪音"
     },
     {
       "id": "derev-bleed-suppressor",
@@ -923,7 +949,7 @@
       "step": "separate",
       "name": "Mel-RoFormer 降噪 aufr33（871MB）",
       "license": "见作者页（Politrees/UVR_resources）",
-      "note": "降噪标准版，871MB。",
+      "note": "dry",
       "msst": {
         "type": "mel_band_roformer",
         "config": "config_melband_roformer_denoise_aufr33_sdr_27.9959.yaml",
@@ -948,14 +974,15 @@
             "https://huggingface.co/Politrees/UVR_resources/resolve/main/models/Roformer/MelBand/config_melband_roformer_denoise_aufr33_sdr_27.9959.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【降噪】使用SDR 27.9959的通常版模型"
     },
     {
       "id": "sep-denoise-aufr33-aggr",
       "step": "separate",
       "name": "Mel-RoFormer 降噪 aufr33 激进版（871MB）",
       "license": "见作者页（Politrees/UVR_resources）",
-      "note": "降噪激进版，降噪更狠可能伤音色。",
+      "note": "dry",
       "msst": {
         "type": "mel_band_roformer",
         "config": "config_melband_roformer_denoise_aufr33_aggr_sdr_27.9768.yaml",
@@ -980,14 +1007,15 @@
             "https://huggingface.co/Politrees/UVR_resources/resolve/main/models/Roformer/MelBand/config_melband_roformer_denoise_aufr33_aggr_sdr_27.9768.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【降噪】使用SDR 27.9768的激进版模型"
     },
     {
       "id": "separate-male-female-aufr33",
       "step": "separate",
       "name": "BS-RoFormer 男女声分离 aufr33（527MB）",
       "license": "见作者页（Politrees/UVR_resources）",
-      "note": "把男女声分开，翻唱和声时用得上。",
+      "note": "female",
       "msst": {
         "type": "bs_roformer",
         "config": "config_bs_roformer_chorus_male_female.yaml",
@@ -1012,7 +1040,8 @@
             "https://huggingface.co/Politrees/UVR_resources/resolve/main/models/Roformer/BandSplit/config_bs_roformer_chorus_male_female.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【分离】能够分离同时讲话的男女声的模型，仅能够分离同时讲话的情况"
     },
     {
       "id": "sep-kim-ft2-bleedless",
@@ -1051,7 +1080,7 @@
       "step": "karaoke",
       "name": "Mel-RoFormer 拆主唱 aufr33/viperx（871MB）",
       "license": "见作者页（niobures/RoFormer）",
-      "note": "拆主唱和声，871MB。",
+      "note": "karaoke",
       "msst": {
         "type": "mel_band_roformer",
         "config": "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956_config.yaml",
@@ -1076,7 +1105,8 @@
             "https://huggingface.co/niobures/RoFormer/resolve/main/models/audio-separator-models/roformers/mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956_config.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "激进，但性能比UVR现有模型都要好非常多，若剥残人声可考虑禁用该模块而依靠混响和声模块去和声"
     },
     {
       "id": "sep-bandit-plus-dnr",
@@ -1115,7 +1145,7 @@
       "step": "dereverb",
       "name": "Mel-RoFormer 去混响 保守版（871MB）",
       "license": "见作者页（niobures/RoFormer）",
-      "note": "降得轻一些，怕清过头时用。",
+      "note": "noreverb",
       "msst": {
         "type": "mel_band_roformer",
         "config": "dereverb_mel_band_roformer_anvuew.yaml",
@@ -1140,7 +1170,8 @@
             "https://huggingface.co/niobures/RoFormer/resolve/main/models/audio-separator-models/roformers/dereverb_mel_band_roformer_anvuew.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "比1917保守，若有剥残情况下选用"
     },
     {
       "id": "derev-mono",
@@ -1179,7 +1210,7 @@
       "step": "karaoke",
       "name": "Mel-RoFormer 去观众声 crowd（871MB）",
       "license": "见作者页（niobures/RoFormer）",
-      "note": "去掉现场观众声，演唱会录像用。",
+      "note": "instrumental",
       "msst": {
         "type": "mel_band_roformer",
         "config": "mel_band_roformer_crowd_aufr33_viperx_sdr_8.7144_config.yaml",
@@ -1204,14 +1235,15 @@
             "https://huggingface.co/niobures/RoFormer/resolve/main/models/audio-separator-models/roformers/mel_band_roformer_crowd_aufr33_viperx_sdr_8.7144_config.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【降噪】用于分离背景嘈杂说话声的模型，但对音质影响很大"
     },
     {
       "id": "sep-bs-368",
       "step": "separate",
       "name": "BS-RoFormer ep_368（610MB）",
       "license": "见作者页（niobures/RoFormer）",
-      "note": "BS-RoFormer 的新版本，610MB。",
+      "note": "Vocals",
       "msst": {
         "type": "bs_roformer",
         "config": "model_bs_roformer_ep_368_sdr_12.9628.yaml",
@@ -1236,7 +1268,8 @@
             "https://huggingface.co/niobures/RoFormer/resolve/main/models/audio-separator-models/roformers/model_bs_roformer_ep_368_sdr_12.9628.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "1296的SDR略低，但没有极高频上的噪音"
     },
     {
       "id": "sep-mel-ep3005",
@@ -1300,7 +1333,169 @@
             "https://huggingface.co/niobures/RoFormer/resolve/main/models/audio-separation-models/Kim-MelRoformer/config_vocals_mel_band_roformer_kj.yaml"
           ]
         }
-      ]
+      ],
+      "desc": "【推荐】SDR基本等于1297和1296但用时减半，人声和伴奏都有不错的效果"
+    },
+    {
+      "id": "sep-kar-gabox",
+      "step": "karaoke",
+      "name": "Mel-RoFormer 拆主唱（gabox，实验版）",
+      "license": "见作者页（GaboxR67）",
+      "note": "略微保守的和声模型，总体表现和 gabox_IS 很相似，比后者能接受更高的高音；没有经过太多测试，但分离效果也很不错。",
+      "msst": {
+        "type": "mel_band_roformer",
+        "config": "karaokegabox_1750911344.yaml",
+        "checkpoint": "kar_gabox.ckpt"
+      },
+      "files": [
+        {
+          "name": "kar_gabox.ckpt",
+          "size": 913026650,
+          "sources": [
+            "https://hf-mirror.com/GaboxR67/MelBandRoformers/resolve/main/melbandroformers/experimental/kar_gabox.ckpt",
+            "https://huggingface.co/GaboxR67/MelBandRoformers/resolve/main/melbandroformers/experimental/kar_gabox.ckpt"
+          ]
+        },
+        {
+          "name": "karaokegabox_1750911344.yaml",
+          "size": 1811,
+          "sources": [
+            "https://hf-mirror.com/GaboxR67/MelBandRoformers/resolve/main/melbandroformers/karaoke/karaokegabox_1750911344.yaml",
+            "https://huggingface.co/GaboxR67/MelBandRoformers/resolve/main/melbandroformers/karaoke/karaokegabox_1750911344.yaml"
+          ]
+        }
+      ],
+      "desc": "略微保守的和声模型，总体表现和前者很相似，比前者能接受更高的高音，没有经过太多测试不过分离效果也很不错"
+    },
+    {
+      "id": "sep-mono-anvuew",
+      "step": "dereverb",
+      "name": "Mel-RoFormer 去混响（mono anvuew 20.4）",
+      "license": "见作者页（anvuew）",
+      "note": "单声道房混模型，干声更“实”；20.4 版修复了早期版本的对齐 bug、去混响更强，但去残留人声/和声的能力有所下降。",
+      "msst": {
+        "type": "mel_band_roformer",
+        "config": "dereverb_mel_band_roformer_anvuew.yaml",
+        "checkpoint": "dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt"
+      },
+      "files": [
+        {
+          "name": "dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt",
+          "size": 913097978,
+          "sources": [
+            "https://hf-mirror.com/anvuew/dereverb_mel_band_roformer/resolve/main/dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt",
+            "https://huggingface.co/anvuew/dereverb_mel_band_roformer/resolve/main/dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt"
+          ]
+        },
+        {
+          "name": "dereverb_mel_band_roformer_anvuew.yaml",
+          "size": 1846,
+          "sources": [
+            "https://hf-mirror.com/anvuew/dereverb_mel_band_roformer/resolve/main/dereverb_mel_band_roformer_anvuew.yaml",
+            "https://huggingface.co/anvuew/dereverb_mel_band_roformer/resolve/main/dereverb_mel_band_roformer_anvuew.yaml"
+          ]
+        }
+      ],
+      "desc": "可以去除单声道混响，之前SDR最高的模型，但基本无法去除和声。"
+    },
+    {
+      "id": "sep-kim",
+      "step": "separate",
+      "name": "Mel-RoFormer 人声分离（Kim）",
+      "license": "见作者页",
+      "note": "KimberleyJSN 的人声分离模型：SDR 约 12.97/12.96（与 1297/1296 基本持平），用时约减半，人声和伴奏都有不错的效果。",
+      "msst": {
+        "type": "mel_band_roformer",
+        "config": "config_vocals_mel_band_roformer_kj.yaml",
+        "checkpoint": "MelBandRoformer.ckpt"
+      },
+      "files": [
+        {
+          "name": "MelBandRoformer.ckpt",
+          "size": 913106900,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/KimberleyJSN/melbandroformer/resolve/main/MelBandRoformer.ckpt",
+            "https://huggingface.co/KimberleyJSN/melbandroformer/resolve/main/MelBandRoformer.ckpt"
+          ]
+        },
+        {
+          "name": "config_vocals_mel_band_roformer_kj.yaml",
+          "size": 1721,
+          "sha256": "",
+          "sources": [
+            "https://raw.githubusercontent.com/ZFTurbo/Music-Source-Separation-Training/main/configs/KimberleyJensen/config_vocals_mel_band_roformer_kj.yaml",
+            "https://ghfast.top/https://raw.githubusercontent.com/ZFTurbo/Music-Source-Separation-Training/main/configs/KimberleyJensen/config_vocals_mel_band_roformer_kj.yaml"
+          ]
+        }
+      ],
+      "desc": "【推荐】SDR基本等于1297和1296但用时减半，人声和伴奏都有不错的效果"
+    },
+    {
+      "id": "sep-kimmel-bleedless",
+      "step": "separate",
+      "name": "BS-RoFormer 人声分离（kimmel bleedless）",
+      "license": "见作者页",
+      "note": "对 Kim 模型微调的版本：人声 bleedless 指标目前最高（39.30），但 SDR 与 fullness 略低于原版——和声/伴唱串入人声更少，代价是整体丰满度稍降。",
+      "msst": {
+        "type": "mel_band_roformer",
+        "config": "config_kimmel_unwa_ft.yaml",
+        "checkpoint": "kimmel_unwa_ft2_bleedless.ckpt"
+      },
+      "files": [
+        {
+          "name": "kimmel_unwa_ft2_bleedless.ckpt",
+          "size": 913101368,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/pcunwa/Kim-Mel-Band-Roformer-FT/resolve/main/kimmel_unwa_ft2_bleedless.ckpt",
+            "https://huggingface.co/pcunwa/Kim-Mel-Band-Roformer-FT/resolve/main/kimmel_unwa_ft2_bleedless.ckpt"
+          ]
+        },
+        {
+          "name": "config_kimmel_unwa_ft.yaml",
+          "size": 1722,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/pcunwa/Kim-Mel-Band-Roformer-FT/resolve/main/config_kimmel_unwa_ft.yaml",
+            "https://huggingface.co/pcunwa/Kim-Mel-Band-Roformer-FT/resolve/main/config_kimmel_unwa_ft.yaml"
+          ]
+        }
+      ],
+      "desc": "对kim模型微调的模型，为人声bleedless指标目前最高(39.30)，但SDR与fullness(15.77->16.26)都略低于原版"
+    },
+    {
+      "id": "sep-deux",
+      "step": "separate",
+      "name": "Mel-RoFormer 人声/伴奏双轨（becruily deux）",
+      "license": "见作者页（becruily）",
+      "note": "Fullness 多轨模型，人声/伴奏双轨：人声轨 Fullness 极高（23.25）对细微和声捕捉极强；伴奏轨几乎没有相位问题、可以直接混——「只换主唱、其他不动」的最佳底子。",
+      "msst": {
+        "type": "mel_band_roformer",
+        "config": "config_deux_becruily.yaml",
+        "checkpoint": "becruily_deux.ckpt"
+      },
+      "files": [
+        {
+          "name": "becruily_deux.ckpt",
+          "size": 435006815,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/becruily/mel-band-roformer-deux/resolve/main/becruily_deux.ckpt",
+            "https://huggingface.co/becruily/mel-band-roformer-deux/resolve/main/becruily_deux.ckpt"
+          ]
+        },
+        {
+          "name": "config_deux_becruily.yaml",
+          "size": 1186,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/becruily/mel-band-roformer-deux/resolve/main/config_deux_becruily.yaml",
+            "https://huggingface.co/becruily/mel-band-roformer-deux/resolve/main/config_deux_becruily.yaml"
+          ]
+        }
+      ],
+      "desc": "【推荐】Fullness多轨模型，人声/伴奏双轨，特点是人声轨Fullness极高(23.25)对细微和声捕捉极强，伴奏轨几乎没有相位问题可以直接用。"
     }
   ],
   "steps": [
@@ -1373,8 +1568,8 @@
       "name": "推荐",
       "note": "质量最好，推荐。",
       "use": {
-        "separate": "logic-roformer",
-        "karaoke": "kara-frazer",
+        "separate": "sep-kim",
+        "karaoke": "kara-becruily",
         "dereverb": "derev-anvuew",
         "lyrics": "whisper-large-v3",
         "pitch": true,

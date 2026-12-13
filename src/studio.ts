@@ -92,8 +92,11 @@ export class Studio {
     if (!(await this.setup.ready()).ok) out.push({ kind: 'env', name: '学歌环境（Python + PyTorch，约 5 GB）', bytes: 5e9 });
     // 2026-12-03: what the current recipe needs decides the download — the recommended one wants the six-stem set, fast/light only the small PolarFormer
     const use = this.recipe().use;
+    // 2026-12-13: 去混响统一用 msst 的 anvuew（推荐链路也一样），缺了要提示
+    if (use.dereverb && (await this.msstMissing())) out.push({ kind: 'msst', name: '去混响模型（anvuew，约 0.9 GB）', bytes: 913e6 });
     if (use.separate === 'logic-roformer') {
-      if (await this.msstMissing()) out.push({ kind: 'msst', name: '六轨分离模型（logic，约 1.8 GB）', bytes: 1.8e9 });
+      const logicW = join(this.dataDir, 'msst', 'pretrain', 'logic_roformer.pt');
+      if ((await this.msstMissing()) || !existsSync(logicW)) out.push({ kind: 'msst', name: '六轨分离模型（logic，约 1.8 GB）', bytes: 1.8e9 });
       // 2026-12-03: prepare() also installs the optional ASR set for this recipe — list it (unless a Qwen route is already wired) so the button size isn't a surprise
       if (this.asrRoute().route !== 'qwen') out.push({ kind: 'asr', name: '听词组件（Qwen3 ASR + 对齐，可选，约 3.6 GB）', bytes: 3.6e9 });
     } else if (!(await this.shelf.installed(use.separate))) {
@@ -395,6 +398,35 @@ export class Studio {
     return { voices, voice: picked, bridgeCkpt, bridgeVoice };
   }
 
+  /** 路径页显示用：每个字段留空时实际会用到哪个路径（空 = 用这里的默认值） */
+  private pathDefaults(): Record<string, string> {
+    const p = this.settings().paths;
+    const MSST = p.msstHome && msstComplete(p.msstHome) ? p.msstHome
+      : p.installDir && msstComplete(join(p.installDir, 'msst')) ? join(p.installDir, 'msst')
+        : join(this.dataDir, 'msst');
+    const pick = (v: string | undefined, d: string) => (v && v.trim() ? v.trim() : d);
+    const karaFraz = join(MSST, 'pretrain', 'bs_roformer_karaoke_frazer_becruily.ckpt');
+    const karaCfgFraz = join(MSST, 'configs', 'config_karaoke_frazer_becruily.yaml');
+    return {
+      msstPython: pick(p.msstPython, this.setup.python),
+      msstHome: MSST,
+      logicCfg: pick(p.logicCfg, join(MSST, 'configs', 'logic_pro_config_v1.yaml')),
+      logicCkpt: pick(p.logicCkpt, join(MSST, 'pretrain', 'logic_roformer.pt')),
+      karaCkpt: pick(p.karaCkpt, existsSync(karaFraz) ? karaFraz : join(MSST, 'pretrain', 'mel_band_roformer_karaoke_becruily.ckpt')),
+      karaCfg: pick(p.karaCfg, existsSync(karaCfgFraz) ? karaCfgFraz : join(MSST, 'configs', 'config_karaoke_becruily.yaml')),
+      dereverbCkpt: pick(p.dereverbCkpt, join(MSST, 'pretrain', 'dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt')),
+      dereverbCfg: pick(p.dereverbCfg, join(MSST, 'configs', 'dereverb_mel_band_roformer_anvuew.yaml')),
+      msstEntry: pick(p.msstEntry, ''),
+      svcUrl: pick(p.svcUrl, 'http://127.0.0.1:9881'),
+      asrCli: pick(p.asrCli, join(this.dataDir, 'asr', ASR_CLI_NAME)),
+      asrModel: pick(p.asrModel, join(this.dataDir, 'asr', 'qwen3-asr-1.7b-q8_0.gguf')),
+      asrAligner: pick(p.asrAligner, join(this.dataDir, 'asr', 'qwen3-forced-aligner-0.6b-q8_0.gguf')),
+      whisperCli: pick(p.whisperCli, join(this.dataDir, 'asr', 'whisper-cli.exe')),
+      whisperGgml: pick(p.whisperGgml, join(this.dataDir, 'asr', 'ggml-large-v3.bin')),
+      modelsDir: this.shelf.dir,
+    };
+  }
+
   async status() {
     const recipe = this.recipe();
     const models = await this.shelf.status();
@@ -423,6 +455,7 @@ export class Studio {
       ],
       ...(await this.voiceState()),
       paths: this.settings().paths,
+      pathDefaults: this.pathDefaults(),
       asr: this.asrRoute(),
       tourSeen: this.settings().tourSeen === true,
       mirror: !!this.mirror,

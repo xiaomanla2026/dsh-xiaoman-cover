@@ -7,6 +7,21 @@ import React, { useEffect, useRef, useState } from 'react';
 const BASE = '/api/dsh-xiaoman-cover';
 const post = (p: string, body: unknown) => fetch(BASE + '/' + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
 
+/** 模型名里带的「，204MB / （163MB）」只在没下载时才有意义；已安装时去掉，免得看着像还没下 */
+const cleanName = (n: string) => n
+  .replace(/[（(]([^（）()]*?)[，,][0-9.]+\s*(?:MB|GB)\s*[）)]/gi, '（$1）')
+  .replace(/[（(]\s*[0-9.]+\s*(?:MB|GB)\s*[）)]/gi, '')
+  .replace(/\s+/g, ' ')
+  .trim() || n;
+
+/** 货架按用途分组（跟 MSST-GUI 的四类对齐：人声分离/和声分离/混响和声/其他） */
+const SHELF_GROUPS: Array<{ step: string; title: string; hint: string }> = [
+  { step: 'separate', title: '人声分离', hint: '把歌拆成「人声 + 伴奏」' },
+  { step: 'karaoke', title: '拆主唱 / 和声', hint: '把主唱从和声、伴唱里拆出来' },
+  { step: 'dereverb', title: '去混响', hint: '去掉房间回声，让干声更实' },
+  { step: 'lyrics', title: '听词 / 歌词', hint: '认歌词、对时间' },
+];
+
 interface StudioState {
   mode: 'recipe' | 'manual';
   ready: boolean;
@@ -16,7 +31,7 @@ interface StudioState {
   env: { ready: boolean; steps: Array<{ id: string; name: string; state: string; detail?: string; sec?: number }>; gpu: { name: string; memoryMB: number; vendor?: string } | null };
   recipe: { id: string; name: string; use: Record<string, unknown> };
   recipes: Array<{ id: string; name: string; note: string; use?: { separate: string; karaoke: string | null; dereverb: string | null; lyrics: string | null; pitch: boolean; key: 'auto' | 'none' | number; opentune?: boolean; steps?: Array<{ id: string }> } }>;
-  models: Array<{ id: string; step: string; name: string; note: string; license: string; installed: boolean; bytes: number; downloading?: { done: number; total: number }; error?: string }>;
+  models: Array<{ id: string; step: string; name: string; note: string; license: string; desc?: string; installed: boolean; bytes: number; downloading?: { done: number; total: number }; error?: string }>;
   voices: Array<{ id: string; name: string; index?: string }>;
   voice: string | null;
   /** 换声桥实际在用的 ckpt（可能和上面选的不一致） */
@@ -25,6 +40,8 @@ interface StudioState {
   bridgeVoice?: string | null;
   mirror: boolean;
   paths: Record<string, string>;
+  /** 留空时实际会用的默认路径（路径页直接填进输入框） */
+  pathDefaults?: Record<string, string>;
   /** 换声用的音高提取器 */
   pitchEngine?: 'fcpe' | 'rmvpe';
   /** 歌词实际走哪条线：Qwen3-ASR + 对齐器（首选）/ whisper.cpp / faster-whisper 兜底 */
@@ -202,7 +219,7 @@ export function TrainCard() {
     <section className="xm-panel" id="xm-train-card">
       <div className="xm-panel-h xm-train-head" onClick={() => setOpen((v) => !v)}>
         <span>训练音色模型{j ? ' · ' + stateText : ''}{j && j.state === 'done' ? '（' + (j.label ?? '').replace(/^练好了：/, '') + '，已经可以开始学歌）' : ''}</span>
-        <span className="xm-sub" style={{ margin: 0 }}>{open ? '收起' : '展开'}</span>
+        <span className="xm-sub xm-toggle" style={{ margin: 0 }}>{open ? '收起' : '展开'}</span>
       </div>
       {open ? (
         <>
@@ -211,7 +228,7 @@ export function TrainCard() {
           <div className="xm-corpus">
             <div className="xm-corpus-h" style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }} onClick={() => setCorpusOpen((v) => !v)}>
               <span>准备干声语料{dSrc.trim() ? '（已选 ' + dSrc.split(/\r?\n/).filter(Boolean).length + ' 个位置）' : ''}</span>
-              <span className="xm-sub" style={{ margin: 0 }}>{corpusOpen ? '收起' : '展开'}</span>
+              <span className="xm-sub xm-toggle" style={{ margin: 0 }}>{corpusOpen ? '收起' : '展开'}</span>
             </div>
             {corpusOpen ? <>
             <div className="xm-corpus-tabs">
@@ -279,7 +296,7 @@ export function TrainCard() {
           </div>
           <div className="xm-corpus-h" style={{ cursor: 'pointer', marginTop: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }} onClick={() => setParamsOpen((v) => !v)}>
             <span>训练参数 · {epochs} 轮 · {f0Min}–{f0Max} Hz{name.trim() ? ' · ' + name.trim() : ''}</span>
-            <span className="xm-sub" style={{ margin: 0 }}>{paramsOpen ? '收起' : '展开'}</span>
+            <span className="xm-sub xm-toggle" style={{ margin: 0 }}>{paramsOpen ? '收起' : '展开'}</span>
           </div>
           {paramsOpen ? <>
           <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center' }}>
@@ -476,6 +493,7 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
     }
     if (ids.includes('pitch') && !use.pitch) patch.pitch = true;
     setCustom(patch);
+    setMsg('链路已保存：下次学歌按新顺序，不用重启');
   };
   const move = (i: number, d: number) => {
     const j = i + d;
@@ -524,7 +542,7 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
     if (!opts.length) return id === 'convert' ? 'SVC 桥' : id === 'load' ? '从本地或搜索' : id === 'analyze' ? '自动' : '—';
     if (!val) return '关掉';
     const m = opts.find((x) => x.id === val);
-    return m ? m.name : String(val);
+    return m ? cleanName(m.name) : String(val);
   };
   const [v, setV] = useState<Record<string, string>>({});
   const [ckpt, setCkpt] = useState('');
@@ -533,7 +551,11 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
   useEffect(() => {
     if (inited.current || !s.paths) return;
     inited.current = true;
-    setV({ ...(s.paths ?? {}) });
+    // 把默认路径直接填进输入框：用户能看到去哪找模型、能改，保存后链路就用这份
+    const d = s.pathDefaults ?? {};
+    const merged: Record<string, string> = { ...(s.paths ?? {}) };
+    for (const k of Object.keys(d)) if (!String(merged[k] ?? '').trim()) merged[k] = d[k];
+    setV(merged);
     setCkpt(s.paths?.svcCkpt ?? '');
   }, [s.paths]);
   const save = async () => {
@@ -555,7 +577,7 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
     <div className="xm-panel xm-adv-embedded">
       <div className="xm-panel-h xm-train-head" onClick={() => setAdvOpen((x) => !x)}>
         <span>高级设置：链路步骤、路径</span>
-        <span className="xm-sub" style={{ margin: 0 }}>{advOpen ? '收起' : '展开'}</span>
+        <span className="xm-sub xm-toggle" style={{ margin: 0 }}>{advOpen ? '收起' : '展开'}</span>
       </div>
       {advOpen ? (
         <>
@@ -585,7 +607,7 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
                     ) : options.length ? (
                       <select value={val ? String(val) : ''} onChange={(e) => applyStep(id, e.target.value || null)}>
                         {def.required ? null : <option value="">关掉</option>}
-                        {options.map((m) => <option key={m.id} value={m.id}>{m.name}{m.installed ? '' : '（要下 ' + gb(m.bytes) + '）'}</option>)}
+                        {options.map((m) => <option key={m.id} value={m.id}>{cleanName(m.name)}{m.installed ? '' : '（要下 ' + gb(m.bytes) + '）'}</option>)}
                       </select>
                     ) : def.required !== true ? (
                       <button className="xm-mini-btn" onClick={() => applyStep(id, false)}>去掉这一步</button>
@@ -630,21 +652,28 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
               <option value="rmvpe">RMVPE（稳，少八度错）</option>
             </select>
           </div>
-          <div className="xm-sub">改完要重启示例才生效（换声桥会按新的方式重开）；选 RMVPE 时下次一键准备会补下模型。</div>
+          <div className="xm-sub">改完要<b>重启软件端</b>才生效（换声桥会按新的方式重开）；选 RMVPE 时下次一键准备会补下模型。</div>
 
           <div className="xm-panel-h xm-train-head" style={{ marginTop: 16 }} onClick={() => setPathOpen((x) => !x)}>
             <span>路径</span>
-            <span className="xm-sub" style={{ margin: 0 }}>{pathOpen ? '收起' : '展开'}</span>
+            <span className="xm-sub xm-toggle" style={{ margin: 0 }}>{pathOpen ? '收起' : '展开'}</span>
           </div>
           {pathOpen ? (<>
-            <div className="xm-sub">一般不用填：留空就是插件自己装好的位置。</div>
+            <div className="xm-sub">一般不用填：留空就是插件自己装好的位置。下面已经填的是实际会用到的路径。</div>
+            <div className="xm-sub" style={{ lineHeight: 1.7 }}>
+              模型都在这几处：分离权重 <code>{s.pathDefaults?.msstHome ?? ''}/pretrain</code>、分离配置 <code>{s.pathDefaults?.msstHome ?? ''}/configs</code>、货架其他模型 <code>{s.pathDefaults?.modelsDir ?? ''}</code>。
+            </div>
+            <div className="xm-row" style={{ marginTop: 8, gap: 8 }}>
+              <button className="xm-btn xm-btn-sm" onClick={() => void post('open-dir', { which: 'pretrain' })}>打开分离权重目录</button>
+              <button className="xm-btn xm-btn-sm" onClick={() => void post('open-dir', { which: 'models' })}>打开货架模型目录</button>
+            </div>
             {PATH_FIELDS.map((f) => (
               <label key={f.key} className="xm-path-row">
                 <span>{f.label}</span>
-                <input className="xm-input" value={v[f.key] ?? ''} placeholder={f.hint} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} />
+                <input className="xm-input" value={v[f.key] ?? ''} placeholder={s.pathDefaults?.[f.key] ?? f.hint} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} />
               </label>
             ))}
-            <button className="xm-btn xm-btn-sm" style={{ marginTop: 8 }} onClick={() => void save()}>保存路径</button>
+            <button className="xm-btn xm-btn-sm xm-btn-primary" style={{ marginTop: 8 }} onClick={() => void save()}>保存路径</button>
           </>) : null}
 
           <div className="xm-panel-h" style={{ marginTop: 16 }}>匿名安装统计</div>
@@ -698,6 +727,7 @@ export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: '
     return () => window.clearTimeout(t);
   }, [focus, s]);
   const [shelfOpen, setShelfOpen] = useState(false);
+  const [shelfGroups, setShelfGroups] = useState<Record<string, boolean>>({});   // 每组默认折叠
   // 换声桥直接加载某个 .pt（桥只认它自己的 ckpt 目录；这里只是把路径交给桥并记住）
   const [ckptPath, setCkptPath] = useState('');
   const [ckptNote, setCkptNote] = useState('');
@@ -939,23 +969,40 @@ export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: '
         <section className="xm-panel">
           <div className="xm-panel-h xm-train-head" onClick={() => setShelfOpen((v) => !v)}>
             <span>模型货架（{(s?.models ?? []).length} 个）</span>
-            <span className="xm-sub" style={{ margin: 0 }}>{shelfOpen ? '收起' : '展开'}</span>
+            <span className="xm-sub xm-toggle" style={{ margin: 0 }}>{shelfOpen ? '收起' : '展开'}</span>
           </div>
           {shelfOpen ? (<>
           <div className="xm-sub">「一键准备」按当前配方装好那几样；货架里其他模型是给想折腾的人。</div>
           <div className="xm-models">
-            {(s?.models ?? []).map((m) => (
-              <div key={m.id} className="xm-model">
-                <div className="xm-model-text">
-                  <div className="xm-model-name">{m.name} <em>{gb(m.bytes)}</em></div>
-                  <div className="xm-model-note">{m.note} · {m.license}</div>
-                  {m.error ? <div className="xm-warn is-bad" style={{ marginTop: 6 }}>{m.error}</div> : null}
+            {(() => {
+              const list = s?.models ?? [];
+              const groups = [...SHELF_GROUPS, { step: '__other', title: '其他 / 训练底模', hint: '' }].map((g) => ({
+                ...g,
+                items: g.step === '__other'
+                  ? list.filter((m) => !SHELF_GROUPS.some((x) => x.step === m.step))
+                  : list.filter((m) => m.step === g.step),
+              })).filter((g) => g.items.length);
+              return groups.map((g) => (
+                <div key={g.step} className="xm-model-group">
+                  <div className="xm-model-group-h" style={{ cursor: 'pointer' }} onClick={() => setShelfGroups((o) => ({ ...o, [g.step]: !o[g.step] }))}>
+                    <b>{g.title}</b>{g.hint ? <span className="xm-sub" style={{ margin: 0 }}>{g.hint}</span> : null}
+                    <span className="xm-sub xm-toggle" style={{ marginLeft: 'auto', marginRight: 0 }}>{shelfGroups[g.step] ? '收起' : '展开'}</span>
+                  </div>
+                  {shelfGroups[g.step] ? g.items.map((m) => (
+                    <div key={m.id} className="xm-model">
+                      <div className="xm-model-text">
+                        <div className="xm-model-name">{cleanName(m.name)}{m.installed ? null : <em>{gb(m.bytes)}</em>}</div>
+                        <div className="xm-model-note">{m.desc ? m.desc + ' · ' + m.license : m.note + ' · ' + m.license}</div>
+                        {m.error ? <div className="xm-warn is-bad" style={{ marginTop: 6 }}>{m.error}</div> : null}
+                      </div>
+                      {m.installed ? <span className="xm-model-ok">已下好</span>
+                        : m.downloading ? <span className="xm-model-ok">{Math.round((m.downloading.done / Math.max(1, m.downloading.total)) * 100)}%</span>
+                          : <button className="xm-btn xm-btn-sm" onClick={() => { void post('model', { id: m.id }).then(load); }}>下载</button>}
+                    </div>
+                  )) : null}
                 </div>
-                {m.installed ? <span className="xm-model-ok">已下好</span>
-                  : m.downloading ? <span className="xm-model-ok">{Math.round((m.downloading.done / Math.max(1, m.downloading.total)) * 100)}%</span>
-                    : <button className="xm-btn xm-btn-sm" onClick={() => { void post('model', { id: m.id }).then(load); }}>下载</button>}
-              </div>
-            ))}
+              ));
+            })()}
           </div>
           </>) : null}
         </section>

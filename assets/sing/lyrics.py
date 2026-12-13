@@ -160,11 +160,14 @@ def span_scale(lines: list[list], f: dict) -> float:
     idx = np.flatnonzero(f["voiced"])
     if len(idx) < 2 or len(lines) < 2:
         return 1.0
-    v0, v1 = idx[0] / 100, idx[-1] / 100
+    # 2026-12-13: 起点用 5% 分位避开前奏气声；终点取人声末但不超音频总长（歌词源版本可能比音频长）
+    audio_len = len(f["voiced"]) / 100
+    v0 = float(idx[int(len(idx) * 0.05)]) / 100
+    v1 = min(float(idx[-1]) / 100, audio_len)
     l0, l1 = lines[0][0], lines[-1][0]
     if l1 - l0 < 20:
         return 1.0
-    return float(max(0.9, min(1.12, (v1 - v0) / (l1 - l0))))
+    return float(max(0.9, min(1.0, (v1 - v0) / (l1 - l0))))
 
 
 def timed(lines: list[list], off: float, f: dict, scale: float = 1.0) -> list[dict]:
@@ -175,7 +178,7 @@ def timed(lines: list[list], off: float, f: dict, scale: float = 1.0) -> list[di
     for i, (s, text) in enumerate(lines):
         s = base + (s - base) * scale + off
         nxt = (base + (lines[i + 1][0] - base) * scale + off) if i + 1 < len(lines) else len(voiced) / 100
-        near = peaks[np.abs(peaks - s) < .6]
+        near = peaks[np.abs(peaks - s) < 1.8]   # 2026-12-13: 吸附窗口 0.6→1.8 秒——官方 LRC 的行时间常带 ±1-2 秒误差，窗口太小吸不住、误差会一路累积
         if len(near):
             s = max(float(near[np.argmin(np.abs(near - s))]), out[-1]["end"] if out else 0.0)
         v = np.where(voiced[fr(s):fr(nxt - .05)])[0]
@@ -284,6 +287,9 @@ def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str |
         if m:
             artist, title = m.group(1).strip(), m.group(2).strip()
     q = bare(title)
+    # 2026-12-13: 专辑版源不要 Live/现场版歌词——同名不同版，行数/断句/时长都不一样，对齐只能整体错位
+    _LIVE_WORDS = ("live", "现场", "演唱会", "巡演", "concert")
+    _want_live = any(w in bare(title) for w in _LIVE_WORDS)
     if not q:
         return [], {"found": False, "reason": "没有歌名"}
     if not sum(map(len, units(heard))):
@@ -292,11 +298,16 @@ def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str |
     weak = None  # 同名歌曲、歌手也对，但 ASR 听写的词覆盖率不够：它的官方行时间可以兜底
     for src, find, words_of in providers:
         try:
-            cands = (find(q) or [])[:CANDIDATES]
+            # 2026-12-13: QQ 音乐用「歌名 + 歌手」搜（版权曲库更全，命中专辑版的概率高）；网易云仍用歌名
+            _q = (q + ' ' + artist) if (src == 'qq' and artist) else q
+            cands = (find(_q) or [])[:CANDIDATES]
         except Exception:                        # one source failing does not affect the other
             continue
         for c in cands:
             if not same_name(title, c.get("name", "")):
+                continue
+            _cname = str(c.get("name") or "").lower()
+            if not _want_live and any(w in _cname for w in _LIVE_WORDS):
                 continue
             try:
                 lrc = words_of(c["id"]) or ""
@@ -308,7 +319,7 @@ def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str |
             words, kind = text_score(heard, " ".join(w for _, w in lines))
             named.append(words)
             tried += 1
-            off, hit = fit(lines, f)
+            off, hit = fit(lines, f, span=3)   # 2026-12-13: 偏移搜索限制 ±3 秒（之前 ±20 会选出 -4 秒这种整体提前，用户听着「慢/偏」）
             if words < MIN_TEXT[kind]:
                 if hit >= 0.3 and (not weak or hit > weak[0]):
                     weak = (hit, off, lines, dict(c, source=src), words)

@@ -14,7 +14,7 @@ const ENGINE_LOG = path.join(HOME, 'engine.log');
 
 // 2026-11-30 换模型：DDSP-SVC 6.3（原来是 Diffusion-SVC 1 Stable 的 model_10000）
 // 2026-12-06：引擎目录优先用插件传进来的（干净安装在自己的数据目录里），没有才回退到开发机上的固定路径
-const DSVC_HOME = process.env.DSVC_HOME || 'F:/AI-Song/SVC Fusion/project';
+const DSVC_HOME = process.env.DSVC_HOME || path.resolve(HOME, '..', 'svc');   // 没有 env 时用自己数据目录里的 svc（新用户没有开发机的 F:/AI-Song）
 const DSVC_PY = process.env.DSVC_PY || path.join(DSVC_HOME, '.conda/python.exe');
 const DSVC_SERVER = process.env.DSVC_SERVER || path.join(DSVC_HOME, 'ddsp63_server.py');
 const ENGINE = 'http://127.0.0.1:6844';
@@ -340,9 +340,21 @@ const server = createServer(async (req, res) => {
 // 端口被别的桥占着时自己往后找一个：多开 DSH / 别的插件也起桥，就不会互相顶掉
 server.on('error', (e) => {
   if (e && e.code === 'EADDRINUSE' && PORT < BASE_PORT + 20) {
-    PORT += 1;
-    log('port ' + (PORT - 1) + ' taken, trying ' + PORT);
-    setTimeout(() => server.listen(PORT, '127.0.0.1'), 60);
+    // 2026-12-13: 端口上要是本插件的桥（/health 的 home 与自己一致）就直接退出复用，
+    // 别再往后找端口——之前每次重启都堆一个新实例，17 个桥各占一个口。
+    void (async () => {
+      try {
+        const r = await fetch('http://127.0.0.1:' + PORT + '/health', { signal: AbortSignal.timeout(800) });
+        const h = await r.json();
+        if (h && String(h.home || '') === String(HOME)) {
+          log('another bridge of this home already on ' + PORT + ', exiting to reuse it');
+          process.exit(0);
+        }
+      } catch { /* 不是桥（别的程序占着），按老办法往后找 */ }
+      PORT += 1;
+      log('port ' + (PORT - 1) + ' taken, trying ' + PORT);
+      setTimeout(() => server.listen(PORT, '127.0.0.1'), 60);
+    })();
     return;
   }
   log('listen fail ' + String((e && e.message) || e));

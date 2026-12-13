@@ -251,12 +251,17 @@ def save(d: Path, cfg_path: str, f0: np.ndarray, key: int) -> dict:
         sf.write(cover, voc, sr, subtype="PCM_16")
         acc = work / "acc.wav"
         sf.write(acc, np.clip(_get_acc(d, P.backing_shift(int(key)), key), -1, 1), P.SR, subtype="PCM_16")
-        tmp = work / "mix.mp3"
+        song_p = song_dir / "song.json"
+        song_meta = json.loads(song_p.read_text(encoding="utf-8")) if song_p.exists() else {}
+        mix_name = str(song_meta.get("audio") or "mix.mp3")
+        fmt = "flac" if mix_name.lower().endswith(".flac") else "mp3"
+        tmp = work / f"mix.{fmt}"
         graph = ("[0:a]aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo[v];"
                  "[v][1:a]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[m]")  # same as prepare.mix_song: accompaniment 0.6 and harmony 0.4 already applied
-        P.run(["ffmpeg", "-v", "error", "-y", "-i", str(cover), "-i", str(acc), "-filter_complex", graph, "-map", "[m]", "-c:a", "libmp3lame", "-q:a", "2", str(tmp)])
-        target = song_dir / "mix.mp3"
-        staged = song_dir / "mix.mp3.new"
+        codec = ["-c:a", "flac"] if fmt == "flac" else ["-c:a", "libmp3lame", "-q:a", "2"]
+        P.run(["ffmpeg", "-v", "error", "-y", "-i", str(cover), "-i", str(acc), "-filter_complex", graph, "-map", "[m]", *codec, str(tmp)])
+        target = song_dir / mix_name
+        staged = song_dir / (mix_name + ".new")
         shutil.copy(tmp, staged)
         try:
             staged.replace(target)

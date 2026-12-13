@@ -76,10 +76,48 @@ type WsService = { register(opts: WsRegisterOpts): () => void };
  * 把任意位置的模型硬链接到桥的 exp/voice-import/<name>/ 下，连同 config.yaml 一起带过去。
  */
 function bridgeExpRoot(): string {
-  // 桥的 exp 跟着它用的引擎走：干净安装是自己的 svc/exp，老安装仍是开发机上的 F:/AI-Song
-  if (existsSync(join(dataDir, 'svc', 'ddsp63_server.py'))) return join(dataDir, 'svc', 'exp');
-  return process.platform === 'win32' ? 'F:/AI-Song/SVC Fusion/project/exp' : join(dataDir, 'svc', 'exp');
+  // 桥的 exp 跟着它用的引擎走：干净安装是自己的 svc/exp（老安装的开发机路径不再兜底，新用户没有 F:/AI-Song）
+  return join(dataDir, 'svc', 'exp');
 }
+
+const DEFAULT_SVC_CONFIG = `data:
+  block_size: 512
+  cnhubertsoft_gate: 10
+  duration: 2
+  encoder: contentvec768l12tta2x
+  encoder_ckpt: pretrain/contentvec/pytorch_model.bin
+  encoder_hop_size: 160
+  encoder_out_channels: 768
+  encoder_sample_rate: 16000
+  extensions:
+  - wav
+  f0_extractor: fcpe
+  f0_max: 1400
+  f0_min: 65
+  sampling_rate: 44100
+  train_path: data/train
+  valid_path: data/val
+  volume_smooth_size: 1024
+device: cuda
+env:
+  expdir: exp/voice-import
+  gpu_id: 0
+infer:
+  infer_step: 25
+  method: euler
+model:
+  n_aux_chans: 512
+  n_aux_layers: 6
+  n_chans: 2048
+  n_layers: 10
+  n_spk: 1
+  t_start: 0.0
+  type: RectifiedFlow
+  use_attention: false
+  use_norm: true
+  use_pitch_aug: true
+  win_length: 2048
+`;
 
 async function toBridgeExp(src: string, name: string): Promise<string> {
   const dir = join(bridgeExpRoot(), 'voice-import', name);
@@ -90,7 +128,21 @@ async function toBridgeExp(src: string, name: string): Promise<string> {
   }
   const cfgSrc = join(dirname(src), 'config.yaml');
   const cfgDst = join(dir, 'config.yaml');
-  if (existsSync(cfgSrc) && !existsSync(cfgDst)) { try { await copyFile(cfgSrc, cfgDst); } catch { /* 没有就交给桥报错 */ } }
+  // 2026-12-13: 引擎加载必须先有同目录 config.yaml；源目录没有就从库里别的声音借，再没有用默认 2048×10 模板。
+  // （之前导入的模型只带了 pth，引擎启动即崩，静默降级成原唱。）
+  if (!existsSync(cfgDst)) {
+    let done = false;
+    if (existsSync(cfgSrc)) { try { await copyFile(cfgSrc, cfgDst); done = true; } catch { /* 交给后面 */ } }
+    if (!done) {
+      const root = bridgeExpRoot();
+      for (const d of await readdir(root).catch(() => [] as string[])) {
+        if (d === 'voice-import') continue;
+        const c = join(root, d, 'config.yaml');
+        if (existsSync(c)) { try { await copyFile(c, cfgDst); done = true; break; } catch { /* 试下一个 */ } }
+      }
+    }
+    if (!done) { try { await writeFile(cfgDst, DEFAULT_SVC_CONFIG); } catch { /* ignore */ } }
+  }
   return dst;
 }
 
@@ -412,8 +464,10 @@ let datasetPrep: DatasetPrep | null = null;
     async songFile(id: string) {
       await ready;
       for (const dir of libraryDirs(settings)) {
-        const p = join(dir, id, 'mix.mp3');
-        if (existsSync(p)) return p;
+        for (const name of ['mix.flac', 'mix.mp3', 'mix.wav']) {
+          const p = join(dir, id, name);
+          if (existsSync(p)) return p;
+        }
       }
       return null;
     },
@@ -542,6 +596,41 @@ let datasetPrep: DatasetPrep | null = null;
     return json({ ok: true });
   });
 
+  /** 瘦身：只留成品歌曲、歌词和封面（删 edit 分轨、recipe、中间产物）；不影响 QQ 点歌（songFile / originalFile 都还在） */
+  route('/api/dsh-xiaoman-cover/song-slim', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => ({}))) as { id?: string };
+    const id = String(body.id ?? '');
+    if (!validId(id)) return json({ ok: false, error: 'bad id' }, 400);
+    const root = songsDirOf(settings);
+    const dir = join(root, id);
+    if (!dir.startsWith(root + sep)) return json({ ok: false, error: 'bad id' }, 400);
+    if (!existsSync(join(dir, 'song.json'))) return json({ ok: false, error: '不是歌库里的成品' }, 404);
+    // 成品（mix.*）、歌词（song.json）、封面（cover.*）、原曲（original.*，QQ 点歌要用）、修音可选的分轨里只留 edit/ 可修音，但瘦身就是删它
+    const keep = (name: string) => name === 'song.json' || name.startsWith('mix.') || name.startsWith('original.') || name.startsWith('cover.') || name === 'status.json';
+    let removed = 0;
+    for (const name of readdirSync(dir)) {
+      if (keep(name)) continue;
+      await rm(join(dir, name), { recursive: true, force: true }).catch(() => {});
+      removed++;
+    }
+    return json({ ok: true, removed });
+  });
+
+  // 路径页「打开模型目录」：只按枚举打开插件自己的几个目录，不接受任意路径
+  route('/api/dsh-xiaoman-cover/open-dir', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => ({}))) as { which?: string };
+    const p = settings.paths;
+    const msstHome = p.msstHome && p.msstHome.trim() ? p.msstHome.trim() : join(dataDir, 'msst');
+    const modelsDir = p.modelsDir && p.modelsDir.trim() ? p.modelsDir.trim() : join(dataDir, 'models');
+    const dir = body.which === 'models' ? modelsDir
+      : body.which === 'pretrain' ? join(msstHome, 'pretrain')
+        : body.which === 'configs' ? join(msstHome, 'configs')
+          : body.which === 'asr' ? join(dataDir, 'asr')
+            : msstHome;
+    if (!existsSync(dir)) return json({ ok: false, error: '目录不存在：' + dir }, 404);
+    spawn(process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open', [dir], { detached: true, stdio: 'ignore' }).unref();
+    return json({ ok: true, dir });
+  });
   // Two-track cover: the caller brings a vocal track and an accompaniment, we only convert + mix (no separation, so a CPU-only machine can use it).
   route('/api/dsh-xiaoman-cover/two-track', ['POST'], async (request) => {
     const body = (await request.json().catch(() => ({}))) as { vocals?: string; inst?: string; title?: string; key?: number };
@@ -768,8 +857,9 @@ let datasetPrep: DatasetPrep | null = null;
     const id = idOf(request);
     if (!validId(id)) return json({ ok: false, error: 'bad id' }, 400);
     const file = await library.audioPath(id);
-    // after a pitch save mix.mp3 changes: don't let the browser serve the old cache
-    return file ? serveFile(request, file, 'audio/mpeg', 'no-cache') : json({ ok: false, error: '没有音频' }, 404);
+    // after a pitch save mix.* changes: don't let the browser serve the old cache
+    const type = file && /\\.flac$/i.test(file) ? 'audio/flac' : file && /\\.wav$/i.test(file) ? 'audio/wav' : 'audio/mpeg';
+    return file ? serveFile(request, file, type, 'no-cache') : json({ ok: false, error: '没有音频' }, 404);
   });
 
   // ── pitch page ──
@@ -1289,5 +1379,22 @@ function inspectCkpt(file: string): Promise<string> {
   route('/api/dsh-xiaoman-cover/cancel', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { id?: string };
     return json({ ok: !!learner?.cancel(String(body.id ?? '')) });
+  });
+
+  // 学歌进度条目右键「删除」：只删已完成/失败/取消的记录，不动正在学的那首
+  route('/api/dsh-xiaoman-cover/job-remove', ['POST'], async (request) => {
+    const body = await request.json().catch(() => ({})) as { id?: string };
+    return json({ ok: !!learner?.remove(String(body.id ?? '')) });
+  });
+
+  // 歌库右键「去歌曲目录」：在资源管理器里打开这首歌的文件夹
+  route('/api/dsh-xiaoman-cover/open-song-dir', ['POST'], async (request) => {
+    const body = await request.json().catch(() => ({})) as { id?: string };
+    const id = String(body.id ?? '').trim();
+    if (!id || /[\\\\/]/.test(id) || id === '.' || id === '..') return json({ ok: false, error: '歌曲 id 不对' }, 400);
+    const dir = join(songsDirOf(settings), id);
+    if (!existsSync(dir)) return json({ ok: false, error: '这首歌的目录不存在' }, 404);
+    spawn(process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open', [dir], { detached: true, stdio: 'ignore' }).unref();
+    return json({ ok: true, dir });
   });
 }

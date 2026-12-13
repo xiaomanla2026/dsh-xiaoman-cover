@@ -143,24 +143,8 @@ const RMVPE_URLS = [
   'https://huggingface.co/yxlllc/RMVPE/resolve/main/rmvpe.pt',
 ];
 
-/** three separation models (six-stem separation + vocal extraction + dereverb): weights prefer the domestic mirror, HF direct link as backup */
+/** 2026-12-13: 推荐链路改用 kim（货架）+ becruily（货架），msst 只需推理代码 + 去混响权重（不再下六轨/拆主唱的大包） */
 const SEP_MODELS = [
-  {
-    name: 'logic_roformer.pt',
-    size: 699446752,
-    urls: [
-      'https://hf-mirror.com/ChenTechnology/logic_bsroformer/resolve/main/logic_roformer.pt',
-      'https://huggingface.co/ChenTechnology/logic_bsroformer/resolve/main/logic_roformer.pt',
-    ],
-  },
-  {
-    name: 'bs_roformer_karaoke_frazer_becruily.ckpt',
-    size: 204436907,
-    urls: [
-      'https://hf-mirror.com/becruily/bs-roformer-karaoke/resolve/main/bs_roformer_karaoke_frazer_becruily.ckpt',
-      'https://huggingface.co/becruily/bs-roformer-karaoke/resolve/main/bs_roformer_karaoke_frazer_becruily.ckpt',
-    ],
-  },
   {
     name: 'dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt',
     size: 913107578,
@@ -708,6 +692,20 @@ export class Setup {
       return `用你自己的 MSST 目录（${userDir}），不重复装`;
     }
     const src = join(this.engineSrc, '..', 'assets', 'msst');
+    // 2026-12-12: 新版插件自带的模型配置（如 frazer）要能补进已装好的数据目录。
+    // 原来只有 codeOk=false 才整目录复制，老安装升级后 configs 永远缺新 yaml，
+    // 表现为「货架显示已下好，学歌却说缺拆主唱的配置」。
+    if (existsSync(src)) {
+      const cfgSrc = join(src, 'configs');
+      const cfgDst = join(dir, 'configs');
+      if (existsSync(cfgSrc)) {
+        await mkdir(cfgDst, { recursive: true });
+        for (const f of await readdir(cfgSrc)) {
+          const to = join(cfgDst, f);
+          if (!existsSync(to)) await copyFile(join(cfgSrc, f), to).catch(() => '');
+        }
+      }
+    }
     const codeOk = existsSync(join(dir, 'inference.py')) && existsSync(join(dir, 'utils')) && existsSync(join(dir, 'models'));
     const modelsOk = SEP_MODELS.every(
       (m) => existsSync(join(pretrain, m.name)) && statSync(join(pretrain, m.name)).size === m.size,

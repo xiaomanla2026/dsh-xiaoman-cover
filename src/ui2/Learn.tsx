@@ -64,6 +64,20 @@ export function LearnSheet({ onClose, initialTab }: { onClose: () => void; initi
 
   const [pick, setPick] = useState<Pick | null>(null);
 
+  // 学歌进度右键菜单：以前取消/失败的记录可以「重新学」或「删除」
+  const [menu, setMenu] = useState<{ j: (typeof s.jobs)[number]; x: number; y: number; confirm?: boolean } | null>(null);
+  // 点别处关菜单：不用全屏遮罩——遮罩会挡住右键，右键落到遮罩上时会弹出全局菜单
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: MouseEvent) => {
+      const t = e.target as Element | null;
+      if (t && t.closest?.('.xm-ctxmenu')) return;
+      setMenu(null);
+    };
+    window.addEventListener('mousedown', close, true);
+    return () => window.removeEventListener('mousedown', close, true);
+  }, [menu]);
+
   const learned = new Set(s.songs.map((x) => x.id));
   const learning = new Set(s.jobs.filter((j) => j.state === 'queued' || j.state === 'running').map((j) => j.id));
 
@@ -190,7 +204,8 @@ export function LearnSheet({ onClose, initialTab }: { onClose: () => void; initi
           <div className="xm-jobs">
             {s.jobs.length === 0 ? <div className="xm-empty">还没学过歌。去「B 站找」或「本地文件」挑一首。</div> : null}
             {s.jobs.slice().reverse().map((j) => (
-              <div key={j.id} className={`xm-job is-${j.state}`}>
+              <div key={j.id} className={`xm-job is-${j.state}`} data-xm-menu="job"
+                onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu({ j, x: e.clientX, y: e.clientY }); }}>
                 <div className="xm-job-cover" style={{ backgroundImage: `url(${api.coverUrl(j.id)})` }} />
                 <div className="xm-job-text">
                   <div className="xm-job-title">{j.title}</div>
@@ -233,6 +248,36 @@ export function LearnSheet({ onClose, initialTab }: { onClose: () => void; initi
             </div>
           </div>
         </div>
+      ) : null}
+
+      {menu ? (
+        <>
+          <div className="xm-ctxmenu" data-xm-menu="ctx" style={{ left: Math.min(menu.x, window.innerWidth - 200), top: Math.min(menu.y, window.innerHeight - 170) }}>
+            {menu.confirm ? (
+              <div className="xm-ctx-confirm">
+                <div className="xm-ctx-warn">重新学《{menu.j.title}》会用新版本覆盖现在这版。</div>
+                <div className="xm-ctx-actions">
+                  <button onClick={() => setMenu({ ...menu, confirm: undefined })}>取消</button>
+                  <button className="xm-ctx-ok" onClick={() => {
+                    const j = menu.j; setMenu(null);
+                    void engine.learn({ ...(j.bvid ? { bvid: j.bvid, page: j.page } : {}), ...(j.file ? { file: j.file } : {}), title: j.title, artist: j.artist || undefined, relearn: true });
+                    setTab('jobs');
+                  }}>重学</button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <button onClick={() => {
+                  if (menu.j.state === 'done') { setMenu({ ...menu, confirm: true }); return; }
+                  const j = menu.j; setMenu(null);
+                  void engine.learn({ ...(j.bvid ? { bvid: j.bvid, page: j.page } : {}), ...(j.file ? { file: j.file } : {}), title: j.title, artist: j.artist || undefined, relearn: true });
+                  setTab('jobs');
+                }}><span className="xm-ctx-ico">↻</span>重新学</button>
+                <button onClick={() => { void engine.removeJob(menu.j.id); setMenu(null); }}><span className="xm-ctx-ico">🗑</span>删除记录</button>
+              </>
+            )}
+          </div>
+        </>
       ) : null}
     </div>
   );

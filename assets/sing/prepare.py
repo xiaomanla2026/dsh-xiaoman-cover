@@ -354,8 +354,8 @@ def _last_sound_sec(paths: list, floor_db: float = -60.0, win: float = 0.05) -> 
     return last
 
 
-def mix_song(cover: Path, inst: Path, back: Path | None, out: Path, harmony: float = 0.0) -> None:
-    """Her voice + accompaniment + harmonies -> mix.mp3 (accompaniment and harmonies must already be transposed).
+def mix_song(cover: Path, inst: Path, back: Path | None, out: Path, harmony: float = 0.0, out_format: str = "mp3") -> None:
+    """Her voice + accompaniment + harmonies -> mix.mp3 / mix.flac (accompaniment and harmonies must already be transposed).
 
     harmony: backing-vocal mix level (0 = leave the original singer's harmonies out, which is the default:
     harmonies are the same person's voice and are not converted, so mixing them in makes the chorus sound like two singers)"""
@@ -374,7 +374,11 @@ def mix_song(cover: Path, inst: Path, back: Path | None, out: Path, harmony: flo
     args = ["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[m]"]
     if tail > 1.0:
         args += ["-t", f"{tail:.3f}"]
-    run([*args, "-c:a", "libmp3lame", "-q:a", "2", str(out)])
+    if out_format == "flac":
+        # 2026-12-13: loudnorm 会把输出抬到 32bit/192kHz（比原曲还大 3 倍）；成品固定回 CD 规格 44.1k/16bit
+        run([*args, "-ar", "44100", "-sample_fmt", "s16", "-c:a", "flac", str(out)])
+    else:
+        run([*args, "-c:a", "libmp3lame", "-q:a", "2", str(out)])
 
 
 def keep_edit(work: Path, out: Path, key: int, scores: dict) -> None:
@@ -491,6 +495,7 @@ def main() -> None:
     ap.add_argument("--meta", help="JSON 文件：title、artist、source、who（远程学歌用，避开命令行转义）")
     ap.add_argument("--no-lyrics", action="store_true", help="先不测歌词：换声混音完就算学完，歌词留到 --lyrics-only 补")
     ap.add_argument("--lyrics-only", action="store_true", help="只补歌词：读 out/song.json 和 edit/dry.flac，更新歌词后退出")
+    ap.add_argument("--out-format", choices=["mp3", "flac"], default="mp3", help="成品格式：本地无损源用 flac，其余 mp3（默认）")
     a = ap.parse_args()
     if a.meta:
         for k, v in json.loads(Path(a.meta).read_text(encoding="utf-8")).items():
@@ -505,7 +510,7 @@ def main() -> None:
         song = json.loads(song_p.read_text(encoding="utf-8"))
         src = out / "edit" / "dry.flac"
         if not src.exists():
-            src = out / "mix.mp3"
+            src = out / str(song.get("audio") or "mix.mp3")
         dry, orig_sr = sf.read(str(src), dtype="float32", always_2d=False)
         if getattr(dry, "ndim", 1) > 1:
             dry = dry.mean(axis=1)
@@ -556,7 +561,18 @@ def main() -> None:
     step("load", mix_path, lambda: run(["ffmpeg", "-v", "error", "-y", "-i", a.audio, "-t", str(a.max_sec), "-ac", "2", "-ar", str(SR), str(mix_path)]))
 
     voc_path = work / "vocals.wav"
-    step("separate", voc_path, lambda: shutil.copy(pick(msst(cfg, cfg["separator"], mix_path, work / "sep"), "vocals"), voc_path))
+    sep_inst_path = work / "sep_inst.wav"
+    # 2026-12-13: 人声/伴奏双轨模型（deux）直接给伴奏（extract_instrumental），不再靠六轨相减/相加
+    def separate_step() -> None:
+        done = msst(cfg, cfg["separator"], mix_path, work / "sep", extract_instrumental=bool(cfg.get("separateInstrumental")))
+        shutil.copy(pick(done, "vocals"), voc_path)
+        for cand in ("instrumental", "other"):
+            try:
+                shutil.copy(pick(done, cand), sep_inst_path)
+                break
+            except Exception:
+                continue
+    step("separate", voc_path, separate_step)
     vocal = librosa.load(voc_path, sr=SR, mono=True)[0]
     gate = analyze_singing(vocal)
     emit(step="gate", state="done", **gate)
@@ -650,7 +666,27 @@ def main() -> None:
     mix, _ = sf.read(mix_path, dtype="float32"); voc, _ = sf.read(voc_path, dtype="float32")
     n = min(len(mix), len(voc))
     inst_path = work / "inst.wav"
-    sf.write(inst_path, mix[:n] - voc[:n], SR, subtype="PCM_16")
+    # 2026-12-13: 伴奏来源优先级——① 人声/伴奏双轨模型直出的 instrumental（deux）；
+    # ② 分离模型的非人声分轨相加；③ 回退「原曲-人声」相减。
+    # （相减会留相位/电平误差把人声漏进伴奏——「爱就爱」22-38 秒原唱就是这么来的。）
+    _sep_dir = work / "sep"
+    _inst_stems = [p for p in _sep_dir.rglob("*.wav") if p.stem.lower() not in ("vocals", "vocal", "mixture")] if _sep_dir.exists() else []
+    if sep_inst_path.exists():
+        _y, _ = sf.read(str(sep_inst_path), dtype="float32")
+        if _y.ndim == 1: _y = np.stack([_y, _y], axis=1)
+        if len(_y) < n: _y = np.pad(_y, ((0, n - len(_y)), (0, 0)))
+        sf.write(inst_path, _y[:n], SR, subtype="PCM_16")
+    elif len(_inst_stems) >= 2:
+        acc = None
+        for p in _inst_stems:
+            y, _ = sf.read(str(p), dtype="float32")
+            if y.ndim == 1: y = np.stack([y, y], axis=1)
+            if len(y) < n: y = np.pad(y, ((0, n - len(y)), (0, 0)))
+            y = y[:n]
+            acc = y if acc is None else acc + y
+        sf.write(inst_path, acc, SR, subtype="PCM_16")
+    else:
+        sf.write(inst_path, mix[:n] - voc[:n], SR, subtype="PCM_16")
     # Before transposing, save what the pitch page needs (accompaniment and harmonies stay in the original key)
     if cfg.get("keepEdit", True):
         keep_edit(work, out, key, scores)
@@ -670,13 +706,16 @@ def main() -> None:
         rhythm, sections, mouth = {"bpm": 0, "beats": [], "downbeats": []}, [], []
 
     t = time.time()
-    # 伴唱不换声，原样混进来（默认带上，设置里 harmonyMix=0 可关；伴唱已按 key 转过调，与伴奏同调）
-    harmony = float(cfg.get("harmonyMix", 0.9 if back_path.exists() else 0.0))
-    mix_song(cv_path, inst_path, back_path, out / "mix.mp3", harmony)
+    # 伴唱不换声，原样混进来（默认 0.6：和声保留得明显一点；设置里 harmonyMix 可覆盖，0 = 关）
+    harmony = float(cfg.get("harmonyMix", 0.6 if back_path.exists() else 0.0))
+    out_format = "flac" if a.out_format == "flac" else "mp3"
+    mix_name = f"mix.{out_format}"
+    mix_song(cv_path, inst_path, back_path, out / mix_name, harmony, out_format)
     times["mix"] = round(time.time() - t, 1); emit(step="mix", state="done", sec=times["mix"])
     # 整首响度统一（不挡播放，接 QQ 点歌不会一首响一首轻）
     if on("loudnorm"):
-        post_step("loudnorm", lambda: _ff_filter(out / "mix.mp3", out / "_mix.ln.mp3", "loudnorm=I=-14:TP=-1.5:LRA=11", ["-b:a", "320k"]))
+        ln_codec = ["-c:a", "flac"] if out_format == "flac" else ["-b:a", "320k"]
+        post_step("loudnorm", lambda: _ff_filter(out / mix_name, out / f"_mix.ln.{out_format}", "loudnorm=I=-14:TP=-1.5:LRA=11", ln_codec))
 
     t = time.time()
     if on("lyrics") and not a.no_lyrics:
@@ -688,7 +727,7 @@ def main() -> None:
     _found = {k: v for k, v in found.items() if k not in ("step", "state", "lines")}
     emit(step="lyrics", state="done", lines=len(lines), **_found)
 
-    song = {"format": 1, "title": a.title, "artist": a.artist, "source": a.source, "who": a.who, "durationSec": round(sf.info(str(out / "mix.mp3")).duration, 2), "keyShift": key, "keyScores": scores, "quality": checked, "pitchFix": fixed, "model": Path(cfg.get("model") or cfg.get("rvcModel") or "").stem, "voiceEngine": conv_info.get("engine"),
+    song = {"format": 1, "audio": mix_name, "title": a.title, "artist": a.artist, "source": a.source, "who": a.who, "durationSec": round(sf.info(str(out / mix_name)).duration, 2), "keyShift": key, "keyScores": scores, "quality": checked, "pitchFix": fixed, "model": Path(cfg.get("model") or cfg.get("rvcModel") or "").stem, "voiceEngine": conv_info.get("engine"),
             **rhythm, "sections": sections, "lyrics": lines, "lyricsFrom": found, "mouthHz": MOUTH_HZ, "mouth": mouth, "singingScore": gate["score"], "timings": times}
     (out / "song.json").write_text(json.dumps(song, ensure_ascii=False), encoding="utf-8")
     if not cfg.get("keepWork"):

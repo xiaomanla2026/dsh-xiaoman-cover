@@ -31,7 +31,7 @@ export function modelsFor(use: RecipeUse): string[] {
 }
 
 /** ids of the execution steps (kept in sync with assets/steps.json and STEP_IDS in prepare.py) */
-const KNOWN_STEPS = new Set(['load', 'separate', 'karaoke', 'dereverb', 'lyrics', 'pitch', 'key', 'convert', 'analyze', 'mix']);
+const KNOWN_STEPS = new Set(['load', 'separate', 'karaoke', 'dereverb', 'opentune', 'lyrics', 'pitch', 'key', 'convert', 'analyze', 'mix', 'denoise', 'deess', 'enhance', 'loudnorm']);
 
 /**
  * Whether an MSST directory is "runnable": inference code + three config sets + three weight sets are all there.
@@ -39,21 +39,16 @@ const KNOWN_STEPS = new Set(['load', 'separate', 'karaoke', 'dereverb', 'lyrics'
  */
 export function msstComplete(home: string): boolean {
   if (!home.trim() || !existsSync(home)) return false;
+  // 2026-12-13: 推荐链路改成 kim（货架）+ becruily（货架）；msst 只负责推理代码 + 去混响，
+  // 不再强制六轨 logic / 拆主唱权重（快速/轻量配方用货架小模型，旧安装的 MSST-GUI 里多出来的文件也不影响判断）
   const need = [
     'inference.py',
     'utils/audio_utils.py',
     'models',
-    'configs/logic_pro_config_v1.yaml',
     'configs/dereverb_mel_band_roformer_anvuew.yaml',
-    'pretrain/logic_roformer.pt',
     'pretrain/dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt',
   ];
-  // 拆主唱权重：老安装是 becruily(1.7G)，新安装是 frazer(195MB)——有其中一套就算齐
-  const kara = [
-    ['configs/config_karaoke_frazer_becruily.yaml', 'pretrain/bs_roformer_karaoke_frazer_becruily.ckpt'],
-    ['configs/config_karaoke_becruily.yaml', 'pretrain/mel_band_roformer_karaoke_becruily.ckpt'],
-  ].some(([c, w]) => existsSync(join(home, c)) && existsSync(join(home, w)));
-  return kara && need.every((f) => existsSync(join(home, f)));
+  return need.every((f) => existsSync(join(home, f)));
 }
 
 /**
@@ -132,9 +127,15 @@ export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf
     if (!id) return null;
     const m = shelf.model(id);
     if (!m?.msst) return null;
-    const cfg = join(shelf.dir, id, m.msst.config);
-    const ckpt = join(shelf.dir, id, m.msst.checkpoint);
-    return existsSync(cfg) && existsSync(ckpt) ? { type: m.msst.type, config: cfg, checkpoint: ckpt } : null;
+    // 2026-12-13: 分离/拆主唱模型的权重随 MSST 放在 msst/pretrain（货架下载就放这里），也要认；老版本在 models/<id>/
+    const cands = [
+      { cfg: join(MSST, 'pretrain', m.msst.config), ckpt: join(MSST, 'pretrain', m.msst.checkpoint) },
+      { cfg: join(shelf.dir, id, m.msst.config), ckpt: join(shelf.dir, id, m.msst.checkpoint) },
+    ];
+    for (const { cfg, ckpt } of cands) {
+      if (existsSync(cfg) && existsSync(ckpt)) return { type: m.msst.type, config: cfg, checkpoint: ckpt };
+    }
+    return null;
   };
   const needModel = (id: string | null, name: string) => {
     const e = fromShelf(id);
@@ -143,7 +144,9 @@ export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf
   };
   const sep = use.separate === 'logic-roformer'
     ? { type: 'bs_roformer', config: GPU.logicCfg, checkpoint: GPU.logicCkpt, msst: true }
-    : { ...needModel(use.separate, 'PolarFormer 分离'), msst: false };
+    : use.separate === 'sep-deux'
+      ? { type: 'mel_band_roformer', config: MSST + '/configs/config_deux_becruily.yaml', checkpoint: MSST + '/pretrain/becruily_deux.ckpt', msst: true }
+      : { ...needModel(use.separate, 'PolarFormer 分离'), msst: false };
   const kara = use.karaoke === 'kara-becruily'
     ? { type: 'mel_band_roformer', config: GPU.karaCfg, checkpoint: GPU.karaCkpt }
     : use.karaoke === 'kara-frazer'
@@ -159,8 +162,14 @@ export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf
     ? [['拆主唱的配置（frazer）', kara.config], ['拆主唱的权重（frazer）', kara.checkpoint]] as const
     : [['拆主唱的配置（karaCfg）', GPU.karaCfg], ['拆主唱的权重（karaCkpt）', GPU.karaCkpt]] as const;
   if (sep.msst) for (const [label, v] of [
-    ['分离的六轨配置（logicCfg）', GPU.logicCfg],
-    ['六轨权重（logicCkpt）', GPU.logicCkpt],
+    ...(use.separate === 'logic-roformer' ? [
+      ['分离的六轨配置（logicCfg）', GPU.logicCfg],
+      ['六轨权重（logicCkpt）', GPU.logicCkpt],
+    ] as const : []),
+    ...(use.separate === 'sep-deux' ? [
+      ['deux 的配置', MSST + '/configs/config_deux_becruily.yaml'],
+      ['deux 的权重', MSST + '/pretrain/becruily_deux.ckpt'],
+    ] as const : []),
     ...karaChecks,
     ['去混响的配置（dereverbCfg）', GPU.dereverbCfg],
     ['去混响的权重（dereverbCkpt）', GPU.dereverbCkpt],
@@ -172,6 +181,7 @@ export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf
     msstDir: GPU.home,
     msstEntry: GPU.entry,
     separator: { type: sep.type, config: sep.config, checkpoint: sep.checkpoint },
+    separateInstrumental: use.separate === 'sep-deux',
     ...(kara ? { karaoke: kara } : {}),
     ...(derev ? { dereverb: derev } : {}),
     python: setup.python,
