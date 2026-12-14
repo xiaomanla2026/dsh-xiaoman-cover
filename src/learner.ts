@@ -73,6 +73,10 @@ export interface LearnerOptions {
   maxSec(): number;
   /** what's still missing for learning (environment not installed, models not downloaded, no voice...); null = can learn */
   check(): Promise<string | null>;
+  /** 缺什么（分类列出来；学歌前只自动补模型，不自动装 5GB 环境） */
+  needs?(): Promise<Array<{ kind: string; name: string }>>;
+  /** 一键准备：补齐环境/模型 */
+  prepare?(): Promise<void>;
   /** what to run to learn this one: recipe mode generates the config on the fly and writes it into out; manual mode uses the Python and sing.json from settings */
   plan(out: string): Promise<Plan>;
   onChange(): void;
@@ -292,7 +296,16 @@ export class Learner {
 
   private async work(job: Job): Promise<void> {
     const lack = await this.options.check();
-    if (lack) throw new Error(lack);
+    if (lack) {
+      // 2026-12-14: 只缺模型（不是环境）就自动补，补完再过闸；环境（5GB）仍让用户点一键准备
+      const needs = (await this.options.needs?.()) ?? [];
+      if (needs.length && needs.every((n) => n.kind !== 'env') && this.options.prepare) {
+        this.patch(job, { label: '正在补' + needs.map((n) => n.name).join('、') + '…', progress: 0.02 });
+        await this.options.prepare();
+      }
+      const lack2 = await this.options.check();
+      if (lack2) throw new Error(lack2);
+    }
     const final = join(this.options.songsDir, job.id);
     const learned = existsSync(join(final, 'song.json')) && (existsSync(join(final, 'mix.mp3')) || existsSync(join(final, 'mix.flac')));
     if (learned && !job.relearn) throw Object.assign(new Error('这首以前学过，没重学（要重学就跟我说「重学」）'), { skipped: true }); // already learned
@@ -390,6 +403,8 @@ export class Learner {
 
   /** send the audio over, run prepare.py on that machine (the same prepare.py must sit next to sing.json on that machine), and fetch the song package back */
   private async prepareRemote(job: Job, out: string, audio: string, meta: object, s: Plan, maxSec: number): Promise<void> {
+    // 2026-12-14: 远程分支原来引用未定义的 lossless（tsc 一直报 TS2304）；本地无损源在远端也成品无损
+    const lossless = /\.(flac|wav|ape|aiff)$/i.test(job.file ?? '');
     const at = s.remote.lastIndexOf(':');
     const host = at > 0 ? s.remote.slice(0, at) : s.remote, port = at > 0 ? s.remote.slice(at + 1) : '22';
     const ssh = ['-p', port, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', host];

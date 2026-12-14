@@ -32,7 +32,7 @@ function TourCard({ onClose }: { onClose: (telemetry?: boolean) => void }) {
 
         <div className="xm-tour-sec">三步跑起来</div>
         <ol className="xm-tour-list">
-          <li>「学歌设置 → 一键准备」装环境和模型，几百 MB 到几十 GB，慢慢下，别关窗口。</li>
+          <li>「学歌设置 → 一键准备」装环境和模型（推荐配方约 913 MB 环境 + 1.8 GB 模型），慢慢下，别关窗口。</li>
           <li>「+ 学一首」，给歌名或本地文件，等它学，一首大约 7–10 分钟。</li>
           <li>学会了在歌库点开就听；要调哪里，播放页右上角有「修音」。</li>
         </ol>

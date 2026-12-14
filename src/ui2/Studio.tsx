@@ -44,6 +44,10 @@ interface StudioState {
   pathDefaults?: Record<string, string>;
   /** 换声用的音高提取器 */
   pitchEngine?: 'fcpe' | 'rmvpe';
+  /** 伴唱（原曲和声）保留比例 */
+  harmonyMix?: number;
+  /** 伴奏相对人声的音量 */
+  accompanimentMix?: number;
   /** 歌词实际走哪条线：Qwen3-ASR + 对齐器（首选）/ whisper.cpp / faster-whisper 兜底 */
   asr?: { route: 'qwen' | 'whisper-cpp' | 'faster-whisper'; missing?: string[] };
 }
@@ -471,6 +475,9 @@ const PATH_FIELDS: Array<{ key: string; label: string; hint: string }> = [
 
 function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
   const [msg, setMsg] = useState('');
+  // 混音比例拖动时的临时值（松手才保存，拖动过程中不刷接口）
+  const [mixH, setMixH] = useState<number | null>(null);
+  const [mixA, setMixA] = useState<number | null>(null);
   const [advOpen, setAdvOpen] = useState(false);
   const [telemetry, setTelemetry] = useState<{ enabled: boolean; sentAt?: string } | null>(null);
   useEffect(() => { fetch(BASE + '/telemetry').then((r) => r.json()).then((r) => setTelemetry(r.telemetry)).catch(() => {}); }, []);
@@ -655,6 +662,30 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
           </div>
           <div className="xm-sub">改完要<b>重启软件端</b>才生效（换声桥会按新的方式重开）；选 RMVPE 时下次一键准备会补下模型。</div>
 
+          <div className="xm-panel-h xm-train-head" style={{ marginTop: 16 }}>
+            <span>混音比例</span>
+            <span className="xm-sub" style={{ margin: 0 }}>伴唱 {Math.round((mixH ?? s.harmonyMix ?? 0.6) * 100)}% · 伴奏 {Math.round((mixA ?? s.accompanimentMix ?? 0.9) * 100)}%</span>
+          </div>
+          <div className="xm-sub">伴唱是原曲里的和声（原唱的声音），不换声。0 = 不要和声；伴奏相对人声：人声 1、伴奏 0.9 时人声略突出。改完下一首学歌生效。</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
+            <span style={{ width: 40, fontSize: 12 }}>伴唱</span>
+            <input type="range" min={0} max={1} step={0.05} style={{ flex: 1 }} value={mixH ?? s.harmonyMix ?? 0.6}
+              onChange={(e) => setMixH(Number(e.target.value))}
+              onPointerUp={(e) => { const v2 = (e.target as HTMLInputElement).value; void post('settings', { harmonyMix: Number(v2) }).then((r) => { if (r.ok) { setMixH(null); reload(); } else setNote(r.error ?? '没存上'); }); }} />
+            <input className="xm-input xm-num" type="number" min={0} max={1} step={0.05} value={mixH ?? s.harmonyMix ?? 0.6}
+              onChange={(e) => setMixH(Math.max(0, Math.min(1, Number(e.target.value) || 0)))}
+              onBlur={(e) => { const v2 = Math.max(0, Math.min(1, Number(e.target.value) || 0)); void post('settings', { harmonyMix: v2 }).then((r) => { if (r.ok) { setMixH(null); reload(); } else setNote(r.error ?? '没存上'); }); }} />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
+            <span style={{ width: 40, fontSize: 12 }}>伴奏</span>
+            <input type="range" min={0} max={1.5} step={0.05} style={{ flex: 1 }} value={mixA ?? s.accompanimentMix ?? 0.9}
+              onChange={(e) => setMixA(Number(e.target.value))}
+              onPointerUp={(e) => { const v2 = (e.target as HTMLInputElement).value; void post('settings', { accompanimentMix: Number(v2) }).then((r) => { if (r.ok) { setMixA(null); reload(); } else setNote(r.error ?? '没存上'); }); }} />
+            <input className="xm-input xm-num" type="number" min={0} max={1.5} step={0.05} value={mixA ?? s.accompanimentMix ?? 0.9}
+              onChange={(e) => setMixA(Math.max(0, Math.min(1.5, Number(e.target.value) || 0)))}
+              onBlur={(e) => { const v2 = Math.max(0, Math.min(1.5, Number(e.target.value) || 0)); void post('settings', { accompanimentMix: v2 }).then((r) => { if (r.ok) { setMixA(null); reload(); } else setNote(r.error ?? '没存上'); }); }} />
+          </div>
+
           <div className="xm-panel-h xm-train-head" style={{ marginTop: 16 }} onClick={() => setPathOpen((x) => !x)}>
             <span>路径</span>
             <span className="xm-sub xm-toggle" style={{ margin: 0 }}>{pathOpen ? '收起' : '展开'}</span>
@@ -831,7 +862,7 @@ export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: '
                 s.preparing ? (
                   <span className="xm-sub" style={{ margin: 0 }}>正在准备…（后台继续）</span>
                 ) : (
-                  s.ready ? <button className="xm-btn xm-btn-sm" disabled={prepBusy} onClick={() => { if (prepBusy) return; setPrepBusy(true); void post('prepare', {}).then(() => setTimeout(load, 500)); setTimeout(() => setPrepBusy(false), 3000); }}>补装缺的（约 {gb(needBytes)}）</button> : null
+                  s.ready ? <button className="xm-btn xm-btn-sm" disabled={prepBusy} onClick={() => { if (prepBusy) return; setPrepBusy(true); void post('prepare', {}).then(() => setTimeout(load, 500)); setTimeout(() => setPrepBusy(false), 3000); }}>补装缺的（{s.needs.length} 项，约 {gb(needBytes)}）</button> : null
                 )
               ) : (
                 <span className="xm-sub" style={{ margin: 0 }}>要装的都装好了</span>
@@ -885,7 +916,7 @@ export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: '
               void post('prepare', {}).then(() => setTimeout(load, 500));
               setTimeout(() => setPrepBusy(false), 3000);
             }}>
-              {s.preparing ? '正在准备……（可以关掉这里，后台继续）' : '一键准备（约 ' + gb(needBytes) + '）'}
+              {s.preparing ? '正在准备……（可以关掉这里，后台继续）' : '一键准备（补 ' + s.needs.length + ' 项，约 ' + gb(needBytes) + '）'}
             </button> : null}
             {s.prepareError ? <div className="xm-warn is-bad" style={{ marginTop: 10 }}>没装成：{s.prepareError}。网络不好时再点一次会接着装。</div> : null}
             {s.preparing ? (

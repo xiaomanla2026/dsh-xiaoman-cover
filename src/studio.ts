@@ -25,6 +25,10 @@ export interface StudioSettings {
   voice: string | null;
   /** 换声时测音高用哪个提取器：fcpe 快、rmvpe 八度更稳 */
   pitchEngine?: 'fcpe' | 'rmvpe';
+  /** 伴唱（原曲和声）保留比例：0 = 不要和声 */
+  harmonyMix?: number;
+  /** 伴奏相对人声的音量（人声 1 : 伴奏 0.9 默认） */
+  accompanimentMix?: number;
   /** 训练底模包 id（决定网络结构） */
   pretrainModel?: string;
   /** our own model mirror (on ModelScope); empty = use the one written in the catalog */
@@ -103,6 +107,11 @@ export class Studio {
       const m = this.shelf.model(use.separate);
       out.push({ kind: 'model', id: use.separate, name: m?.name ?? use.separate, bytes: this.shelf.bytes(use.separate) });
     }
+    // 2026-12-14: 拆主唱模型也要列出来（一键准备据此补下载）
+    if (use.karaoke && !(await this.shelf.installed(use.karaoke))) {
+      const mk = this.shelf.model(use.karaoke);
+      out.push({ kind: 'model', id: use.karaoke, name: mk?.name ?? use.karaoke, bytes: this.shelf.bytes(use.karaoke) });
+    }
     for (const id of modelsFor(use)) {
       // Whisper 只是听词的兜底，不塞进一键准备（3.1GB 太重）；想用的人去「模型货架」自己装
       if (id === 'whisper-large-v3') continue;
@@ -161,7 +170,6 @@ export class Studio {
     if (compat) return compat;
     const n = await this.needs();
     if (!n.length) return null;
-    const first = n[0];
     return `学歌还没准备好：还缺${n.map((x) => x.name).join('、')}。在「学歌设置」点「一键准备」就行`;
   }
 
@@ -171,6 +179,9 @@ export class Studio {
     this.preparing = true;
     this.prepareError = null;
     try {
+      // 2026-12-14: 配方不兼容（如 flash-attn 配非 N 卡）就别装，别等装完才开始报错
+      const compat = await this.recipeCompat();
+      if (compat) { this.prepareError = compat; return; }
       // run every time (each step is idempotent): if some step failed last time, it can be fixed this time; ready() only handles the environment, not separation/lyrics models
       const use = this.recipe().use;
       const sixStem = use.separate === 'logic-roformer';
@@ -182,10 +193,12 @@ export class Studio {
       await this.setup.install({ sep: sixStem, asr: sixStem, dir: installDir || undefined, pretrain: withPretrain, opentune: withPretrain });
       const bad = this.setup.steps.filter((x) => x.state === 'failed');
       if (bad.length) this.prepareError = bad.map((x) => `${x.name}：${x.detail ?? '没装成'}`).join('；');
-      for (const id of modelsFor(this.recipe().use)) {
-        // with the lyrics component installed it goes through Qwen, no need to download the 3GB whisper fallback
-        if (this.lyricCovered() && id === 'whisper-large-v3') continue;
-        await this.shelf.download(id, this.mirror);
+      // 2026-12-14: 一键准备 = 把 needs() 里所有「模型」类都补齐（分离/拆主唱/歌词/默认音色）
+      // 原来只补 modelsFor()（歌词），导致它自己报「还缺 Kim」却永远不下
+      for (const need of await this.needs()) {
+        if (need.kind !== 'model' || !need.id) continue;
+        if (this.lyricCovered() && need.id === 'whisper-large-v3') continue;
+        await this.shelf.download(need.id, this.mirror);
       }
     } catch (err) {
       this.prepareError = (err as Error).message;
@@ -263,6 +276,9 @@ export class Studio {
     // before learning, sync the voice model from settings to the bridge (lost if the bridge process restarted; restore it automatically here; on failure stay silent, the learning step will degrade)
     this.syncSvcModel(paths);
     const { config, key } = await buildConfig(this.catalog, recipe.use, this.shelf, this.setup, voice, paths, this.dataDir, this.lyricCovered());
+    // 2026-12-14: 混音比例跟设置页走（伴唱保留、伴奏相对人声）
+    config.harmonyMix = s.harmonyMix;
+    config.accompanimentMix = s.accompanimentMix;
     await mkdir(out, { recursive: true });
     const file = join(out, 'recipe.json');
     await writeFile(file, JSON.stringify({ recipe: recipe.id, voice: voice?.name, ...config }, null, 2));

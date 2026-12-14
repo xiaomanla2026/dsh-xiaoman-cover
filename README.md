@@ -380,6 +380,12 @@ pnpm add link:../你的路径/dsh-xiaoman-cover
 
 ## 更新记录
 
+- **0.4.0**（2026-12-14）：**版本号统一**——桌面软件和插件从此共用一个版本号（都不是 0.4.0 之前那个独立小版本线）；本版没有不兼容改动，是 14 项修复与优化。
+  - 一键准备补齐分离/拆主唱模型（
+eeds() 增加拆主唱检查、prepare() 遍历全部模型下载，原来只查分离、只下歌词模型）；学歌前缺模型会自动补并显示进度。
+  - 混音比例进设置页：伴唱保留（harmonyMix，默认 0.6）、伴奏音量（accompanimentMix，默认 0.9），滑块+数字框。
+  - unauthorized 改成中文提示；桥端口复用兼容旧版 /health；mp3 编码后峰值超过 -0.3dBFS 再压 1dB；修远程学歌分支未定义变量。
+  - 界面优化：一键准备按钮显示补几项、引导文案、YouTube 搜歌没装 yt-dlp 时直说、prepare 先查配方兼容。
 - **0.1.8**（2026-12-13）：一键准备补全推荐配方模型——kim（913M）+ becruily（1.7G）+ anvuew（913M，约 3.5GB）一次下齐，不再让用户去货架手动点；已下载的跳过；步骤文案同步改。
 - **0.1.7**（2026-12-13）：支持 DSH 0.3.0-rc.1。connection.fetch 路由信任宿主 createSharedFetchHandler 的 owner Peer 准入（0.3 交到插件的 Request 不带 Host 事实，旧逻辑复查会误判 403 unauthorized）。
 - **0.1.6**（2026-12-12）：修学歌混音合轨削顶——mix 后加 alimiter 限到 -1dBFS；`sing.example.json` 与桌面端/Linux 包对齐。
@@ -410,4 +416,4 @@ pnpm add link:../你的路径/dsh-xiaoman-cover
 
 ## 版本规则
 
-语义化版本：修 bug 升 PATCH（0.3.0 → 0.3.1），加功能升 MINOR（0.4.0），不兼容/推翻重做升 MAJOR（1.0.0）。发版打 tag `vX.Y.Z`，附件名带版本号；桌面端和插件各自独立升号、规则一致。
+语义化版本：修 bug 升 PATCH（0.3.0 → 0.3.1），加功能升 MINOR（0.4.0），不兼容/推翻重做升 MAJOR（1.0.0）。发版打 tag `vX.Y.Z`，附件名带版本号；桌面软件和插件共用同一个版本号（从 0.4.0 起统一）；QQ 层 / AstrBot 插件 / Coopanion 扩展三个也共用同一个号。

@@ -16,6 +16,7 @@ import json
 import math
 import os
 import shutil
+import re
 import subprocess
 import sys
 import time
@@ -354,7 +355,7 @@ def _last_sound_sec(paths: list, floor_db: float = -60.0, win: float = 0.05) -> 
     return last
 
 
-def mix_song(cover: Path, inst: Path, back: Path | None, out: Path, harmony: float = 0.0, out_format: str = "mp3") -> None:
+def mix_song(cover: Path, inst: Path, back: Path | None, out: Path, harmony: float = 0.0, out_format: str = "mp3", accomp: float = 0.9) -> None:
     """Her voice + accompaniment + harmonies -> mix.mp3 / mix.flac (accompaniment and harmonies must already be transposed).
 
     harmony: backing-vocal mix level (0 = leave the original singer's harmonies out, which is the default:
@@ -362,7 +363,7 @@ def mix_song(cover: Path, inst: Path, back: Path | None, out: Path, harmony: flo
     inputs = ["-i", str(cover), "-i", str(inst)]
     # 用户定的比例：人声 1 : 伴奏 0.9，伴唱和伴奏一样高（0.9），不额外做软削波（tanh 会失真）。
     # 合轨后必须限幅到 -1dBFS：amix 直接相加会让峰值超过 0dBFS（整首削顶，"在人"这种叠合处最先听破）
-    graph = "[0:a]aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo[v];[1:a]volume=0.9[b];"
+    graph = f"[0:a]aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo[v];[1:a]volume={accomp:.3f}[b];"
     with_harmony = bool(back and back.exists() and harmony > 0.02)
     if with_harmony:
         inputs += ["-i", str(back)]
@@ -485,6 +486,17 @@ def _ff_filter(src: Path, dst: Path, af: str, codec: list | None = None) -> None
     cmd += [str(dst)]
     run(cmd)
     dst.replace(src)
+
+
+def _peak_db(path: Path) -> float | None:
+    """用 volumedetect 读峰值（dBFS）；失败返回 None"""
+    try:
+        out = subprocess.run(["ffmpeg", "-v", "info", "-i", str(path), "-af", "volumedetect", "-f", "null", "-"],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace")
+        m = re.search(r"max_volume:\s*(-?\d+(?:\.\d+)?) dB", out.stderr or "")
+        return float(m.group(1)) if m else None
+    except Exception:
+        return None
 
 
 def main() -> None:
@@ -708,14 +720,21 @@ def main() -> None:
     t = time.time()
     # 伴唱不换声，原样混进来（默认 0.6：和声保留得明显一点；设置里 harmonyMix 可覆盖，0 = 关）
     harmony = float(cfg.get("harmonyMix", 0.6 if back_path.exists() else 0.0))
+    accomp = float(cfg.get("accompanimentMix", 0.9))
     out_format = "flac" if a.out_format == "flac" else "mp3"
     mix_name = f"mix.{out_format}"
-    mix_song(cv_path, inst_path, back_path, out / mix_name, harmony, out_format)
+    mix_song(cv_path, inst_path, back_path, out / mix_name, harmony, out_format, accomp)
     times["mix"] = round(time.time() - t, 1); emit(step="mix", state="done", sec=times["mix"])
     # 整首响度统一（不挡播放，接 QQ 点歌不会一首响一首轻）
     if on("loudnorm"):
         ln_codec = ["-c:a", "flac"] if out_format == "flac" else ["-b:a", "320k"]
-        post_step("loudnorm", lambda: _ff_filter(out / mix_name, out / f"_mix.ln.{out_format}", "loudnorm=I=-14:TP=-1.5:LRA=11", ln_codec))
+        def _loudnorm_then_peak() -> None:
+            _ff_filter(out / mix_name, out / f"_mix.ln.{out_format}", "loudnorm=I=-14:TP=-1.5:LRA=11", ln_codec)
+            # 2026-12-14: mp3 编码后峰值会比 wav 高；超过 -0.3 dBFS 再压 1 dB，避免播放器削顶（"在人"那类叠合处最明显）
+            peak = _peak_db(out / mix_name)
+            if peak is not None and peak > -0.3:
+                _ff_filter(out / mix_name, out / f"_mix.pk.{out_format}", "volume=-1dB", ln_codec)
+        post_step("loudnorm", _loudnorm_then_peak)
 
     t = time.time()
     if on("lyrics") and not a.no_lyrics:

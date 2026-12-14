@@ -346,7 +346,8 @@ server.on('error', (e) => {
       try {
         const r = await fetch('http://127.0.0.1:' + PORT + '/health', { signal: AbortSignal.timeout(800) });
         const h = await r.json();
-        if (h && String(h.home || '') === String(HOME)) {
+        // 2026-12-14: 旧桥 /health 没有 home 字段；本机这个端口已有桥就复用，别再 +1 堆端口
+        if (h && (!h.home || String(h.home || '') === String(HOME))) {
           log('another bridge of this home already on ' + PORT + ', exiting to reuse it');
           process.exit(0);
         }

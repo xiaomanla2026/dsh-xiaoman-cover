@@ -258,6 +258,10 @@ export interface Settings {
   voice: string | null;
   /** 换声时测音高用哪个提取器：fcpe 快、rmvpe 八度更稳 */
   pitchEngine: 'fcpe' | 'rmvpe';
+  /** 伴唱（原曲里的和声）保留比例：0 = 不要和声；默认 0.6 */
+  harmonyMix: number;
+  /** 伴奏相对人声的音量：默认 0.9（人声 1 : 伴奏 0.9） */
+  accompanimentMix: number;
   /** 训练用的底模包（决定网络结构；默认 2048×10，和 xiaoman63 同款） */
   pretrainModel: string;
   /** model mirror (ours on ModelScope); empty = use the one written in the catalog */
@@ -268,7 +272,7 @@ export interface Settings {
   paths: ToolPaths;
 }
 
-const DEFAULTS: Settings = { libraries: [], python: '', config: '', remote: '', maxSec: 600, songsDir: '', recipe: { id: 'recommended' }, voice: null, pitchEngine: 'fcpe', pretrainModel: 'ddsp6.3_6x512_10x2048', mirror: '', paths: EMPTY_PATHS, tourSeen: false };
+const DEFAULTS: Settings = { libraries: [], python: '', config: '', remote: '', maxSec: 600, songsDir: '', recipe: { id: 'recommended' }, voice: null, pitchEngine: 'fcpe', harmonyMix: 0.6, accompanimentMix: 0.9, pretrainModel: 'ddsp6.3_6x512_10x2048', mirror: '', paths: EMPTY_PATHS, tourSeen: false };
 
 // 2026-12-03 改名为 dsh-xiaoman-cover：用自己的家目录；DSH_SING_HOME 可以覆盖。
 const dataDir = (() => {
@@ -283,6 +287,8 @@ const ASSET_TYPES: Record<string, string> = {
 const settingsFile = join(dataDir, 'settings.json');
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+// 2026-12-14: 0.3.x 升级后旧 cookie 会被拒，别把英文 unauthorized 直接甩给用户
+const UNAUTH = '登录状态失效：刷新页面，或重启 DSH 后再试';
 
 function normalize(raw: any): Settings {
   const str = (v: unknown, d: string) => (typeof v === 'string' ? v.trim() : d);
@@ -296,6 +302,8 @@ function normalize(raw: any): Settings {
     recipe: raw?.recipe && typeof raw.recipe.id === 'string' ? { id: raw.recipe.id, ...(raw.recipe.custom ? { custom: raw.recipe.custom } : {}) } : DEFAULTS.recipe,
     voice: typeof raw?.voice === 'string' && raw.voice ? raw.voice : null,
     pitchEngine: raw?.pitchEngine === 'rmvpe' ? 'rmvpe' : 'fcpe',
+    harmonyMix: typeof raw?.harmonyMix === 'number' ? Math.max(0, Math.min(1, raw.harmonyMix)) : DEFAULTS.harmonyMix,
+    accompanimentMix: typeof raw?.accompanimentMix === 'number' ? Math.max(0, Math.min(1.5, raw.accompanimentMix)) : DEFAULTS.accompanimentMix,
     pretrainModel: str(raw?.pretrainModel, DEFAULTS.pretrainModel),
     mirror: str(raw?.mirror, DEFAULTS.mirror),
     tourSeen: raw?.tourSeen === true,
@@ -423,6 +431,8 @@ let datasetPrep: DatasetPrep | null = null;
       script: join(assetsDir, 'sing', 'prepare.py'),
       maxSec: () => settings.maxSec,
       check: () => st.check(),
+      needs: () => st.needs(),
+      prepare: async () => { await st.prepare(); },
       plan: async (out) => { await ensureVoiceCkpt(); return st.plan(out); },
       onChange: () => {},
     });
@@ -521,7 +531,7 @@ let datasetPrep: DatasetPrep | null = null;
           // 只有老宿主（提供 requestRejection 的）才需要插件自己复查来源。
           if (hostConn && typeof (hostConn as { requestRejection?: unknown }).requestRejection === 'function') {
             const denied = denyByHost(request);
-            if (denied) return json({ ok: false, error: 'unauthorized' }, denied);
+            if (denied) return json({ ok: false, error: UNAUTH }, denied);
           }
           await ready;
           try {
@@ -542,7 +552,7 @@ let datasetPrep: DatasetPrep | null = null;
           try {
             if (peer?.principal?.kind && peer.principal.kind !== 'owner') {
               nres.writeHead(403, { 'content-type': 'application/json' });
-              nres.end(JSON.stringify({ ok: false, error: 'unauthorized' }));
+              nres.end(JSON.stringify({ ok: false, error: UNAUTH }));
               return;
             }
             const method = (nreq.method ?? 'GET').toUpperCase();
@@ -1100,7 +1110,9 @@ let datasetPrep: DatasetPrep | null = null;
         const hits = await searchYoutube(studio!.setup.python, q, 6);
         return json({ ok: true, hits: hits.map((h) => ({ ytId: h.id, title: h.title, up: 'YouTube', durationSec: h.duration ?? 0, views: 0, cover: h.thumbs?.[0] ?? '', guess: guessTitle(h.title, q) })) });
       } catch (e) {
-        return json({ ok: false, error: 'YouTube 搜不到（网络或 yt-dlp 的问题）：' + String((e as Error).message).slice(-160) }, 502);
+        const raw = String((e as Error).message || e);
+        const hint = /yt-dlp|not found|not recognized|ENOENT/i.test(raw) ? '（这台机器没装 yt-dlp，装了才能搜 YouTube）' : '（网络或 yt-dlp 的问题）';
+        return json({ ok: false, error: 'YouTube 搜不到' + hint + '：' + raw.slice(-160) }, 502);
       }
     }
     const ref = parseVideoRef(q);
