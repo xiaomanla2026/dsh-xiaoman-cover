@@ -509,6 +509,25 @@ export const CSS = `
 .xm-pack-s { font-size: 11px; opacity: .55; flex: none; }
 .xm-pack-dl { margin: 2px 0; padding: 2px 10px; font-size: 11px; }
 
+/* 2026-12-14 分页框架：顶部导航 + 整页内容 */
+.xm-app-nav { position: absolute; top: 0; left: 0; right: 0; height: 52px; z-index: 40; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 16px; background: color-mix(in srgb, var(--bg) 68%, transparent); backdrop-filter: blur(18px); box-shadow: inset 0 -1px 0 var(--line); }
+.xm-app-nav .xm-nav-btn { padding: 7px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--ink-2); transition: color .15s, background .15s, box-shadow .15s; }
+.xm-app-nav .xm-nav-btn:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.xm-app-nav .xm-nav-btn.is-on { color: var(--ink); background: var(--glass); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.xm-app-nav .xm-nav-theme { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 12px; }
+.xm-view-library .xm-views, .xm-view-now .xm-views { top: 52px; }
+.xm-page { position: absolute; inset: 52px 0 0 0; overflow-y: auto; z-index: 25; }
+.xm-page-inner { max-width: 920px; margin: 18px auto; padding: 22px 24px 60px; border-radius: 22px; background: rgba(255,255,255,.62); backdrop-filter: blur(10px); box-shadow: inset 0 0 0 1px var(--line), 0 40px 90px -50px rgba(0,0,0,.55); }
+.xm-night .xm-page-inner { background: rgba(10,18,40,.66); box-shadow: inset 0 0 0 1px var(--line), 0 40px 90px -50px rgba(0,0,0,.65); }
+.xm-view-page .xm-bg { filter: brightness(.6) saturate(1.06); transform: none; }
+.xm-page-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.xm-page-title { font-size: 22px; font-weight: 900; letter-spacing: .02em; }
+.xm-overlay.is-embedded { position: relative; display: block; pointer-events: auto; padding: 18px 20px 70px; }
+.xm-overlay.is-embedded .xm-scrim { display: none; }
+.xm-overlay.is-embedded .xm-drawer { position: relative; width: 100%; max-width: 920px; margin: 0 auto; max-height: none; height: auto; min-height: 0; border-radius: 22px; background: rgba(255,255,255,.62); backdrop-filter: blur(10px); box-shadow: inset 0 0 0 1px var(--line), 0 40px 90px -50px rgba(0,0,0,.55); padding: 22px 24px 60px; }
+.xm-night .xm-overlay.is-embedded .xm-drawer { background: rgba(10,18,40,.66); box-shadow: inset 0 0 0 1px var(--line), 0 40px 90px -50px rgba(0,0,0,.65); }
+.xm-overlay.is-embedded .xm-drawer-head { position: sticky; top: 0; z-index: 2; }
+
 `;
 
 export const TOOLCARD_CSS = `

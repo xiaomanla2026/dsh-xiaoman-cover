@@ -9,7 +9,7 @@ import type { ThemePref } from './theme';
 
 type Sort = 'recent' | 'name';
 
-export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio, onOpenTrain, pref, onTheme }: { heroImage: string | null; onOpenNow: () => void; onOpenLearn: (tab: 'bili' | 'local' | 'jobs') => void; onOpenStudio: () => void; onOpenTrain: () => void; pref: ThemePref; onTheme: () => void }) {
+export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenTrain, pref, onTheme }: { heroImage: string | null; onOpenNow: () => void; onOpenLearn: (tab: 'bili' | 'local' | 'jobs') => void; onOpenTrain: () => void; pref: ThemePref; onTheme: () => void }) {
   const engine = getEngine();
   const st = useSyncExternalStore(engine.subscribe, engine.getState);
   const [songs, setSongs] = useState<SongSummary[] | null>(null);
@@ -178,7 +178,6 @@ export function Library({ heroImage, onOpenNow, onOpenLearn, onOpenStudio, onOpe
           <option value="name">按歌名</option>
         </select>
         <button className={'xm-btn xm-btn-sm xm-btn-primary' + (songs && songs.length === 0 ? ' xm-learn-hint' : '')} onClick={() => onOpenLearn('bili')}>＋ 学一首</button>
-        <button className="xm-btn xm-btn-sm" onClick={() => onOpenStudio()}>设置</button>
       </div>
 
       {err ? <div className="xm-warn is-bad" style={{ margin: '0 26px 12px' }}>{err}</div> : null}

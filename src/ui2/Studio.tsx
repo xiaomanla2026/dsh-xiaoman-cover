@@ -22,7 +22,7 @@ const SHELF_GROUPS: Array<{ step: string; title: string; hint: string }> = [
   { step: 'lyrics', title: '听词 / 歌词', hint: '认歌词、对时间' },
 ];
 
-interface StudioState {
+export interface StudioState {
   mode: 'recipe' | 'manual';
   ready: boolean;
   needs: Array<{ kind: string; id?: string; name: string; bytes?: number }>;
@@ -727,7 +727,7 @@ function Advanced({ s, reload }: { s: StudioState; reload: () => void }) {
   );
 }
 
-export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: 'train' | null }) {
+export function StudioSheet({ onClose, focus, embedded }: { onClose: () => void; focus?: 'train' | null; embedded?: boolean }) {
   const [s, setS] = useState<StudioState | null>(null);
   // 一键准备刚跑完（自检通过）就自动回到歌库：不用再手动关这个页面
   const wasPreparing = useRef(false);
@@ -773,6 +773,14 @@ export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: '
     } catch { setCkptNote('没连上插件接口'); }
   };
   const timer = useRef(0);
+
+  // 2026-12-14: 版本检查（设置页显示插件有新版本的提示；查 npm 最新版，走插件路由 /update）
+  const [ver, setVer] = useState<{ local: string; latest: string | null; update: boolean } | null>(null);
+  useEffect(() => {
+    fetch(BASE + '/update').then((r) => r.json()).then((r) => {
+      if (r.ok) setVer({ local: String(r.local || ''), latest: r.latest ? String(r.latest) : null, update: !!r.update });
+    }).catch(() => {});
+  }, []);
 
   const load = () => {
     fetch(BASE + '/studio').then((r) => r.json()).then((r) => {
@@ -843,15 +851,20 @@ export function StudioSheet({ onClose, focus }: { onClose: () => void; focus?: '
   const downloading = s?.models.filter((m) => m.downloading) ?? [];
 
   return (
-    <div className="xm-overlay">
+    <div className={'xm-overlay' + (embedded ? ' is-embedded' : '')}>
       <div className="xm-scrim" title="点右上角 ✕ 关闭" />
       <div className="xm-drawer xm-studio">
         <div className="xm-drawer-head">
           <div className="xm-drawer-title">学歌设置</div>
-          <div className="xm-drawer-sub" style={{ margin: 0 }}>{s ? (s.ready ? '一切就绪，可以学歌了' : '还缺：' + s.needs.map((n) => n.name).join('、')) : '……'}</div>
+          <div className="xm-drawer-sub" style={{ margin: 0 }}>{ver?.local ? `v${ver.local} · ` : ''}{s ? (s.ready ? '一切就绪，可以学歌了' : '还缺：' + s.needs.map((n) => n.name).join('、')) : '……'}</div>
           <button className="xm-x" onClick={onClose}>✕</button>
         </div>
         {err ? <div className="xm-warn is-bad">{err}</div> : null}
+        {ver?.update ? (
+          <div className="xm-warn is-tip" style={{ marginTop: 0, marginBottom: 10 }}>
+            插件有新版本 <b>{ver.latest}</b>（当前 {ver.local}）：去插件市场点更新，或用 npm 装最新版（npm install dsh-xiaoman-cover）。
+          </div>
+        ) : null}
 
         {s ? (
         <section className="xm-panel">

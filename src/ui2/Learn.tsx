@@ -20,10 +20,12 @@ interface Pick {
 
 const isAudio = (name: string) => /\.(wav|mp3|flac|m4a|aac|ogg|opus)$/i.test(name);
 
-export function LearnSheet({ onClose, initialTab }: { onClose: () => void; initialTab?: LearnTab }) {
+export function LearnSheet({ onClose, initialTab, embedded, onTabChange }: { onClose: () => void; initialTab?: LearnTab; embedded?: boolean; onTabChange?: (tab: LearnTab) => void }) {
   const engine = getEngine();
   const s = useSyncExternalStore(engine.subscribe, engine.getState);
   const [tab, setTab] = useState<LearnTab>(initialTab ?? 'bili');
+  // 把当前 tab 记给外层：歌库点「学歌进度」进来直接落到 jobs，下次再点「学歌」也回到上次看的 tab
+  useEffect(() => { onTabChange?.(tab); }, [tab]);
 
   // —— B 站 ——
   const [q, setQ] = useState('');
@@ -94,7 +96,7 @@ export function LearnSheet({ onClose, initialTab }: { onClose: () => void; initi
   };
 
   return (
-    <div className="xm-overlay">
+    <div className={'xm-overlay' + (embedded ? ' is-embedded' : '')}>
       <div className="xm-scrim" onClick={onClose} />
       <div className="xm-drawer xm-learn" role="dialog" aria-label="学歌">
         <div className="xm-drawer-head">

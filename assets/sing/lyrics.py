@@ -160,10 +160,15 @@ def span_scale(lines: list[list], f: dict) -> float:
     idx = np.flatnonzero(f["voiced"])
     if len(idx) < 2 or len(lines) < 2:
         return 1.0
-    # 2026-12-13: 起点用 5% 分位避开前奏气声；终点取人声末但不超音频总长（歌词源版本可能比音频长）
+    # 2026-12-14: 起点取第一段像样的人声（>=0.2 秒），不用 5% 分位——长歌里 5% 分位会落到开头二十秒之后，
+    # 把整首比例压小（木兰星被压到 0.922，后半段歌词早了 7~9 秒）；终点取人声末但不超音频总长
     audio_len = len(f["voiced"]) / 100
-    v0 = float(idx[int(len(idx) * 0.05)]) / 100
-    v1 = min(float(idx[-1]) / 100, audio_len)
+    runs = np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1)
+    runs = [r for r in runs if len(r) >= 20]
+    if not runs:
+        return 1.0
+    v0 = float(runs[0][0]) / 100
+    v1 = min(float(runs[-1][-1]) / 100, audio_len)
     l0, l1 = lines[0][0], lines[-1][0]
     if l1 - l0 < 20:
         return 1.0
@@ -350,6 +355,11 @@ def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str |
     sc = span_scale(lines, f)
     if abs(sc - 1.0) > 0.02:
         report["scale"] = round(sc, 4)
+        # 2026-12-14: 之前的 fit 偏移是对未缩放的行算的，缩放后要按缩放后的行重新拟合偏移
+        base = lines[0][0]
+        scaled = [[base + (s - base) * sc, t] for s, t in lines]
+        off, hit = fit(scaled, f, span=3)
+        report["offsetSec"], report["hit"] = off, hit
     if hit < MIN_HIT:
         report["reason"] = f"词对上了，但这一版只有 {round(hit * 100)}% 的行对得上起唱，用它的时间轴偏移校准后再对"
         return timed(lines, off, f, sc), report

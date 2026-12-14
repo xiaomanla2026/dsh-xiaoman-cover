@@ -868,6 +868,51 @@ let datasetPrep: DatasetPrep | null = null;
     return new Response(JSON.stringify({ ok: true, song }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
   });
 
+  // 2026-12-14: 版本检查（关于页 / 打开时的更新提示；查 npm 最新版，优先国内镜像，缓存 6 小时）
+  // 同时从 ModelScope 的 CHANGELOG.json 拿最新版的更新说明（GitHub raw 兜底）；拿不到就只给版本号。
+  let updateCache: { at: number; local: string; latest: string | null; notes: string[] } | null = null;
+  const fetchChangelogNotes = async (version: string): Promise<string[]> => {
+    for (const url of [
+      'https://www.modelscope.cn/models/xiaomanla2026/xiaoman-sing-app/resolve/master/CHANGELOG.json',
+      'https://www.modelscope.ai/models/xiaomanla2026/xiaoman-sing-app/resolve/master/CHANGELOG.json',
+      'https://huggingface.co/datasets/mmsljy/xiaoman-sing-app/resolve/main/CHANGELOG.json',
+      'https://raw.githubusercontent.com/xiaomanla2026/xiaoman-sing-app/refs/heads/main/CHANGELOG.json',
+    ]) {
+      try {
+        const r = await fetch(url, { signal: AbortSignal.timeout(5000) });
+        if (!r.ok) continue;
+        const j = await r.json() as Record<string, unknown>;
+        const entry = j && j[version];
+        if (Array.isArray(entry)) return entry.map(String);
+        if (entry && typeof entry === 'object') {
+          const n = (entry as { notes?: unknown }).notes;
+          if (Array.isArray(n)) return n.map(String);
+        }
+        return [];
+      } catch { /* 换下一个源 */ }
+    }
+    return [];
+  };
+  route('/api/dsh-xiaoman-cover/update', ['GET'], async (request) => {
+    const force = new URL(request.url).searchParams.get('force') === '1';
+    const pkgVersion = (() => {
+      try { return String((JSON.parse(readFileSync(join(assetsDir, '..', 'package.json'), 'utf-8')) as { version?: string }).version || ''); } catch { return ''; }
+    })();
+    if (!force && updateCache && Date.now() - updateCache.at < 6 * 3600_000 && updateCache.local === pkgVersion) {
+      return json({ ok: true, ...updateCache, update: !!updateCache.latest && updateCache.local !== updateCache.latest });
+    }
+    let latest: string | null = null;
+    for (const url of ['https://registry.npmmirror.com/dsh-xiaoman-cover/latest', 'https://registry.npmjs.org/dsh-xiaoman-cover/latest']) {
+      try {
+        const r = await fetch(url, { signal: AbortSignal.timeout(5000) });
+        if (r.ok) { const j = await r.json() as { version?: string }; latest = String(j.version || ''); if (latest) break; }
+      } catch { /* 换下一个源 */ }
+    }
+    const notes = latest && latest !== pkgVersion ? await fetchChangelogNotes(latest) : [];
+    updateCache = { at: Date.now(), local: pkgVersion, latest, notes };
+    return json({ ok: true, ...updateCache, update: !!latest && pkgVersion !== latest });
+  });
+
   route('/api/dsh-xiaoman-cover/audio', ['GET'], async (request) => {
     const id = idOf(request);
     if (!validId(id)) return json({ ok: false, error: 'bad id' }, 400);
