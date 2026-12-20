@@ -10,14 +10,26 @@
 import { cleanTitle } from './library';
 import { downloadYoutube } from './youtube';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { appendFileSync, closeSync, copyFileSync, createWriteStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { constants, setPriority, totalmem } from 'node:os';
-import { dirname, join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { appendFileSync, closeSync, copyFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { constants, setPriority, tmpdir, totalmem } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Bili } from './bili';
 
 export type JobState = 'queued' | 'running' | 'done' | 'failed';
+
+/** M4-1（2026-12-20）：学歌任务里每个节点（阶段）的运行态 */
+export type JobNodeState = 'waiting' | 'running' | 'done' | 'cached' | 'skipped' | 'failed';
+export interface JobNode {
+  id: string;
+  state: JobNodeState;
+  /** 该节点耗时（秒；run_pipeline 的 done 事件给出） */
+  sec?: number;
+  /** 失败原因（失败节点才有） */
+  reason?: string;
+}
 
 export interface Job {
   id: string;
@@ -46,6 +58,10 @@ export interface Job {
   queuedAt: number;
   startedAt?: number;
   endedAt?: number;
+  /** M4-1：本次学歌每个节点的运行态（按执行链顺序） */
+  nodes?: JobNode[];
+  /** M4-2：单节点重跑任务——对哪首歌、从哪个节点起重算（该节点+下游，上游用缓存） */
+  rerun?: { songId: string; step: string };
 }
 
 export interface LearnRequest {
@@ -78,8 +94,13 @@ export interface LearnerOptions {
   /** 一键准备：补齐环境/模型 */
   prepare?(): Promise<void>;
   /** what to run to learn this one: recipe mode generates the config on the fly and writes it into out; manual mode uses the Python and sing.json from settings */
-  plan(out: string): Promise<Plan>;
+  /** 2026-12-20：opts.lyricsOnly=true 表示只是后台补歌词，不需要换声桥/引擎（否则学完补歌词会误把桥重新拉起来一直不关） */
+  plan(out: string, opts?: { lyricsOnly?: boolean }): Promise<Plan>;
+  /** 2026-12-20 #12：单节点重跑只要「运行这首歌的 python + 环境」（从歌曲自己的 recipe.json 读，不按当前设置 buildConfig、不改 recipe.json）；没有时退回 plan() */
+  rerunRuntime?(songDir: string): Promise<{ python: string; env: NodeJS.ProcessEnv }>;
   onChange(): void;
+  /** 2026-12-20：所有学歌/重跑任务都结束（队列也空了）时回调——用来收掉按需拉起的换声桥 */
+  onIdle?(): void;
 }
 
 export interface Plan {
@@ -162,6 +183,122 @@ export function stepProgress(line: { step?: string; state?: string }): { progres
   };
 }
 
+/** 2026-12-20：学歌分步缓存（work/）默认保留策略：最近 3 首，总占用上限 5GB。 */
+export const WORK_CACHE_KEEP = 3;
+export const WORK_CACHE_MAX_BYTES = 5 * 1024 ** 3;
+
+function dirBytes(dir: string): number {
+  let total = 0;
+  try {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) total += dirBytes(p);
+      else { try { total += statSync(p).size; } catch { /* 读不到大小就算了 */ } }
+    }
+  } catch { /* 目录不在就算了 */ }
+  return total;
+}
+
+export interface WorkCacheStats { bytes: number; count: number; limitBytes: number; keep: number; songs: Array<{ id: string; bytes: number }> }
+
+/** 学歌分步缓存（work/）的占用：给设置页「学歌分步缓存」显示用（2026-12-20）。 */
+export function workCacheStats(songsDir: string): WorkCacheStats {
+  const songs: Array<{ id: string; bytes: number }> = [];
+  let names: string[] = [];
+  try { names = readdirSync(songsDir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name); } catch { /* 没目录 */ }
+  for (const id of names) {
+    const work = join(songsDir, id, 'work');
+    if (!existsSync(work)) continue;
+    songs.push({ id, bytes: dirBytes(work) });
+  }
+  songs.sort((a, b) => b.bytes - a.bytes);
+  return { bytes: songs.reduce((n, s) => n + s.bytes, 0), count: songs.length, limitBytes: WORK_CACHE_MAX_BYTES, keep: WORK_CACHE_KEEP, songs };
+}
+
+/** 一键清理全部学歌分步缓存（2026-12-20）：不删歌曲/成品，只删各首歌目录下的 work/；正在学/重跑的歌保护。 */
+export function clearWorkCache(songsDir: string, protect: string[] = []): { freedBytes: number; removed: string[] } {
+  const guarded = new Set(protect);
+  const removed: string[] = [];
+  let freedBytes = 0;
+  let names: string[] = [];
+  try { names = readdirSync(songsDir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name); } catch { return { freedBytes, removed }; }
+  for (const id of names) {
+    if (guarded.has(id)) continue;
+    const work = join(songsDir, id, 'work');
+    if (!existsSync(work)) continue;
+    const bytes = dirBytes(work);
+    try { rmSync(work, { recursive: true, force: true }); removed.push(id); freedBytes += bytes; } catch { /* 清不掉就算了 */ }
+  }
+  return { freedBytes, removed };
+}
+
+/**
+ * M4-2（2026-12-20）：学完保留分步缓存（歌曲目录里的 work/），按「最近 keep 首 + 总容量上限 maxBytes」自动清：
+ * 从最新到最旧挑要留的，超出数量或容量上限的更旧 work 删掉；排队/正在重跑的歌受保护不动。返回被清掉缓存的歌曲 id。
+ */
+export function pruneWorkCache(songsDir: string, keep = WORK_CACHE_KEEP, protect: string[] = [], maxBytes = WORK_CACHE_MAX_BYTES): string[] {
+  const removed: string[] = [];
+  let names: string[] = [];
+  try {
+    names = readdirSync(songsDir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name);
+  } catch { return removed; }
+  const withWork: Array<{ id: string; mtime: number; bytes: number }> = [];
+  for (const id of names) {
+    const work = join(songsDir, id, 'work');
+    if (!existsSync(work)) continue;
+    let mtime = 0;
+    try { mtime = statSync(join(songsDir, id, 'song.json')).mtimeMs; } catch { try { mtime = statSync(work).mtimeMs; } catch { mtime = 0; } }
+    withWork.push({ id, mtime, bytes: dirBytes(work) });
+  }
+  withWork.sort((a, b) => b.mtime - a.mtime);
+  const guarded = new Set(protect);
+  let keptCount = 0;
+  let keptBytes = 0;
+  for (const item of withWork) {
+    // 排队/正在重跑的歌不能被清掉 work（清掉轮到它时就失败）
+    if (guarded.has(item.id)) { keptCount++; keptBytes += item.bytes; continue; }
+    // 最新的一首即使超过上限也留着（刚学完的总不能立刻清掉）；其余按「数量 ≤ keep 且累计 ≤ maxBytes」保留
+    const fits = keptCount < keep && (keptCount === 0 || keptBytes + item.bytes <= maxBytes);
+    if (fits) { keptCount++; keptBytes += item.bytes; continue; }
+    try { rmSync(join(songsDir, item.id, 'work'), { recursive: true, force: true }); removed.push(item.id); } catch { /* 清不掉就算了 */ }
+  }
+  return removed;
+}
+
+type JobLine = { step?: string; state?: string; reason?: string; sec?: number; steps?: unknown };
+
+/**
+ * M4-1：把 prepare.py 的一行事件并进节点表（纯函数，任务页/工作流页依赖它的结果）。
+ *  - chain start：初始化链上所有节点为 waiting；
+ *  - 某节点的 start → running；done/cached/skipped → 终态（带 sec 就记下）；
+ *  - failed → failed + reason；error failed → 归因到文本里的 stage（或当前 running 的节点）。
+ * 其它行（log/report/warning、或不是链上节点的事件）原样返回同一个数组。
+ */
+export function applyJobEvent(nodes: JobNode[] | undefined, line: JobLine): JobNode[] | undefined {
+  const step = line.step; const state = line.state;
+  if (step === 'chain' && state === 'start' && Array.isArray(line.steps)) {
+    const ids = line.steps.filter((x): x is string => typeof x === 'string' && x.length > 0);
+    if (ids.length) return ids.map((id) => ({ id, state: 'waiting' as const }));
+  }
+  if (!nodes || !step || !state) return nodes;
+  if ((state === 'start' || state === 'done' || state === 'cached' || state === 'skipped' || state === 'failed') && nodes.some((n) => n.id === step)) {
+    return nodes.map((n) => {
+      if (n.id !== step) return n;
+      if (state === 'start') { const c = { ...n }; delete c.sec; delete c.reason; return { ...c, state: 'running' as const }; }
+      if (state === 'failed') return { ...n, state: 'failed' as const, reason: String(line.reason ?? '').slice(0, 300) };
+      return { ...n, state: state as JobNodeState, ...(typeof line.sec === 'number' ? { sec: line.sec } : {}) };
+    });
+  }
+  if (step === 'error' && state === 'failed') {
+    const reason = String(line.reason ?? '').slice(0, 300);
+    const m = /stage\s+(\w+)\s+失败/.exec(reason);
+    const target = (m && nodes.some((n) => n.id === m[1])) ? m[1] : nodes.find((n) => n.state === 'running')?.id;
+    if (!target) return nodes;
+    return nodes.map((n) => n.id === target ? { ...n, state: 'failed' as const, reason: n.reason || reason } : n);
+  }
+  return nodes;
+}
+
 function run(command: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
@@ -211,7 +348,16 @@ export class Learner {
       ? String(req.file).trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim()
       : '';
     const slug = file ? file.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '').replace(/[^\w\u4e00-\u9fa5-]+/g, '-').slice(0, 48) || '本地歌曲' : '';
-    const id = file ? `local-${slug}` : `${req.bvid ?? ''}-p${page}`;
+    let id = file ? `local-${slug}` : `${req.bvid ?? ''}-p${page}`;
+    // 不同目录的同名本地文件不能共用一个 id（会误判「已学过」/吞任务）：已有同名歌但来源不同就加路径短哈希
+    if (file) {
+      const abs = resolve(file);
+      let existingSrc = '';
+      try { existingSrc = String(JSON.parse(readFileSync(join(this.options.songsDir, id, 'song.json'), 'utf8')).source ?? ''); } catch { /* 还没有这首歌 */ }
+      const clash = this.jobs.some((j) => j.id === id && j.file && resolve(j.file) !== abs)
+        || (!!existingSrc && resolve(existingSrc) !== abs);
+      if (clash) id = `local-${slug}-${createHash('sha1').update(abs.toLowerCase()).digest('hex').slice(0, 8)}`;
+    }
     const active = this.jobs.find((j) => j.id === id && (j.state === 'queued' || j.state === 'running'));
     if (active) {
       if (req.autoplay) active.autoplay = true;
@@ -229,6 +375,42 @@ export class Learner {
       const drop = new Set(finished.slice(0, finished.length - KEEP_FINISHED));
       this.jobs = this.jobs.filter((j) => !drop.has(j));
     }
+    this.save();
+    void this.next();
+    return job;
+  }
+
+  /**
+   * M4-2：单节点重跑——对刚学完、保留了分步缓存的歌，从指定节点起重新算（该节点 + 下游，上游用缓存）。
+   * 生成一个普通学歌任务（id 用歌曲 id，替换掉它旧的已完成记录），进入同一条队列；
+   * 重跑沿用这首歌当时保存的 recipe.json，不改它的配方。
+   */
+  rerun(songId: string, step: string): Job {
+    const id = String(songId ?? '').trim();
+    const sid = String(step ?? '').trim();
+    if (!id || /[\\/]|\.\./.test(id)) throw new Error('歌曲 id 不合法');
+    if (!sid) throw new Error('要指定重跑哪个节点');
+    const dir = join(this.options.songsDir, id);
+    const songFile = join(dir, 'song.json');
+    if (!existsSync(songFile)) throw new Error('这首歌不存在或还没学完，不能重跑节点');
+    if (!existsSync(join(dir, 'work'))) throw new Error('这首歌没有保留分步缓存（以前学的歌、或缓存已清理），不能单独重跑节点；整首重学一次就会保留缓存');
+    if (!existsSync(join(dir, 'recipe.json'))) throw new Error('这首歌缺少当时的配方文件，不能重跑节点');
+    if (!existsSync(join(dir, 'edit', 'orig.mp3')) && !existsSync(join(dir, 'work', 'mix.wav'))) throw new Error('这首歌缺少可用的原始音频，不能重跑节点');
+    const busy = this.jobs.find((j) => j.id === id && (j.state === 'queued' || j.state === 'running'));
+    if (busy) throw new Error('这首歌已经在学歌/重跑队列里了，等它跑完再试');
+    let song: { title?: string; artist?: string; bvid?: string } = {};
+    try { song = JSON.parse(readFileSync(songFile, 'utf8')); } catch { /* 用 id 当标题 */ }
+    // 2026-12-20：重跑任务沿用这首歌原来的来源字段（bvid/ytId/file/page）——以前清空后，右键「重新学」这条记录
+    // 会报「没有 BV 号」，YouTube 的歌和本地文件也重学不了。
+    const prev = this.jobs.find((j) => j.id === id);
+    this.jobs = this.jobs.filter((j) => j.id !== id);
+    const job: Job = {
+      id, bvid: prev?.bvid ?? String(song.bvid ?? ''), page: prev?.page ?? 1,
+      ...(prev?.ytId ? { ytId: prev.ytId } : {}), ...(prev?.file ? { file: prev.file } : {}),
+      title: String(song.title ?? id), artist: String(song.artist ?? ''), who: '', cover: '',
+      state: 'queued', label: `排队重跑「${sid}」`, progress: 0, autoplay: false, queuedAt: Date.now(), rerun: { songId: id, step: sid },
+    };
+    this.jobs.push(job);
     this.save();
     void this.next();
     return job;
@@ -272,17 +454,26 @@ export class Learner {
     const job = this.jobs.find((j) => j.state === 'queued');
     if (!job) return;
     this.busy = true;
-    this.patch(job, { state: 'running', startedAt: Date.now(), label: STEPS[0].label, progress: 0, reason: undefined });
+    this.patch(job, { state: 'running', startedAt: Date.now(), label: job.rerun ? `重跑「${job.rerun.step}」…` : STEPS[0].label, progress: 0, reason: undefined });
     try {
       await this.work(job);
-      this.patch(job, { state: 'done', progress: 1, label: '学会了', endedAt: Date.now() });
+      // 2026-12-20：成品如果是原唱（换声失败退化 passthrough / 没带引擎），别只报「学会了」——把提示写进进度标签，用户一眼能看到
+      let warn = '';
+      try {
+        const sj = JSON.parse(readFileSync(join(this.options.songsDir, job.id, 'song.json'), 'utf8')) as { voiceEngine?: string };
+        if (sj.voiceEngine === 'passthrough') warn = '（注意：换声失败，成品是原唱）';
+      } catch { /* 读不到 song.json 就不加提示 */ }
+      const settled = job.nodes ? job.nodes.map((n) => n.state === 'running' ? { ...n, state: 'done' as const } : n.state === 'waiting' ? { ...n, state: 'skipped' as const } : n) : undefined;
+      this.patch(job, { state: 'done', progress: 1, label: (job.rerun ? '重跑完成' : '学会了') + warn, endedAt: Date.now(), ...(settled ? { nodes: settled } : {}) });
     } catch (err) {
       const e = err as Error & { skipped?: boolean };
       if (e.skipped) {
         // this song was learned before: don't relearn, but say so clearly so the user doesn't think it was just learned
         this.patch(job, { state: 'done', progress: 1, label: e.message, reason: undefined, endedAt: Date.now() });
       } else {
-        this.patch(job, { state: 'failed', reason: job.reason === '取消了' ? '取消了' : e.message, endedAt: Date.now() });
+        const msg = job.reason === '取消了' ? '取消了' : e.message;
+        const settled = job.nodes ? job.nodes.map((n) => n.state === 'running' ? { ...n, state: 'failed' as const, reason: (n.reason || msg || '').slice(0, 300) } : n) : undefined;
+        this.patch(job, { state: 'failed', reason: msg, endedAt: Date.now(), ...(settled ? { nodes: settled } : {}) });
       }
     } finally {
       this.busy = false;
@@ -290,11 +481,46 @@ export class Learner {
       for (const listener of this.ended) {
         try { listener(job); } catch { /* a failed notification doesn't affect learning the next song */ }
       }
+      const more = this.jobs.some((j) => j.state === 'queued');
       void this.next();
+      if (!more) { try { this.options.onIdle?.(); } catch { /* 收桥失败不影响学歌 */ } }
     }
   }
 
+  /** 队列里正在/等着重跑的歌 id（pruneWorkCache 要保护它们的 work 缓存，2026-12-20） */
+  private rerunProtected(): string[] {
+    return this.jobs.filter((j) => j.rerun && (j.state === 'queued' || j.state === 'running')).map((j) => j.rerun!.songId);
+  }
+
+  /** M4-2：单节点重跑的实际执行——prepare.py --from <step>，上游命中缓存（cached 事件），目标节点及下游重算 */
+  private async rerunWork(job: Job): Promise<void> {
+    const rr = job.rerun!;
+    const dir = join(this.options.songsDir, rr.songId);
+    const songFile = join(dir, 'song.json');
+    const recipePath = join(dir, 'recipe.json');
+    if (!existsSync(songFile) || !existsSync(join(dir, 'work')) || !existsSync(recipePath)) throw new Error('这首歌的分步缓存不在了（可能被清理或以前学的歌没保留），不能单节点重跑');
+    const lack = await this.options.check();
+    if (lack) throw new Error(lack);
+    let song: { title?: string; artist?: string; source?: string; who?: string; keyShift?: number; audio?: string } = {};
+    try { song = JSON.parse(readFileSync(songFile, 'utf8')); } catch { /* 用 job 的标题 */ }
+    const audioEdit = join(dir, 'edit', 'orig.mp3');
+    const audioIn = existsSync(audioEdit) ? audioEdit : join(dir, 'work', 'mix.wav');
+    if (!existsSync(audioIn)) throw new Error('这首歌缺少可用的原始音频，不能单节点重跑');
+    // 2026-12-20 #12：重跑不再走 options.plan(dir)——那会按「当前设置」buildConfig 校验模型/环境并重写 recipe.json（设置缺模型/改动时会卡或改配方）；
+    // 现在优先用 rerunRuntime：直接读这首歌自己的 recipe.json 取 python + 环境，配方原样不动。旧调用方没有 rerunRuntime 时退回 plan()。
+    const rt = this.options.rerunRuntime ? await this.options.rerunRuntime(dir) : await this.options.plan(dir);
+    if ((rt as { remote?: string }).remote) throw new Error('远程学歌的歌暂不支持单节点重跑（先在本机整首重学一次）');
+    const outFormat = /\.flac$/i.test(String(song.audio ?? '')) ? 'flac' : 'mp3';
+    const args = [this.options.script, '--config', recipePath, '--audio', audioIn, '--out', dir,
+      '--title', String(song.title ?? job.title), '--artist', String(song.artist ?? ''), '--source', String(song.source ?? ''), '--who', String(song.who ?? ''),
+      '--max-sec', '99999', ...(rr.step === 'lyrics' ? [] : ['--no-lyrics']), '--out-format', outFormat, '--key', String(Number(song.keyShift ?? 0) || 0), '--from', rr.step];
+    await this.runPrepare(job, rt.python, args, rt.env);
+    if (!existsSync(songFile) || (!existsSync(join(dir, 'mix.mp3')) && !existsSync(join(dir, 'mix.flac')))) throw new Error('重跑完了却没有生成歌曲文件');
+    try { pruneWorkCache(this.options.songsDir, 3, this.rerunProtected()); } catch { /* 清缓存失败不影响结果 */ }
+  }
+
   private async work(job: Job): Promise<void> {
+    if (job.rerun) return this.rerunWork(job);
     const lack = await this.options.check();
     if (lack) {
       // 2026-12-14: 只缺模型（不是环境）就自动补，补完再过闸；环境（5GB）仍让用户点一键准备
@@ -312,6 +538,8 @@ export class Learner {
     // relearn: learn into the adjacent .relearn-<id> first (the library doesn't list dot-prefixed directories), then swap out the old one; if learning fails the old one remains
     const out = learned ? join(this.options.songsDir, `.relearn-${job.id}`) : final;
     if (learned) rmSync(out, { recursive: true, force: true });
+    // 2026-12-17: 上一次失败留下的 work 缓存可能来自旧配方/旧分离模型，重试时不能复用（否则新设置不生效）
+    if (!learned) rmSync(join(out, 'work'), { recursive: true, force: true });
     const maxSec = this.options.maxSec();
     mkdirSync(out, { recursive: true });
     // 先拿 plan：YouTube 下载要用学歌环境的 python（recipe 模式在这生成配置，放在下载前不影响结果）
@@ -325,7 +553,8 @@ export class Learner {
       // 本地无损源：成品也存无损（flac），MP3 只在 QQ 点歌侧需要时再转
       lossless = /\.(flac|wav|ape|aiff)$/i.test(job.file);   // 2026-12-13: \\. 是「反斜杠+任意字符」，永远不匹配；要 \. 才是「点」
       this.patch(job, { who: '本地', cover: '' });
-      if (!existsSync(audio)) copyFileSync(job.file, audio);
+      // 每次都覆盖：同名不同内容的本地文件重试/重学也要用最新源
+      copyFileSync(job.file, audio);
       meta = { title: job.title, artist: job.artist, source: job.file, who: '本地' };
     } else if (job.ytId) {
       // YouTube：用学歌环境里的 yt-dlp 搜/下，下载成 44.1k wav 再走同一条链路
@@ -384,21 +613,39 @@ export class Learner {
       lyr.on('exit', (code) => { try { appendFileSync(logPath, new Date().toISOString() + ' exit ' + String(code) + '\n'); } catch { /* 同上 */ } });
       lyr.unref();
     } catch (e) { try { appendFileSync(join(this.options.songsDir, '..', 'lyrics-spawn.log'), new Date().toISOString() + ' spawn threw ' + String(e) + ' script=' + this.options.script + '\n'); } catch { /* 同上 */ } }
+    // M4-2：学完保留 work 分步缓存供单节点重跑，只留最近 3 首
+    try { pruneWorkCache(this.options.songsDir, 3, this.rerunProtected()); } catch { /* 清缓存失败不影响学歌 */ }
   }
 
   /** 打开一首歌发现没有歌词：后台补一次（独立步骤，不算学歌完成；已经在补就不重复） */
-  async fillLyrics(dir: string, title: string, artist: string): Promise<boolean> {
+  async fillLyrics(dir: string, title: string, artist: string, onExit?: () => void): Promise<boolean> {
     const cfg = join(dir, 'recipe.json');
     if (!existsSync(cfg)) return false;
     const dry = join(dir, 'edit', 'dry.flac');
     const audio = existsSync(dry) ? dry : join(dir, 'orig.mp3');
-    const plan = await this.options.plan(dir);
+    // 用临时目录生成补歌词用的配置：不再把当前设置写回这首歌的 recipe.json（会覆盖学歌当时的配方）
+    const planDir = mkdtempSync(join(tmpdir(), 'xm-lyrics-'));
+    let plan;
+    try {
+      plan = await this.options.plan(planDir, { lyricsOnly: true });
+    } catch (e) {
+      rmSync(planDir, { recursive: true, force: true });
+      throw e;
+    }
     const pyw = plan.python.replace(/python\.exe$/i, 'pythonw.exe');
     const exe = existsSync(pyw) ? pyw : plan.python;
-    const ch = spawn(exe, [this.options.script, '--lyrics-only', '--config', cfg, '--audio', audio, '--out', dir,
-      '--title', title, '--artist', artist], { stdio: 'ignore', windowsHide: true, detached: true, env: plan.env });
-    ch.unref();
-    return true;
+    try {
+      const ch = spawn(exe, [this.options.script, '--lyrics-only', '--config', plan.config, '--audio', audio, '--out', dir,
+        '--title', title, '--artist', artist], { stdio: 'ignore', windowsHide: true, detached: true, env: plan.env });
+      const done = () => { try { rmSync(planDir, { recursive: true, force: true }); } catch { /* ignore */ } try { onExit?.(); } catch { /* ignore */ } };
+      ch.once('exit', done);
+      ch.once('error', done);
+      ch.unref();
+      return true;
+    } catch (e) {
+      rmSync(planDir, { recursive: true, force: true });
+      throw e;
+    }
   }
 
   /** send the audio over, run prepare.py on that machine (the same prepare.py must sit next to sing.json on that machine), and fetch the song package back */
@@ -437,8 +684,11 @@ export class Learner {
         buffer = lines.pop() ?? '';
         for (const raw of lines) {
           try {
-            const line = JSON.parse(raw) as { step?: string; state?: string; reason?: string };
+            const line = JSON.parse(raw) as JobLine;
             if (line.state === 'failed') reason = line.reason ?? '';
+            // M4-1：节点运行态（chain 初始化、start/done/cached/skipped/failed、error 归因）
+            const nextNodes = applyJobEvent(job.nodes, line);
+            if (nextNodes !== job.nodes) this.patch(job, { nodes: nextNodes });
             const p = stepProgress(line);
             if (p) this.patch(job, p);
             // once the result (mix) is out, lyrics no longer matter: give out the "learned" perception first; lyrics only fill in the word PV

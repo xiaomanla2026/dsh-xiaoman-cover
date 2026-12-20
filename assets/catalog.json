@@ -3,6 +3,148 @@
   "mirror": "",
   "models": [
     {
+      "id": "uvr6-kim-vocal-2",
+      "step": "uvr6-separate",
+      "name": "UVR6 · Kim Vocal 2（人声/伴奏，64MB）",
+      "license": "UVR 社区模型（TRvlvr/model_repo）",
+      "note": "UVR6",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 主分离 · MDX-Net · 默认模型，方法 mdx。下载到 models/uvr6/MDX_Net_Models；也可在 UVR6 设置里继续用你原有的 UVR5 模型目录。",
+      "files": [
+        {
+          "name": "Kim_Vocal_2.onnx",
+          "size": 66759214,
+          "sha256": "ce74ef3b6a6024ce44211a07be9cf8bc6d87728cc852a68ab34eb8e58cde9c8b",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Vocal_2.onnx",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Vocal_2.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Vocal_2.onnx"
+          ]
+        }
+      ],
+      "uvr6Model": "Kim Vocal 2",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-karaoke",
+      "step": "uvr6-karaoke",
+      "name": "UVR6 · UVR-MDX-NET Karaoke（拆主唱，28MB）",
+      "license": "UVR 社区模型（TRvlvr/model_repo）",
+      "note": "UVR6",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 拆主唱 · MDX-Net · 默认方法 mdx。这个模型把主唱放在 Instrumental、伴唱放在 Vocals，插件已按此映射。",
+      "files": [
+        {
+          "name": "UVR_MDXNET_KARA.onnx",
+          "size": 29704436,
+          "sha256": "e3167c87333a48548413e972a286bf40bf5694001d2853861eb1435953f02d63",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_KARA.onnx",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_KARA.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_KARA.onnx"
+          ]
+        }
+      ],
+      "uvr6Model": "UVR-MDX-NET Karaoke",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-deecho-dereverb",
+      "step": "uvr6-dereverb",
+      "name": "UVR6 · UVR-DeEcho-DeReverb（去混响，213MB）",
+      "license": "UVR 社区模型（TRvlvr/model_repo）",
+      "note": "UVR6",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 去混响 · VR 架构 · 默认方法 vr。取 No Reverb 轨当干声。",
+      "files": [
+        {
+          "name": "UVR-DeEcho-DeReverb.pth",
+          "size": 223650277,
+          "sha256": "e644028ec82865dc0fe082bc6fea85a43f7c71cfe375caee2da2d154aa661ee7",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-DeEcho-DeReverb.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-DeEcho-DeReverb.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-DeEcho-DeReverb.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "UVR-DeEcho-DeReverb",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "judge",
+      "step": "pitch-engine",
+      "name": "三裁判 F0（SwiftF0+Pitchy-Sing+PESTO，实验）",
+      "license": "裁判各按原许可（MIT / LGPL-3.0 / CC BY-NC 4.0）",
+      "note": "pitch",
+      "files": [],
+      "desc": "默认 RMVPE；只有 RMVPE 与 FCPE 差 >300 音分时才让三位裁判（SwiftF0、Pitchy-Sing、PESTO）投票，多数选谁就用谁；裁判自己的音高不进结果。首次选用会自动装依赖并下约 20MB 模型。"
+    },
+    {
+      "id": "rmvpe",
+      "step": "pitch-engine",
+      "name": "RMVPE（推荐 · 默认）",
+      "license": "MIT（RVC 权重带研究用途条款）",
+      "note": "pitch",
+      "files": [],
+      "desc": "【推荐默认】换声时读她唱的音高。整体最稳、八度错少；已修复部分歌的高音破音。一键准备会下 368MB 模型。"
+    },
+    {
+      "id": "fcpe",
+      "step": "pitch-engine",
+      "name": "FCPE（快）",
+      "license": "MIT",
+      "note": "pitch",
+      "files": [],
+      "desc": "速度快、模型随 torchfcpe 依赖包自带；大多数歌正常，但个别歌的高音转音会破音，偶尔有小瑕疵。"
+    },
+    {
+      "id": "swiftf0",
+      "step": "pitch-engine",
+      "name": "SwiftF0（又快又稳，实验）",
+      "license": "MIT",
+      "note": "pitch",
+      "files": [],
+      "desc": "很小的新提取器（59 秒约 0.3 秒算完），抗噪好；多数歌听感干净，个别字后可能跟一点很短的尾音。"
+    },
+    {
+      "id": "pesto",
+      "step": "pitch-engine",
+      "name": "PESTO（低延迟，实验）",
+      "license": "LGPL-3.0",
+      "note": "pitch",
+      "files": [],
+      "desc": "为实时低延迟设计的轻量模型；离线精度一般、部分歌音色略暗，适合想尝鲜对比。"
+    },
+    {
+      "id": "pitchy-sing",
+      "step": "pitch-engine",
+      "name": "Pitchy-Sing（歌声专用，实验）",
+      "license": "CC BY-NC 4.0（含研究用途条款）",
+      "note": "pitch",
+      "files": [
+        {
+          "name": "pitchy.onnx",
+          "size": 19620086,
+          "sha256": "0ddc07913ad9ed5b88089fa379b7a8b0eba72f07141c1da42dfa9b565943750e",
+          "sources": [
+            "https://hf-mirror.com/Scicom-intl/pitchy/resolve/main/sing/pitchy.onnx",
+            "https://huggingface.co/Scicom-intl/pitchy/resolve/main/sing/pitchy.onnx"
+          ]
+        },
+        {
+          "name": "config.json",
+          "size": 800,
+          "sha256": "1b3f962f8263123bfe4179842ba389e5d63afc88a0ba25c3c421d4f9c584ccbe",
+          "sources": [
+            "https://hf-mirror.com/Scicom-intl/pitchy/resolve/main/sing/config.json",
+            "https://huggingface.co/Scicom-intl/pitchy/resolve/main/sing/config.json"
+          ]
+        }
+      ],
+      "desc": "歌声 / 乐器训练的 ONNX 模型（有声阈值 0.5）。部分歌效果好，但另一些歌可能出怪音或跑调；首次选用时才下载约 19.6MB 模型。"
+    },
+    {
       "id": "logic-roformer",
       "step": "separate",
       "name": "Logic BS-RoFormer 六轨分离",
@@ -60,7 +202,10 @@
           ]
         }
       ],
-      "desc": "激进，能更好的区分和声和主唱，听起来更饱满，在一些歌里比Aufr33的模型表现更好，不过和其他模型一样依然不是特别能处理极端情况。"
+      "desc": "激进，能更好的区分和声和主唱，听起来更饱满，在一些歌里比Aufr33的模型表现更好，不过和其他模型一样依然不是特别能处理极端情况。",
+      "uvrDir": "MDX_Net_Models",
+      "uvr6Model": "mel_band_roformer_karaoke_becruily.ckpt",
+      "uvr6Method": "mdx"
     },
     {
       "id": "kara-anvuew",
@@ -95,7 +240,10 @@
           ]
         }
       ],
-      "desc": "【推荐】和frazer_becruily不相伯仲的模型，有些歌表现更好有些更差，此外它似乎可以去掉一些电话音的音效。"
+      "desc": "【推荐】和frazer_becruily不相伯仲的模型，有些歌表现更好有些更差，此外它似乎可以去掉一些电话音的音效。",
+      "uvrDir": "MDX_Net_Models",
+      "uvr6Model": "karaoke_bs_roformer_anvuew.ckpt",
+      "uvr6Method": "mdx"
     },
     {
       "id": "derev-anvuew",
@@ -130,7 +278,10 @@
           ]
         }
       ],
-      "desc": "之前SDR得分最高的混响模型，亦有着不错的去和声能力。"
+      "desc": "之前SDR得分最高的混响模型，亦有着不错的去和声能力。",
+      "uvrDir": "MDX_Net_Models",
+      "uvr6Model": "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt",
+      "uvr6Method": "mdx"
     },
     {
       "id": "whisper-large-v3",
@@ -217,7 +368,10 @@
           ]
         }
       ],
-      "desc": "【推荐】目前SDR最高的模型，也有一些去除和声的能力。"
+      "desc": "【推荐】目前SDR最高的模型，也有一些去除和声的能力。",
+      "uvrDir": "MDX_Net_Models",
+      "uvr6Model": "dereverb_bs_roformer_anvuew_sdr_22.5050.ckpt",
+      "uvr6Method": "mdx"
     },
     {
       "id": "deverb-8x256",
@@ -1106,7 +1260,10 @@
           ]
         }
       ],
-      "desc": "激进，但性能比UVR现有模型都要好非常多，若剥残人声可考虑禁用该模块而依靠混响和声模块去和声"
+      "desc": "⚠️ 慎用：这个模型已多次把部分主唱误分到伴唱/伴奏轨——《爱就爱》开头 22–38 秒（leadLost 19.8%，听到原唱残留）、《出境入境》前半段也出现过；遇到这种情况先换 becruily 或 anvuew 拆主唱。 原说明：激进，但性能比UVR现有模型都要好非常多，若剥残人声可考虑禁用该模块而依靠混响和声模块去和声",
+      "uvrDir": "MDX_Net_Models",
+      "uvr6Model": "MB-Ro-Kara-Aufr33-Viperx",
+      "uvr6Method": "mdx"
     },
     {
       "id": "sep-bandit-plus-dnr",
@@ -1424,12 +1581,15 @@
           "size": 1721,
           "sha256": "",
           "sources": [
-            "https://raw.githubusercontent.com/ZFTurbo/Music-Source-Separation-Training/main/configs/KimberleyJensen/config_vocals_mel_band_roformer_kj.yaml",
-            "https://ghfast.top/https://raw.githubusercontent.com/ZFTurbo/Music-Source-Separation-Training/main/configs/KimberleyJensen/config_vocals_mel_band_roformer_kj.yaml"
+            "https://gh-proxy.com/https://raw.githubusercontent.com/ZFTurbo/Music-Source-Separation-Training/main/configs/KimberleyJensen/config_vocals_mel_band_roformer_kj.yaml",
+            "https://raw.githubusercontent.com/ZFTurbo/Music-Source-Separation-Training/main/configs/KimberleyJensen/config_vocals_mel_band_roformer_kj.yaml"
           ]
         }
       ],
-      "desc": "【推荐】SDR基本等于1297和1296但用时减半，人声和伴奏都有不错的效果"
+      "desc": "【推荐】SDR基本等于1297和1296但用时减半，人声和伴奏都有不错的效果",
+      "uvrDir": "MDX_Net_Models",
+      "uvr6Model": "MB-Roformer-Kim",
+      "uvr6Method": "mdx"
     },
     {
       "id": "sep-kimmel-bleedless",
@@ -1496,6 +1656,1354 @@
         }
       ],
       "desc": "【推荐】Fullness多轨模型，人声/伴奏双轨，特点是人声轨Fullness极高(23.25)对细微和声捕捉极强，伴奏轨几乎没有相位问题可以直接用。"
+    },
+    {
+      "id": "uvr6-1-hp-uvr",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 1_HP-UVR",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental / Vocals",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental / Vocals · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "1_HP-UVR.pth",
+          "size": 126792647,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/1_HP-UVR.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/1_HP-UVR.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/1_HP-UVR.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "1_HP-UVR",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-2-hp-uvr",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 2_HP-UVR",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental / Vocals",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental / Vocals · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "2_HP-UVR.pth",
+          "size": 126782699,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/2_HP-UVR.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/2_HP-UVR.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/2_HP-UVR.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "2_HP-UVR",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-3-hp-vocal-uvr",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 3_HP-Vocal-UVR",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Vocals",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Vocals · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "3_HP-Vocal-UVR.pth",
+          "size": 126792647,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/3_HP-Vocal-UVR.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/3_HP-Vocal-UVR.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/3_HP-Vocal-UVR.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "3_HP-Vocal-UVR",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-4-hp-vocal-uvr",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 4_HP-Vocal-UVR",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Vocals",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Vocals · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "4_HP-Vocal-UVR.pth",
+          "size": 126792647,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/4_HP-Vocal-UVR.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/4_HP-Vocal-UVR.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/4_HP-Vocal-UVR.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "4_HP-Vocal-UVR",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-5-hp-karaoke-uvr",
+      "step": "uvr6-karaoke",
+      "name": "UVR6 · 5_HP-Karaoke-UVR",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Karaoke",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 拆主唱 · Karaoke · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "5_HP-Karaoke-UVR.pth",
+          "size": 126782699,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/5_HP-Karaoke-UVR.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/5_HP-Karaoke-UVR.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/5_HP-Karaoke-UVR.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "5_HP-Karaoke-UVR",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-6-hp-karaoke-uvr",
+      "step": "uvr6-karaoke",
+      "name": "UVR6 · 6_HP-Karaoke-UVR",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Karaoke",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 拆主唱 · Karaoke · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "6_HP-Karaoke-UVR.pth",
+          "size": 126782699,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/6_HP-Karaoke-UVR.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/6_HP-Karaoke-UVR.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/6_HP-Karaoke-UVR.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "6_HP-Karaoke-UVR",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-7-hp2-uvr",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 7_HP2-UVR",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "7_HP2-UVR.pth",
+          "size": 550120123,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/7_HP2-UVR.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/7_HP2-UVR.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/7_HP2-UVR.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "7_HP2-UVR",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-8-hp2-uvr",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 8_HP2-UVR",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "8_HP2-UVR.pth",
+          "size": 550131079,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/8_HP2-UVR.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/8_HP2-UVR.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/8_HP2-UVR.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "8_HP2-UVR",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-9-hp2-uvr",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 9_HP2-UVR",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "9_HP2-UVR.pth",
+          "size": 550131079,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/9_HP2-UVR.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/9_HP2-UVR.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/9_HP2-UVR.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "9_HP2-UVR",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-10-sp-uvr-2b-32000-1",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 10_SP-UVR-2B-32000-1",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "10_SP-UVR-2B-32000-1.pth",
+          "size": 31938951,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/10_SP-UVR-2B-32000-1.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/10_SP-UVR-2B-32000-1.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/10_SP-UVR-2B-32000-1.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "10_SP-UVR-2B-32000-1",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-11-sp-uvr-2b-32000-2",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 11_SP-UVR-2B-32000-2",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "11_SP-UVR-2B-32000-2.pth",
+          "size": 31938951,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/11_SP-UVR-2B-32000-2.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/11_SP-UVR-2B-32000-2.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/11_SP-UVR-2B-32000-2.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "11_SP-UVR-2B-32000-2",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-12-sp-uvr-3b-44100",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 12_SP-UVR-3B-44100",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "12_SP-UVR-3B-44100.pth",
+          "size": 31938951,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/12_SP-UVR-3B-44100.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/12_SP-UVR-3B-44100.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/12_SP-UVR-3B-44100.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "12_SP-UVR-3B-44100",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-13-sp-uvr-4b-44100-1",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 13_SP-UVR-4B-44100-1",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "13_SP-UVR-4B-44100-1.pth",
+          "size": 31938951,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/13_SP-UVR-4B-44100-1.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/13_SP-UVR-4B-44100-1.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/13_SP-UVR-4B-44100-1.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "13_SP-UVR-4B-44100-1",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-14-sp-uvr-4b-44100-2",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 14_SP-UVR-4B-44100-2",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "14_SP-UVR-4B-44100-2.pth",
+          "size": 31938951,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/14_SP-UVR-4B-44100-2.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/14_SP-UVR-4B-44100-2.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/14_SP-UVR-4B-44100-2.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "14_SP-UVR-4B-44100-2",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-15-sp-uvr-mid-44100-1",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 15_SP-UVR-MID-44100-1",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "15_SP-UVR-MID-44100-1.pth",
+          "size": 31938951,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/15_SP-UVR-MID-44100-1.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/15_SP-UVR-MID-44100-1.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/15_SP-UVR-MID-44100-1.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "15_SP-UVR-MID-44100-1",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-16-sp-uvr-mid-44100-2",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 16_SP-UVR-MID-44100-2",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "16_SP-UVR-MID-44100-2.pth",
+          "size": 31938951,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/16_SP-UVR-MID-44100-2.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/16_SP-UVR-MID-44100-2.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/16_SP-UVR-MID-44100-2.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "16_SP-UVR-MID-44100-2",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-mgm-highend-v4",
+      "step": "uvr6-separate",
+      "name": "UVR6 · MGM_HIGHEND_v4",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "MGM_HIGHEND_v4.pth",
+          "size": 31861529,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/MGM_HIGHEND_v4.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/MGM_HIGHEND_v4.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/MGM_HIGHEND_v4.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "MGM_HIGHEND_v4",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-mgm-lowend-a-v4",
+      "step": "uvr6-separate",
+      "name": "UVR6 · MGM_LOWEND_A_v4",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "MGM_LOWEND_A_v4.pth",
+          "size": 31938951,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/MGM_LOWEND_A_v4.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/MGM_LOWEND_A_v4.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/MGM_LOWEND_A_v4.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "MGM_LOWEND_A_v4",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-mgm-lowend-b-v4",
+      "step": "uvr6-separate",
+      "name": "UVR6 · MGM_LOWEND_B_v4",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "MGM_LOWEND_B_v4.pth",
+          "size": 31938951,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/MGM_LOWEND_B_v4.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/MGM_LOWEND_B_v4.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/MGM_LOWEND_B_v4.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "MGM_LOWEND_B_v4",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-mgm-main-v4",
+      "step": "uvr6-separate",
+      "name": "UVR6 · MGM_MAIN_v4",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · VR 架构，方法 vr。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "MGM_MAIN_v4.pth",
+          "size": 31938951,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/MGM_MAIN_v4.pth",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/MGM_MAIN_v4.pth",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/MGM_MAIN_v4.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "MGM_MAIN_v4",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-vr6-baseline-tsurumeso",
+      "step": "uvr6-separate",
+      "name": "UVR6 · vr6_baseline_tsurumeso",
+      "license": "MIT",
+      "note": "Instrumental / Vocals",
+      "uvrDir": "VR_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental / Vocals · VR 架构，方法 vr。来源：UVR6 官方目录（tsurumeso）。",
+      "files": [
+        {
+          "name": "vr6_baseline_tsurumeso.pth",
+          "size": 59309726,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/noblebarkrr/mvsepless_resources/resolve/main/vr/vr6_last_baseline_tsurumeso.ckpt",
+            "https://huggingface.co/noblebarkrr/mvsepless_resources/resolve/main/vr/vr6_last_baseline_tsurumeso.ckpt"
+          ]
+        }
+      ],
+      "uvr6Model": "vr6_baseline_tsurumeso",
+      "uvr6Method": "vr"
+    },
+    {
+      "id": "uvr6-uvr-mdx-net-inst-hq-1",
+      "step": "uvr6-separate",
+      "name": "UVR6 · UVR-MDX-NET Inst HQ 1",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · MDX-Net 架构，方法 mdx。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "UVR-MDX-NET-Inst_HQ_1.onnx",
+          "size": 66759214,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_1.onnx",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_1.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_1.onnx"
+          ]
+        }
+      ],
+      "uvr6Model": "UVR-MDX-NET Inst HQ 1",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-uvr-mdx-net-inst-hq-2",
+      "step": "uvr6-separate",
+      "name": "UVR6 · UVR-MDX-NET Inst HQ 2",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · MDX-Net 架构，方法 mdx。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "UVR-MDX-NET-Inst_HQ_2.onnx",
+          "size": 66759214,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_2.onnx",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_2.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_2.onnx"
+          ]
+        }
+      ],
+      "uvr6Model": "UVR-MDX-NET Inst HQ 2",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-uvr-mdx-net-inst-hq-3",
+      "step": "uvr6-separate",
+      "name": "UVR6 · UVR-MDX-NET Inst HQ 3",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · MDX-Net 架构，方法 mdx。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "UVR-MDX-NET-Inst_HQ_3.onnx",
+          "size": 66759214,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_3.onnx",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_3.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_3.onnx"
+          ]
+        }
+      ],
+      "uvr6Model": "UVR-MDX-NET Inst HQ 3",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-uvr-mdx-net-inst-hq-4",
+      "step": "uvr6-separate",
+      "name": "UVR6 · UVR-MDX-NET Inst HQ 4",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · MDX-Net 架构，方法 mdx。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "UVR-MDX-NET-Inst_HQ_4.onnx",
+          "size": 59074342,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_4.onnx",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_4.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_4.onnx"
+          ]
+        }
+      ],
+      "uvr6Model": "UVR-MDX-NET Inst HQ 4",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-uvr-mdx-net-inst-hq-5",
+      "step": "uvr6-separate",
+      "name": "UVR6 · UVR-MDX-NET Inst HQ 5",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · MDX-Net 架构，方法 mdx。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "UVR-MDX-NET-Inst_HQ_5.onnx",
+          "size": 59074342,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_5.onnx",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_5.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_5.onnx"
+          ]
+        }
+      ],
+      "uvr6Model": "UVR-MDX-NET Inst HQ 5",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-uvr-mdxnet-main",
+      "step": "uvr6-separate",
+      "name": "UVR6 · UVR-MDX-NET Main",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Vocals",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 人声/伴奏分离 · Vocals · MDX-Net 架构，方法 mdx。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "UVR_MDXNET_Main.onnx",
+          "size": 66759214,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_Main.onnx",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_Main.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_Main.onnx"
+          ]
+        }
+      ],
+      "uvr6Model": "UVR-MDX-NET Main",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-uvr-mdx-net-inst-main",
+      "step": "uvr6-separate",
+      "name": "UVR6 · UVR-MDX-NET Inst Main",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · MDX-Net 架构，方法 mdx。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "UVR-MDX-NET-Inst_Main.onnx",
+          "size": 52786726,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_Main.onnx",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_Main.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_Main.onnx"
+          ]
+        }
+      ],
+      "uvr6Model": "UVR-MDX-NET Inst Main",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-uvr-mdx-net-inst-1",
+      "step": "uvr6-separate",
+      "name": "UVR6 · UVR-MDX-NET Inst 1",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · MDX-Net 架构，方法 mdx。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "UVR-MDX-NET-Inst_1.onnx",
+          "size": 66759214,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_1.onnx",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_1.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_1.onnx"
+          ]
+        }
+      ],
+      "uvr6Model": "UVR-MDX-NET Inst 1",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-uvr-mdx-net-inst-2",
+      "step": "uvr6-separate",
+      "name": "UVR6 · UVR-MDX-NET Inst 2",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · MDX-Net 架构，方法 mdx。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "UVR-MDX-NET-Inst_2.onnx",
+          "size": 66759214,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_2.onnx",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_2.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_2.onnx"
+          ]
+        }
+      ],
+      "uvr6Model": "UVR-MDX-NET Inst 2",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-uvr-mdx-net-inst-3",
+      "step": "uvr6-separate",
+      "name": "UVR6 · UVR-MDX-NET Inst 3",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · MDX-Net 架构，方法 mdx。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "UVR-MDX-NET-Inst_3.onnx",
+          "size": 66759214,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_3.onnx",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_3.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_3.onnx"
+          ]
+        }
+      ],
+      "uvr6Model": "UVR-MDX-NET Inst 3",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-uvr-mdxnet-kara-2",
+      "step": "uvr6-karaoke",
+      "name": "UVR6 · UVR-MDX-NET Karaoke 2",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Karaoke",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 拆主唱 · Karaoke · MDX-Net 架构，方法 mdx。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "UVR_MDXNET_KARA_2.onnx",
+          "size": 52786726,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_KARA_2.onnx",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_KARA_2.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_KARA_2.onnx"
+          ]
+        }
+      ],
+      "uvr6Model": "UVR-MDX-NET Karaoke 2",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-uvr-mdx-net-voc-ft",
+      "step": "uvr6-separate",
+      "name": "UVR6 · UVR-MDX-NET-Voc_FT",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Vocals",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 人声/伴奏分离 · Vocals · MDX-Net 架构，方法 mdx。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "UVR-MDX-NET-Voc_FT.onnx",
+          "size": 66762490,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx"
+          ]
+        }
+      ],
+      "uvr6Model": "UVR-MDX-NET-Voc_FT",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-kim-vocal-1",
+      "step": "uvr6-separate",
+      "name": "UVR6 · Kim Vocal 1",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Vocals",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 人声/伴奏分离 · Vocals · MDX-Net 架构，方法 mdx。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "Kim_Vocal_1.onnx",
+          "size": 66759214,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Vocal_1.onnx",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Vocal_1.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Vocal_1.onnx"
+          ]
+        }
+      ],
+      "uvr6Model": "Kim Vocal 1",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-kim-inst",
+      "step": "uvr6-separate",
+      "name": "UVR6 · Kim Inst",
+      "license": "UVR 官方模型仓（TRvlvr/model_repo）",
+      "note": "Instrumental",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 人声/伴奏分离 · Instrumental · MDX-Net 架构，方法 mdx。来源：UVR6 官方目录（TRvlvr/model_repo）。",
+      "files": [
+        {
+          "name": "Kim_Inst.onnx",
+          "size": 66759214,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Inst.onnx",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Inst.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Inst.onnx"
+          ]
+        }
+      ],
+      "uvr6Model": "Kim Inst",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-small-karaoke-gaboxaufr",
+      "step": "uvr6-karaoke",
+      "name": "UVR6 · small_karaoke_gaboxaufr",
+      "license": "见作者页（GaboxR67 / aufr33）",
+      "note": "Karaoke",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 拆主唱 · Mel-Band Roformer · Gabox & aufr33 · 小型 Mel-Band karaoke，实测输出主唱+伴唱两轨。UVR6 官方目录收录，权重来自原作者仓库（非 UVR6 魔改）。",
+      "files": [
+        {
+          "name": "small_karaoke_gaboxaufr.ckpt",
+          "size": 202574227,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/GaboxR67/MelBandRoformers/resolve/main/melbandroformers/karaoke/small_karaoke_gaboxaufr.ckpt",
+            "https://huggingface.co/GaboxR67/MelBandRoformers/resolve/main/melbandroformers/karaoke/small_karaoke_gaboxaufr.ckpt"
+          ]
+        }
+      ],
+      "uvr6Model": "small_karaoke_gaboxaufr.ckpt",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-bs-pf-sv-v2",
+      "step": "uvr6-karaoke",
+      "name": "UVR6 · BS-PF-SV_V2",
+      "license": "见作者页（Lambda001）",
+      "note": "Karaoke",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 拆主唱 · BS-Roformer · Lambda001 · BS-Polarformer Solo Voice V2，实测输出 Lead / Back Instrum 两轨（按响度认主唱）。UVR6 官方目录收录，权重来自原作者仓库（非 UVR6 魔改）。",
+      "files": [
+        {
+          "name": "BS-PF-SV_V2.ckpt",
+          "size": 204484090,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/Lambda001/BandSplitPolarFormers/resolve/main/BS-PF-SV_V2.ckpt",
+            "https://huggingface.co/Lambda001/BandSplitPolarFormers/resolve/main/BS-PF-SV_V2.ckpt"
+          ]
+        }
+      ],
+      "uvr6Model": "BS-PF-SV_V2.ckpt",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-bs-roformer-voc-hyperacev2",
+      "step": "uvr6-separate",
+      "name": "UVR6 · bs_roformer_voc_hyperacev2",
+      "license": "见作者页（pcunwa/unwa）",
+      "note": "Vocals",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 人声分离 · BS-Roformer · unwa · BS-Roformer HyperACE v2 Vocals，实测输出人声+伴奏两轨。UVR6 官方目录收录，权重来自原作者仓库（非 UVR6 魔改）。",
+      "files": [
+        {
+          "name": "bs_roformer_voc_hyperacev2.ckpt",
+          "size": 288724430,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/pcunwa/BS-Roformer-HyperACE/resolve/main/v2_voc/bs_roformer_voc_hyperacev2.ckpt",
+            "https://huggingface.co/pcunwa/BS-Roformer-HyperACE/resolve/main/v2_voc/bs_roformer_voc_hyperacev2.ckpt"
+          ]
+        }
+      ],
+      "uvr6Model": "bs_roformer_voc_hyperacev2.ckpt",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-voc-fv7",
+      "step": "uvr6-separate",
+      "name": "UVR6 · voc_fv7",
+      "license": "见作者页（GaboxR67）",
+      "note": "Vocals",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 人声分离 · Mel-Band Roformer · Gabox · Mel-Band Roformer Vocals FV7，实测输出人声+伴奏两轨。UVR6 官方目录收录，权重来自原作者仓库（非 UVR6 魔改）。",
+      "files": [
+        {
+          "name": "voc_fv7.ckpt",
+          "size": 489571079,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/GaboxR67/MelBandRoformers/resolve/main/melbandroformers/vocals/voc_fv7.ckpt",
+            "https://huggingface.co/GaboxR67/MelBandRoformers/resolve/main/melbandroformers/vocals/voc_fv7.ckpt"
+          ]
+        }
+      ],
+      "uvr6Model": "voc_fv7.ckpt",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-xlance-vox-mss",
+      "step": "uvr6-separate",
+      "name": "UVR6 · xlance_vox_mss",
+      "license": "MIT（XLANCE Lab）",
+      "note": "Vocals",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 人声分离 · Roformer · XLANCE Lab · MSR Vocals，实测输出人声+伴奏两轨。UVR6 官方目录收录，权重来自原作者仓库（非 UVR6 魔改）。",
+      "files": [
+        {
+          "name": "xlance_vox_mss.ckpt",
+          "size": 204409973,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/chenxie95/xlance-msr-ckpt/resolve/main/vox_mss.pth",
+            "https://huggingface.co/chenxie95/xlance-msr-ckpt/resolve/main/vox_mss.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "xlance_vox_mss.ckpt",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-xlance-dereverb",
+      "step": "uvr6-dereverb",
+      "name": "UVR6 · xlance MSR Dereverb",
+      "license": "MIT（XLANCE Lab）",
+      "note": "Dereverb",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 去混响 · XLANCE Lab MSR Dereverb（aufr33 Mel-Band）· 取 No Reverb 轨当干声。实测 12s 片段输出 No Reverb + Reverb 两轨。",
+      "files": [
+        {
+          "name": "xlance_dereverb.ckpt",
+          "size": 913021667,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/chenxie95/xlance-msr-ckpt/resolve/main/dereverb.pth",
+            "https://huggingface.co/chenxie95/xlance-msr-ckpt/resolve/main/dereverb.pth"
+          ]
+        }
+      ],
+      "uvr6Model": "xlance_dereverb.ckpt",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-subroformer-4stem",
+      "step": "uvr6-separate",
+      "name": "UVR6 · SubRoformer 4 Stem（四轨分离）",
+      "license": "MIT（ArchiMickey）",
+      "note": "Multi-Stem (4)",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 四轨分离（vocals / bass / drums / other）。插件已将 UVR6 分支改为非人声轨汇总，伴奏=三条非人声轨相加，实测输出正常、不丢轨。48kHz 立体声，UVR 自动重采样。",
+      "files": [
+        {
+          "name": "subroformer_base_4stem.ckpt",
+          "size": 414655864,
+          "sha256": "c75764944269195db7ff435bfddc3472f569a454ad7e0d0b1f0537983944d228",
+          "sources": [
+            "https://hf-mirror.com/archimickey/SubRoformer/resolve/main/checkpoints/subroformer_base_4stem_1400000_ema.safetensors",
+            "https://huggingface.co/archimickey/SubRoformer/resolve/main/checkpoints/subroformer_base_4stem_1400000_ema.safetensors"
+          ]
+        }
+      ],
+      "uvr6Model": "subroformer_base_4stem.ckpt",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-scnet-checkpoint-musdb18",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 4S-SCNet-Large（四轨）",
+      "license": "见作者页 / UVR 社区",
+      "note": "Multi-Stem (4)",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 四轨分离（vocals / bass / drums / other），SCNet 架构。插件的 UVR6 多轨伴奏汇总已实测支持，伴奏=三条非人声轨相加。权重来自 UVR6 官方目录（starrytong），非 UVR6 魔改。 【共用】MSST(scnet)与UVR6都能用；注意 MSST 在本机 ROCm 上 scnet 很慢（12秒片段实测约4分钟），推荐用 UVR6。",
+      "files": [
+        {
+          "name": "scnet_checkpoint_musdb18.ckpt",
+          "size": 42434986,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v.1.0.6/scnet_checkpoint_musdb18.ckpt",
+            "https://gh-proxy.org/https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v.1.0.6/scnet_checkpoint_musdb18.ckpt",
+            "https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v.1.0.6/scnet_checkpoint_musdb18.ckpt"
+          ]
+        },
+        {
+          "name": "config_musdb18_scnet.yaml",
+          "size": 1739,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/config_musdb18_scnet.yaml",
+            "https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/config_musdb18_scnet.yaml"
+          ]
+        }
+      ],
+      "uvr6Model": "4S-SCNet-Large",
+      "uvr6Method": "mdx",
+      "msst": {
+        "type": "scnet",
+        "config": "config_musdb18_scnet.yaml",
+        "checkpoint": "scnet_checkpoint_musdb18.ckpt"
+      }
+    },
+    {
+      "id": "uvr6-scnet-large-starrytong-fixed",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 4S-SCNet-Large-Starrytong（四轨）",
+      "license": "见作者页 / UVR 社区",
+      "note": "Multi-Stem (4)",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 四轨分离（vocals / bass / drums / other），SCNet 架构。插件的 UVR6 多轨伴奏汇总已实测支持，伴奏=三条非人声轨相加。权重来自 UVR6 官方目录（starrytong），非 UVR6 魔改。 【共用】MSST(scnet)与UVR6都能用；注意 MSST 在本机 ROCm 上 scnet 很慢（12秒片段实测约4分钟），推荐用 UVR6。",
+      "files": [
+        {
+          "name": "SCNet-large_starrytong_fixed.ckpt",
+          "size": 168852258,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.9/SCNet-large_starrytong_fixed.ckpt",
+            "https://gh-proxy.org/https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.9/SCNet-large_starrytong_fixed.ckpt",
+            "https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.9/SCNet-large_starrytong_fixed.ckpt"
+          ]
+        },
+        {
+          "name": "config_musdb18_scnet_large_starrytong.yaml",
+          "size": 1955,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/config_musdb18_scnet_large_starrytong.yaml",
+            "https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/config_musdb18_scnet_large_starrytong.yaml"
+          ]
+        }
+      ],
+      "uvr6Model": "4S-SCNet-Large-Starrytong",
+      "uvr6Method": "mdx",
+      "msst": {
+        "type": "scnet",
+        "config": "config_musdb18_scnet_large_starrytong.yaml",
+        "checkpoint": "SCNet-large_starrytong_fixed.ckpt"
+      }
+    },
+    {
+      "id": "uvr6-model-scnet-sdr-9-3244",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 4S-SCNet-Starrytong（四轨）",
+      "license": "见作者页 / UVR 社区",
+      "note": "Multi-Stem (4)",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 四轨分离（vocals / bass / drums / other），SCNet 架构。插件的 UVR6 多轨伴奏汇总已实测支持，伴奏=三条非人声轨相加。权重来自 UVR6 官方目录（原作者仓库），非 UVR6 魔改。 【共用】MSST(scnet)与UVR6都能用；注意 MSST 在本机 ROCm 上 scnet 很慢（12秒片段实测约4分钟），推荐用 UVR6。",
+      "files": [
+        {
+          "name": "model_scnet_sdr_9.3244.ckpt",
+          "size": 168868194,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.8/model_scnet_sdr_9.3244.ckpt",
+            "https://gh-proxy.org/https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.8/model_scnet_sdr_9.3244.ckpt",
+            "https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.8/model_scnet_sdr_9.3244.ckpt"
+          ]
+        },
+        {
+          "name": "config_musdb18_scnet_large.yaml",
+          "size": 1956,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/config_musdb18_scnet_large.yaml",
+            "https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/config_musdb18_scnet_large.yaml"
+          ]
+        }
+      ],
+      "uvr6Model": "4S-SCNet-Starrytong",
+      "uvr6Method": "mdx",
+      "msst": {
+        "type": "scnet",
+        "config": "config_musdb18_scnet_large.yaml",
+        "checkpoint": "model_scnet_sdr_9.3244.ckpt"
+      }
+    },
+    {
+      "id": "uvr6-model-scnet-ep-54-sdr-9-8051",
+      "step": "uvr6-separate",
+      "name": "UVR6 · 4S-SCNet-XL-ZFTurbo（四轨）",
+      "license": "见作者页 / UVR 社区",
+      "note": "Multi-Stem (4)",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 四轨分离（vocals / bass / drums / other），SCNet 架构。插件的 UVR6 多轨伴奏汇总已实测支持，伴奏=三条非人声轨相加。权重来自 UVR6 官方目录（原作者仓库），非 UVR6 魔改。 【共用】MSST(scnet)与UVR6都能用；注意 MSST 在本机 ROCm 上 scnet 很慢（12秒片段实测约4分钟），推荐用 UVR6。",
+      "files": [
+        {
+          "name": "model_scnet_ep_54_sdr_9.8051.ckpt",
+          "size": 216189106,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.13/model_scnet_ep_54_sdr_9.8051.ckpt",
+            "https://gh-proxy.org/https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.13/model_scnet_ep_54_sdr_9.8051.ckpt",
+            "https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.13/model_scnet_ep_54_sdr_9.8051.ckpt"
+          ]
+        },
+        {
+          "name": "config_musdb18_scnet_xl.yaml",
+          "size": 6015,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/config_musdb18_scnet_xl.yaml",
+            "https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/config_musdb18_scnet_xl.yaml"
+          ]
+        }
+      ],
+      "uvr6Model": "4S-SCNet-XL-ZFTurbo",
+      "uvr6Method": "mdx",
+      "msst": {
+        "type": "scnet",
+        "config": "config_musdb18_scnet_xl.yaml",
+        "checkpoint": "model_scnet_ep_54_sdr_9.8051.ckpt"
+      }
+    },
+    {
+      "id": "uvr6-scnet-huge-4stem1-2-aname",
+      "step": "uvr6-separate",
+      "name": "UVR6 · scnet_huge_4stem1.2_aname（四轨）",
+      "license": "见作者页 / UVR 社区",
+      "note": "Multi-Stem (4)",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 四轨分离（vocals / bass / drums / other），SCNet 架构。插件的 UVR6 多轨伴奏汇总已实测支持，伴奏=三条非人声轨相加。权重来自 UVR6 官方目录（aname），非 UVR6 魔改。 【共用】MSST(scnet)与UVR6都能用；注意 MSST 在本机 ROCm 上 scnet 很慢（12秒片段实测约4分钟），推荐用 UVR6。",
+      "files": [
+        {
+          "name": "scnet_huge_4stem1.2_aname.ckpt",
+          "size": 395599229,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/noblebarkrr/mvsepless_resources/resolve/main/scnet/scnet_huge_4stem1.2_aname.ckpt",
+            "https://huggingface.co/noblebarkrr/mvsepless_resources/resolve/main/scnet/scnet_huge_4stem1.2_aname.ckpt"
+          ]
+        },
+        {
+          "name": "scnet_huge_4stem1.2_aname.yaml",
+          "size": 938,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/scnet_huge_4stem1.2_aname.yaml",
+            "https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/scnet_huge_4stem1.2_aname.yaml"
+          ]
+        }
+      ],
+      "uvr6Model": "scnet_huge_4stem1.2_aname.ckpt",
+      "uvr6Method": "mdx",
+      "msst": {
+        "type": "scnet",
+        "config": "scnet_huge_4stem1.2_aname.yaml",
+        "checkpoint": "scnet_huge_4stem1.2_aname.ckpt"
+      }
+    },
+    {
+      "id": "uvr6-scnet-masked-small-4stem-zfturbo",
+      "step": "uvr6-separate",
+      "name": "UVR6 · scnet_masked_small_4stem_zfturbo（四轨）",
+      "license": "见作者页 / UVR 社区",
+      "note": "Multi-Stem (4)",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 四轨分离（vocals / bass / drums / other），SCNet 架构。插件的 UVR6 多轨伴奏汇总已实测支持，伴奏=三条非人声轨相加。权重来自 UVR6 官方目录（ZFTurbo），非 UVR6 魔改。 【共用】MSST(scnet)与UVR6都能用；注意 MSST 在本机 ROCm 上 scnet 很慢（12秒片段实测约4分钟），推荐用 UVR6。",
+      "files": [
+        {
+          "name": "scnet_masked_small_4stem_zfturbo.ckpt",
+          "size": 42517058,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/noblebarkrr/mvsepless_resources/resolve/main/scnet_masked/scnet_masked_small_4stem_zftrubo.ckpt",
+            "https://huggingface.co/noblebarkrr/mvsepless_resources/resolve/main/scnet_masked/scnet_masked_small_4stem_zftrubo.ckpt"
+          ]
+        },
+        {
+          "name": "scnet_masked_small_4stem_zfturbo.yaml",
+          "size": 4093,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/scnet_masked_small_4stem_zfturbo.yaml",
+            "https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/scnet_masked_small_4stem_zfturbo.yaml"
+          ]
+        }
+      ],
+      "uvr6Model": "scnet_masked_small_4stem_zfturbo.ckpt",
+      "uvr6Method": "mdx",
+      "msst": {
+        "type": "scnet",
+        "config": "scnet_masked_small_4stem_zfturbo.yaml",
+        "checkpoint": "scnet_masked_small_4stem_zfturbo.ckpt"
+      }
+    },
+    {
+      "id": "uvr6-subroformer-base-4stem-finetuned",
+      "step": "uvr6-separate",
+      "name": "UVR6 · subroformer_base_4stem_finetuned（四轨）",
+      "license": "见作者页 / UVR 社区",
+      "note": "Multi-Stem (4)",
+      "uvrDir": "MDX_Net_Models",
+      "desc": "UVR6 四轨分离（vocals / bass / drums / other），SubRoformer 架构。插件的 UVR6 多轨伴奏汇总已实测支持，伴奏=三条非人声轨相加。权重来自 UVR6 官方目录（ArchiMickey），非 UVR6 魔改。",
+      "files": [
+        {
+          "name": "subroformer_base_4stem_finetuned.ckpt",
+          "size": 414656000,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/archimickey/SubRoformer/resolve/main/checkpoints/subroformer_base_4stem_1400000_ema_perceptual_finetuned_200000.safetensors",
+            "https://huggingface.co/archimickey/SubRoformer/resolve/main/checkpoints/subroformer_base_4stem_1400000_ema_perceptual_finetuned_200000.safetensors"
+          ]
+        }
+      ],
+      "uvr6Model": "subroformer_base_4stem_finetuned.ckpt",
+      "uvr6Method": "mdx"
+    },
+    {
+      "id": "uvr6-f7e0c4bc-ba3fe64a",
+      "step": "uvr6-separate",
+      "name": "UVR6 · Demucs v4 f7e0c4bc（四/六轨）",
+      "license": "MIT（Demucs / Meta）",
+      "note": "Multi-Stem (Demucs v4)",
+      "uvrDir": "Demucs_Models",
+      "desc": "UVR6 多轨分离 · Demucs v4（f7e0c4bc）· 实测正常输出多轨，插件多轨伴奏汇总已支持。权重来自 UVR6 官方目录（TRvlvr/model_repo / 原作者），非 UVR6 魔改。",
+      "files": [
+        {
+          "name": "f7e0c4bc-ba3fe64a.th",
+          "size": 84141271,
+          "sha256": "",
+          "sources": [
+            "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/f7e0c4bc-ba3fe64a.th"
+          ]
+        },
+        {
+          "name": "d12395a8-e57c48e6.th",
+          "size": 84141271,
+          "sha256": "",
+          "sources": [
+            "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/d12395a8-e57c48e6.th"
+          ]
+        },
+        {
+          "name": "92cfc3b6-ef3bcb9c.th",
+          "size": 84141271,
+          "sha256": "",
+          "sources": [
+            "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/92cfc3b6-ef3bcb9c.th"
+          ]
+        },
+        {
+          "name": "04573f0d-f3cf25b2.th",
+          "size": 84141271,
+          "sha256": "",
+          "sources": [
+            "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/04573f0d-f3cf25b2.th"
+          ]
+        },
+        {
+          "name": "htdemucs_ft.yaml",
+          "size": 149,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/htdemucs_ft.yaml",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/htdemucs_ft.yaml",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/htdemucs_ft.yaml"
+          ]
+        }
+      ],
+      "uvr6Model": "f7e0c4bc-ba3fe64a",
+      "uvr6Method": "demucs"
+    },
+    {
+      "id": "uvr6-955717e8-8726e21a",
+      "step": "uvr6-separate",
+      "name": "UVR6 · Demucs v4 955717e8（四/六轨）",
+      "license": "MIT（Demucs / Meta）",
+      "note": "Multi-Stem (Demucs v4)",
+      "uvrDir": "Demucs_Models",
+      "desc": "UVR6 多轨分离 · Demucs v4（955717e8）· 实测正常输出多轨，插件多轨伴奏汇总已支持。权重来自 UVR6 官方目录（TRvlvr/model_repo / 原作者），非 UVR6 魔改。",
+      "files": [
+        {
+          "name": "955717e8-8726e21a.th",
+          "size": 84141911,
+          "sha256": "",
+          "sources": [
+            "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th"
+          ]
+        },
+        {
+          "name": "htdemucs.yaml",
+          "size": 21,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/htdemucs.yaml",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/htdemucs.yaml",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/htdemucs.yaml"
+          ]
+        }
+      ],
+      "uvr6Model": "955717e8-8726e21a",
+      "uvr6Method": "demucs"
+    },
+    {
+      "id": "uvr6-75fc33f5-1941ce65",
+      "step": "uvr6-separate",
+      "name": "UVR6 · Demucs v4 75fc33f5（四/六轨）",
+      "license": "MIT（Demucs / Meta）",
+      "note": "Multi-Stem (Demucs v4)",
+      "uvrDir": "Demucs_Models",
+      "desc": "UVR6 多轨分离 · Demucs v4（75fc33f5）· 实测正常输出多轨，插件多轨伴奏汇总已支持。权重来自 UVR6 官方目录（TRvlvr/model_repo / 原作者），非 UVR6 魔改。",
+      "files": [
+        {
+          "name": "75fc33f5-1941ce65.th",
+          "size": 167407275,
+          "sha256": "",
+          "sources": [
+            "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/75fc33f5-1941ce65.th"
+          ]
+        },
+        {
+          "name": "hdemucs_mmi.yaml",
+          "size": 33,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/hdemucs_mmi.yaml",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/hdemucs_mmi.yaml",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/hdemucs_mmi.yaml"
+          ]
+        }
+      ],
+      "uvr6Model": "75fc33f5-1941ce65",
+      "uvr6Method": "demucs"
+    },
+    {
+      "id": "uvr6-5c90dfd2-34c22ccb",
+      "step": "uvr6-separate",
+      "name": "UVR6 · Demucs v4 5c90dfd2（四/六轨）",
+      "license": "MIT（Demucs / Meta）",
+      "note": "Multi-Stem (Demucs v4)",
+      "uvrDir": "Demucs_Models",
+      "desc": "UVR6 多轨分离 · Demucs v4（5c90dfd2）· 实测正常输出多轨，插件多轨伴奏汇总已支持。权重来自 UVR6 官方目录（TRvlvr/model_repo / 原作者），非 UVR6 魔改。",
+      "files": [
+        {
+          "name": "5c90dfd2-34c22ccb.th",
+          "size": 54996327,
+          "sha256": "",
+          "sources": [
+            "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th"
+          ]
+        },
+        {
+          "name": "htdemucs_6s.yaml",
+          "size": 21,
+          "sha256": "",
+          "sources": [
+            "https://gh-proxy.com/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/htdemucs_6s.yaml",
+            "https://gh-proxy.org/https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/htdemucs_6s.yaml",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/htdemucs_6s.yaml"
+          ]
+        }
+      ],
+      "uvr6Model": "5c90dfd2-34c22ccb",
+      "uvr6Method": "demucs"
     }
   ],
   "steps": [
@@ -1536,20 +3044,8 @@
     {
       "id": "pitch",
       "name": "修音高",
-      "optional": true,
-      "patch": true,
-      "why": "分离不干净时，把唱错八度的地方拉回来。原唱本来就忽高忽低的歌可以关掉。"
-    },
-    {
-      "id": "key",
-      "name": "定调",
-      "patch": true,
-      "modes": [
-        "auto",
-        "none",
-        "fixed"
-      ],
-      "why": "自动挑她唱着最舒服的调；也可以不移调，或者自己定升降几个半音。"
+      "required": true,
+      "why": "独立修音引擎：原调内自动修走音（保留高音与颤音），不改整首歌的调、不动伴奏。"
     },
     {
       "id": "convert",
@@ -1566,44 +3062,77 @@
     {
       "id": "recommended",
       "name": "推荐",
-      "note": "质量最好，推荐。",
+      "note": "质量最好，推荐：Logic 六轨分离（非人声各轨相加成伴奏，不靠相减）+ becruily 拆主唱 + anvuew 去混响。",
       "use": {
-        "separate": "sep-kim",
+        "separate": "logic-roformer",
         "karaoke": "kara-becruily",
         "dereverb": "derev-anvuew",
         "lyrics": "whisper-large-v3",
         "pitch": true,
-        "key": "auto",
         "opentune": false,
         "svc": {
-          "chunkSec": 60
-        }
+          "chunkSec": 60,
+          "step": 50
+        },
+        "steps": [
+          {
+            "id": "load"
+          },
+          {
+            "id": "separate"
+          },
+          {
+            "id": "karaoke"
+          },
+          {
+            "id": "dereverb"
+          },
+          {
+            "id": "pitch"
+          },
+          {
+            "id": "convert"
+          },
+          {
+            "id": "denoise"
+          },
+          {
+            "id": "deess"
+          },
+          {
+            "id": "analyze"
+          },
+          {
+            "id": "mix"
+          },
+          {
+            "id": "lyrics"
+          }
+        ]
       }
     },
     {
       "id": "fast",
       "name": "快速",
-      "note": "最快最省，不拆主唱、不去混响。",
+      "note": "最快最省，不拆主唱、不去混响：deux 双轨直出伴奏（不用 mix−vocals 相减）。",
       "use": {
-        "separate": "sep-anvuew",
+        "separate": "sep-deux",
         "karaoke": null,
         "dereverb": null,
         "lyrics": null,
-        "pitch": true,
-        "key": "auto"
+        "pitch": true
       }
     },
     {
       "id": "light",
       "name": "轻量",
-      "note": "低配友好，省显存，不带歌词；换声 75 秒一段，8G 显卡也能整首换。",
+      "note": "低配友好，省显存，不带歌词；deux 双轨直出伴奏；换声 75 秒一段，8G 显卡也能整首换。",
       "use": {
-        "separate": "sep-anvuew",
+        "separate": "sep-deux",
         "karaoke": "kara-frazer",
         "dereverb": "derev-anvuew",
         "lyrics": null,
         "pitch": true,
-        "key": "auto",
         "svc": {
           "step": 25,
           "chunkSec": 75
@@ -1613,14 +3142,13 @@
     {
       "id": "custom",
       "name": "自定义",
-      "note": "自己加减步骤。最少保留取音频、分离、定调、换声、混音，保证能出歌。",
+      "note": "自己加减步骤。最少保留取音频、分离、修音高、换声、混音，保证能出歌。",
       "use": {
-        "separate": "sep-anvuew",
+        "separate": "sep-deux",
         "karaoke": null,
         "dereverb": null,
         "lyrics": null,
         "pitch": true,
-        "key": "auto",
         "steps": [
           {
             "id": "load"
@@ -1630,9 +3158,6 @@
           },
           {
             "id": "pitch"
-          },
-          {
-            "id": "key"
           },
           {
             "id": "convert"

@@ -1,8 +1,16 @@
 // 宿主端 → lib/index.js（Node ESM）；网页端 → lib/client.js（DSH 的动态 client 模块，React 由网页外壳提供）
 import { build } from 'esbuild';
 import { readFile, rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const pkg = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'));
+
+// 2026-12-18 审计 P3-9：构建前先确认 app/web/src/ui2 与 plugin/src/ui2 两份副本完全一致
+// 2026-12-20：桌面源码正本在 F:/Xiaoman/xiaoman-sing（插件迁移后旧的 plugin/../../tools 是指向旧布局的旧脚本，会误报三份 ui2 不同）；用真正的同步检查脚本
+const syncCheck = fileURLToPath(new URL('../../../xiaoman-sing/tools/check-ui2-sync.mjs', import.meta.url));
+const checked = spawnSync(process.execPath, [syncCheck], { stdio: 'inherit' });
+if (checked.status !== 0) process.exit(checked.status ?? 1);
 
 await rm('lib', { recursive: true, force: true });
 // 插件本体和 AI 工具两个入口，共用的模块（runtime.ts）拆进 lib/chunks/，两边拿到的是同一份

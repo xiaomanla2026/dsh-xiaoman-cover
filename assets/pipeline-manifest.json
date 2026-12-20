@@ -1,0 +1,270 @@
+{
+  "version": 1,
+  "stages": [
+    {
+      "id": "load",
+      "name": "取音频",
+      "needs": [],
+      "optional": false,
+      "inputs": [
+        "audio_path"
+      ],
+      "outputs": [
+        "orig",
+        "mix_wav"
+      ],
+      "backends": [],
+      "desc": "读取/裁切原曲为统一格式"
+    },
+    {
+      "id": "separate",
+      "name": "分离人声",
+      "needs": [
+        "load"
+      ],
+      "optional": false,
+      "inputs": [
+        "orig"
+      ],
+      "outputs": [
+        "vocals",
+        "inst",
+        "sep"
+      ],
+      "backends": [
+        "msst",
+        "uvr6"
+      ],
+      "desc": "人声/伴奏分离；MSST 或 UVR6 内部后端"
+    },
+    {
+      "id": "karaoke",
+      "name": "拆主唱",
+      "needs": [
+        "separate"
+      ],
+      "optional": true,
+      "inputs": [
+        "vocals"
+      ],
+      "outputs": [
+        "lead",
+        "back"
+      ],
+      "backends": [
+        "msst",
+        "uvr6"
+      ],
+      "desc": "拆主唱/和声"
+    },
+    {
+      "id": "dereverb",
+      "name": "去混响",
+      "needs": [
+        "karaoke"
+      ],
+      "optional": true,
+      "inputs": [
+        "lead",
+        "vocals"
+      ],
+      "outputs": [
+        "dry"
+      ],
+      "backends": [
+        "msst",
+        "uvr6"
+      ],
+      "desc": "干声去混响"
+    },
+    {
+      "id": "opentune",
+      "name": "OpenTune 修音准",
+      "needs": [
+        "convert"
+      ],
+      "optional": true,
+      "inputs": [
+        "dry",
+        "cover"
+      ],
+      "outputs": [
+        "tuned_cover"
+      ],
+      "backends": [
+        "opentune"
+      ],
+      "desc": "可选 OpenTune 修音（换声后）"
+    },
+    {
+      "id": "lyrics",
+      "name": "对歌词",
+      "needs": [
+        "dereverb"
+      ],
+      "optional": true,
+      "inputs": [
+        "dry",
+        "orig"
+      ],
+      "outputs": [
+        "lyrics"
+      ],
+      "backends": [
+        "whisper",
+        "qwen3-asr"
+      ],
+      "desc": "官方 LRC / ASR 对齐歌词"
+    },
+    {
+      "id": "pitch",
+      "name": "修音高",
+      "needs": [
+        "dereverb"
+      ],
+      "optional": false,
+      "inputs": [
+        "dry"
+      ],
+      "outputs": [
+        "raw_f0",
+        "target_f0",
+        "pitch_report"
+      ],
+      "backends": [
+        "pitch_engine"
+      ],
+      "desc": "独立修音引擎（自动修音 F0 域，原调不移伴奏）+ 质量门禁"
+    },
+    {
+      "id": "convert",
+      "name": "换声",
+      "needs": [
+        "dereverb"
+      ],
+      "optional": false,
+      "inputs": [
+        "dry",
+        "target_f0",
+        "key"
+      ],
+      "outputs": [
+        "cover"
+      ],
+      "backends": [
+        "ddsp63"
+      ],
+      "desc": "只接收最终 F0 的换声引擎"
+    },
+    {
+      "id": "analyze",
+      "name": "节拍/段落/口型",
+      "needs": [
+        "convert"
+      ],
+      "optional": true,
+      "inputs": [
+        "mix",
+        "cover"
+      ],
+      "outputs": [
+        "rhythm",
+        "sections",
+        "mouth"
+      ],
+      "backends": [],
+      "desc": "节拍、段落、口型分析"
+    },
+    {
+      "id": "mix",
+      "name": "混音",
+      "needs": [
+        "convert",
+        "separate"
+      ],
+      "optional": false,
+      "inputs": [
+        "cover",
+        "inst",
+        "back"
+      ],
+      "outputs": [
+        "mix_audio"
+      ],
+      "backends": [],
+      "desc": "人声+伴奏+和声混音"
+    },
+    {
+      "id": "denoise",
+      "name": "降噪",
+      "needs": [
+        "convert"
+      ],
+      "optional": true,
+      "inputs": [
+        "cover"
+      ],
+      "outputs": [
+        "cover_dn"
+      ],
+      "backends": [
+        "ffmpeg"
+      ],
+      "desc": "人声降噪后处理"
+    },
+    {
+      "id": "deess",
+      "name": "去齿音",
+      "needs": [
+        "convert"
+      ],
+      "optional": true,
+      "inputs": [
+        "cover"
+      ],
+      "outputs": [
+        "cover_ds"
+      ],
+      "backends": [
+        "ffmpeg"
+      ],
+      "desc": "人声去齿音后处理"
+    },
+    {
+      "id": "enhance",
+      "name": "人声增强",
+      "needs": [
+        "convert"
+      ],
+      "optional": true,
+      "inputs": [
+        "cover"
+      ],
+      "outputs": [
+        "cover_eq"
+      ],
+      "backends": [
+        "ffmpeg"
+      ],
+      "desc": "人声增强后处理"
+    },
+    {
+      "id": "loudnorm",
+      "name": "响度统一",
+      "needs": [
+        "mix"
+      ],
+      "optional": true,
+      "inputs": [
+        "mix_audio"
+      ],
+      "outputs": [
+        "mix_normalized"
+      ],
+      "backends": [
+        "ffmpeg"
+      ],
+      "desc": "成品响度统一"
+    }
+  ]
+}

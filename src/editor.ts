@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const IDLE_MS = 5 * 60_000;
-const CALL_TIMEOUT_MS = 5 * 60_000;
+const CALL_TIMEOUT_MS = 15 * 60_000; // whole-song save can exceed 5min; keep >= bridge's 900s timeout
 
 export interface WorkerRuntime { python: string; env: NodeJS.ProcessEnv }
 
@@ -21,6 +21,7 @@ interface Pending { resolve(v: any): void; reject(e: Error): void; timer: NodeJS
 export class EditWorker {
   private child: ChildProcessWithoutNullStreams | null = null;
   private python = '';
+  private runtimeKey = '';
   private pending = new Map<number, Pending>();
   private nextId = 1;
   private idle: NodeJS.Timeout | null = null;
@@ -43,11 +44,13 @@ export class EditWorker {
   }
 
   private start(rt: WorkerRuntime): ChildProcessWithoutNullStreams {
-    if (this.child && this.python === rt.python) return this.child;
+    const runtimeKey = JSON.stringify([rt.python, rt.env.DSH_SING_SVC ?? '', rt.env.DSH_SING_SVC_TOKEN ?? '', rt.env.XIAOMAN_SING_HOME ?? '']);
+    if (this.child && this.python === rt.python && this.runtimeKey === runtimeKey) return this.child;
     this.close();
     const child = spawn(rt.python, [this.script], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...rt.env, PYTHONUNBUFFERED: '1' } });
     this.child = child;
     this.python = rt.python;
+    this.runtimeKey = runtimeKey;
     this.stderr = '';
     child.stderr.setEncoding('utf8').on('data', (c: string) => { this.stderr = (this.stderr + c).slice(-2000); });
     createInterface({ input: child.stdout }).on('line', (line) => {
@@ -60,16 +63,19 @@ export class EditWorker {
       if (reply.ok) p.resolve(reply);
       else p.reject(new Error(reply.error ?? '修音进程出错了'));
     });
-    child.on('exit', (code) => {
-      if (this.child === child) this.child = null;
+    const failChild = (reason: string) => {
+      // 旧子进程晚到的 exit/error 不能拒绝新子进程的请求
+      if (this.child !== child) return;
+      this.child = null;
       const tail = this.stderr.trim().split('\n').slice(-3).join(' ');
       for (const [id, p] of this.pending) {
         clearTimeout(p.timer);
-        p.reject(new Error(`修音进程退出了（${code}）${tail ? `：${tail.slice(-300)}` : ''}`));
+        p.reject(new Error(`${reason}${tail ? `：${tail.slice(-300)}` : ''}`));
         this.pending.delete(id);
       }
-    });
-    child.on('error', () => { /* report errors in one place on exit */ });
+    };
+    child.on('exit', (code) => failChild(`修音进程退出了（${code}）`));
+    child.on('error', (err) => failChild(`修音进程起不来：${err.message}`));
     return child;
   }
 
@@ -121,7 +127,9 @@ export type EditOp =
   /** scissors: split the note at frame a into two (b = a + 1). Doesn't change pitch, only which frames count as one note */
   | { a: number; b: number; kind: 'cut' }
   /** merge: merge the notes touched in this range into one (drag and snap treat them as one note) */
-  | { a: number; b: number; kind: 'join' };
+  | { a: number; b: number; kind: 'join' }
+  /** undo marker for whole-song key changes (no pitch effect; stores the key before the change) */
+  | { a: number; b: number; kind: 'key'; key: number };
 
 export const editDir = (songDir: string) => join(songDir, 'edit');
 

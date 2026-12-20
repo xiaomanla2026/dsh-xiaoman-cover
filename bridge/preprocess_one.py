@@ -36,6 +36,7 @@ def main():
     P._worker_init(args, device, store_dtype)
 
     jobs = ((args.data.train_path, args.model.use_pitch_aug), (args.data.valid_path, False))
+    total_done, total_failed = 0, 0
     for path, use_pitch_aug in jobs:
         if not os.path.isdir(os.path.join(path, 'audio')):
             print(f'[skip] {path}/audio 不存在')
@@ -50,6 +51,7 @@ def main():
                 keyshift = P._process_file(file, path, sample_rate, hop_size, use_pitch_aug, extensions)
             except Exception as err:  # 单个文件坏了不拖垮整批（官方也是这么处理的）
                 print(f'[error] {file}: {err}')
+                total_failed += 1
                 continue
             if keyshift is not None:
                 pitch_aug_dict[file] = keyshift
@@ -58,7 +60,11 @@ def main():
                 print(f'  {done}/{len(files)}')
         if pitch_aug_dict:
             np.save(os.path.join(path, 'pitch_aug_dict.npy'), pitch_aug_dict)
+        total_done += done
         print(f'{path} 完成：{done}/{len(files)}')
+    if total_done == 0 or total_failed > 0:
+        print(f'预处理失败：成功 {total_done}，失败 {total_failed}')
+        sys.exit(1)
     print('全部预处理完成')
 
 

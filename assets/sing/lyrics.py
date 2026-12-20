@@ -110,13 +110,23 @@ def text_lines(report: dict) -> list[str]:
             if not (" - " in w and name and name in bare(w))]
 
 
+_CREDIT_RE = re.compile(
+    r"^\s*(?:(?:作词|作曲|编曲|制作人|制作|监制|出品人|出品|发行|混音|录混|录音|录音师|录音工程师|录音室|录音棚|混音师|混音助理|母带|母带工程师|母带制作|和声|和声编写|和音|和音编写|伴唱|合唱|重唱|领唱|童声|配唱|配唱制作人|人声|人声编辑|吉他|吉他手|贝斯|贝斯手|鼓|鼓手|键盘|钢琴|合成器|弦乐|弦乐编写|管弦乐|小提琴|中提琴|大提琴|小提琴独奏|大提琴独奏|笛|琵琶|古筝|二胡|唢呐|箫|演唱|原唱|翻唱|说唱|音乐总监|艺术总监|制作统筹|企划|宣传|总策划|总监制|词|曲|OP|SP|Rap|Vocoder)(?:工程师|助理|师|制作人|编写|监制|总监|编辑|统筹)?|Lyricist|Composer|Arranger|Producer|Produced\s+by|Mixed\s+by|Mastered\s+by|Mastering|Mixing|Written\s+by|Music\s+by|Lyrics?\s+by|Recorded\s+by|Recording|Studio|Vocals|Backing\s+Vocals|Chorus|Guitar|Bass|Drums|Keys|Strings|Program)\s*[:：]",
+    re.I,
+)
+
+def is_credit(words: str) -> bool:
+    """制作信息行：只认常见 credit 关键词，不能把「你说：我爱你」这类正常歌词当制作信息丢掉"""
+    return bool(_CREDIT_RE.match(words or ""))
+
+
 def parse_lrc(text: str) -> list[list]:
     """[[seconds, line text]], dropping credit lines (lyricist, arranger, ...) and blank lines"""
     lines = []
-    for raw in text.splitlines():
+    for raw in text.lstrip("\ufeff").splitlines():
         stamps = re.findall(r"\[(\d+):(\d+(?:\.\d+)?)\]", raw)
         words = re.sub(r"\[[^\]]*\]", "", raw).strip()
-        if not stamps or not words or re.match(r"^[^:：]{1,10}\s*[:：]", words):
+        if not stamps or not words or is_credit(words):
             continue
         for m, s in stamps:                       # multiple timestamps in front of one line means a repeated section
             lines.append([int(m) * 60 + float(s), words])
@@ -179,17 +189,27 @@ def timed(lines: list[list], off: float, f: dict, scale: float = 1.0) -> list[di
     voiced, peaks = f["voiced"], f["peaks"]
     fr = lambda t: max(0, int(round(t * 100)))
     base = lines[0][0] if lines else 0.0
+    dur = len(voiced) / 100.0
+    # 截短歌（--max-sec）后越过音频时长的歌词行丢掉，别产出越界行
+    lines = [(s, t) for s, t in lines if base + (s - base) * scale + off < dur - 0.05]
     out = []
     for i, (s, text) in enumerate(lines):
         s = base + (s - base) * scale + off
-        nxt = (base + (lines[i + 1][0] - base) * scale + off) if i + 1 < len(lines) else len(voiced) / 100
-        near = peaks[np.abs(peaks - s) < 1.8]   # 2026-12-13: 吸附窗口 0.6→1.8 秒——官方 LRC 的行时间常带 ±1-2 秒误差，窗口太小吸不住、误差会一路累积
+        nxt = (base + (lines[i + 1][0] - base) * scale + off) if i + 1 < len(lines) else dur
+        prev_end = out[-1]["end"] if out else 0.0
+        # 行首吸附只能落在本行时间范围内（不越过下一行/上一行尾），避免 s >= nxt 的负时长行
+        ceiling = max(prev_end, nxt - 0.05)
+        near = peaks[(np.abs(peaks - s) < 1.8) & (peaks < ceiling)]   # 2026-12-13: 吸附窗口 0.6→1.8 秒
         if len(near):
-            s = max(float(near[np.argmin(np.abs(near - s))]), out[-1]["end"] if out else 0.0)
+            s = max(float(near[np.argmin(np.abs(near - s))]), prev_end)
+        if s > ceiling:
+            s = ceiling
+        if nxt < s + 0.05:
+            nxt = s + 0.05
         v = np.where(voiced[fr(s):fr(nxt - .05)])[0]
         e = s + (v[-1] + 1) / 100 if len(v) else min(nxt, s + 2)
         if e - s < .6 * (nxt - s):            # 这一行在干声里安静的部分太多（气声/和声/换气）：行尾衰到下一行开头，高亮不提前跳
-            e, v = nxt - .1, np.array([], int)
+            e, v = max(s + 0.05, nxt - .1), np.array([], int)
         axis = s + v / 100 if len(v) else np.linspace(s, e, 10)
         toks, at = tokens(text), []
         for k in range(len(toks)):
@@ -265,13 +285,47 @@ def transcribe(y16k: np.ndarray, model_path: str, seconds: float = 60, language:
     if hit:
         return " ".join(_cli_run(y, hit[0], hit[1], ["-l", _lang(language), "-bs", "1"]).split())
     # 2026-12-01: when whisper is not downloaded (it is only a fallback for Qwen dictation), let Qwen3-ASR verify the words directly instead of loading a missing model
-    if not os.path.isfile(model_path):
+    if not (os.path.isfile(model_path) or os.path.isdir(model_path)):
         return asr_text(y)
     from faster_whisper import WhisperModel
     model = WhisperModel(model_path, device="auto", compute_type="auto")  # use GPU when CUDA is available, otherwise (AMD / CPU-only) fall back to CPU
-    segs, _ = model.transcribe(y, vad_filter=True, beam_size=1,
+    # VAD treats singing as non-speech and cuts it off; keep it off for vocals-only audio
+    segs, _ = model.transcribe(y, vad_filter=False, beam_size=1,
                                language=language or (os.environ.get("DSH_SING_WHISPER_LANG", "").strip() or None))
     return " ".join(s.text for s in segs)
+
+
+_DESC_TAIL = re.compile(
+    r"\s*[-－—–]\s*(?:《[^》]*》.*|[^-－—–]{0,40}(?:主题曲|插曲|片尾曲|片头曲|片尾|片头|推广曲|宣传曲|概念曲|人物曲|情感曲|定情曲|电视剧|电影|OST|原声).*)$",
+    re.I,
+)
+
+
+def strip_title_suffix(title: str) -> str:
+    """2026-12-20：剥掉影视/主题曲后缀与末尾括号注释（「玲珑 - 《醉玲珑》电视剧主题曲」→「玲珑」）；剥空则回退原文。"""
+    raw = (title or "").strip()
+    if not raw:
+        return ""
+    t = _DESC_TAIL.sub("", raw).strip()
+    t = re.sub(r"\s*[（(【\[][^）)】\]]*[）)】\]]\s*$", "", t).strip()
+    return t or raw
+
+
+def split_artist_title(title: str) -> tuple[str, str]:
+    """拆「歌手 - 歌名」：调用前 title 已剥影视后缀；优先两侧带空格的横杠，无空格时跳过 ASCII 词内连字符（A-Lin 不断开）。"""
+    m = re.match(r"^(.{1,48}?)\s+[-－—–]\s+(.{1,80})$", title)
+    if m:
+        return m.group(1).strip(), m.group(2).strip()
+    for i in range(1, len(title) - 1):
+        ch = title[i]
+        if ch not in "-－—–":
+            continue
+        if ch == "-" and title[i - 1].isascii() and title[i - 1].isalnum() and title[i + 1].isascii() and title[i + 1].isalnum():
+            continue
+        a, b = title[:i].strip(), title[i + 1:].strip()
+        if a and b:
+            return a, b
+    return "", title
 
 
 def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str | None = None) -> tuple[list[dict], dict]:
@@ -287,10 +341,12 @@ def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str |
         providers = [("qq", qq_search, qq_lyric), ("net", net_search, net_lyric)]
     title = (title or "").strip()
     artist = (artist or "").strip() or None
+    # 2026-12-20：先剥影视后缀再拆歌手（旧顺序把「玲珑 - 《醉玲珑》电视剧主题曲」在 artist 为空时拆成歌手=玲珑、歌名=主题曲）
+    title = strip_title_suffix(title)
     if not artist:
-        m = re.match(r"^(.{1,24}?)\s*[-－—–]\s*(.{1,80})$", title)
-        if m:
-            artist, title = m.group(1).strip(), m.group(2).strip()
+        _a, _t = split_artist_title(title)
+        if _t != title and _a:
+            artist, title = _a, strip_title_suffix(_t)
     q = bare(title)
     # 2026-12-13: 专辑版源不要 Live/现场版歌词——同名不同版，行数/断句/时长都不一样，对齐只能整体错位
     _LIVE_WORDS = ("live", "现场", "演唱会", "巡演", "concert")
@@ -426,6 +482,8 @@ def guess_language(texts: list[str]) -> str | None:
 def align(texts: list[str], heard: list[tuple[str, float, float]]) -> tuple[list[dict], dict]:
     """Align a line-per-line lyric character by character to the heard timings; return lyrics shaped like pick()'s result, and how much matched"""
     from difflib import SequenceMatcher
+    if not heard or not any(_units(h[0]) for h in heard):
+        return [], {"found": False, "method": "whisper-align", "lines": len(texts), "linesMatched": 0, "unitsMatched": 0.0, "heardUnits": len(heard), "reason": "没有听到可对齐的词"}
     h0 = min((h[1] for h in heard), default=0.0)   # first and last heard sounds: spread over that range when the whole song fails to align, do not squeeze into the beginning
     h1 = max((h[2] for h in heard), default=3.0)
     lyr = []   # (unit, line index, token index within the line)
@@ -522,8 +580,14 @@ def align(texts: list[str], heard: list[tuple[str, float, float]]) -> tuple[list
             out[i]["start"] = out[i - 1]["end"]
             out[i]["end"] = max(out[i]["end"], out[i]["start"] + 0.3)
             out[i]["at"] = [max(x, out[i]["start"]) for x in out[i]["at"]]
-    report = {"found": True, "method": "whisper-align", "lines": len(texts), "linesMatched": len(good),
-              "unitsMatched": round(len(when) / max(1, len(lyr)), 3), "heardUnits": len(heard)}
+    ratio = len(good) / max(1, len(texts))
+    units_ratio = len(when) / max(1, len(lyr))
+    matched = len(good) >= 2 and ratio >= 0.5 and units_ratio >= 0.15
+    report = {"found": matched, "method": "whisper-align", "lines": len(texts), "linesMatched": len(good),
+              "unitsMatched": round(units_ratio, 3), "heardUnits": len(heard)}
+    if not matched:
+        report["reason"] = f"对齐上的行太少（{len(good)}/{len(texts)}），不敢用这份时间轴"
+        return [], report
     return out, report
 
 
@@ -582,7 +646,7 @@ def _voice_spans(y16k: np.ndarray, limit: float = 28.0) -> list[tuple[int, int]]
             step = (b - a) // n
             for i in range(n):
                 spans.append((a + i * step, b if i == n - 1 else a + (i + 1) * step))
-        elif spans and (spans[-1][1] - spans[-1][0] + b - a) / SR <= limit:
+        elif spans and (b - spans[-1][0]) / SR <= limit:   # 跨度含中间的静音间隙，不只是两段长度相加
             spans[-1] = (spans[-1][0], b)            # merge into the previous segment when close
         else:
             spans.append((a, b))
@@ -608,14 +672,24 @@ def aligner_units(text: str, y16k: np.ndarray, language: str | None = None) -> l
         return _align_one(text, y16k, 0.0, language)
     out: list[tuple[str, float, float]] = []
     spans = _voice_spans(y16k)
-    total_voice = sum(b - a for a, b in spans) or 1
-    raw = " ".join(text.split())         # keep spaces between words (do not break English words), distribute by length ratio
+    raw = " ".join(text.split())         # keep spaces between words (do not break English words)
     pos = 0
     for i, (a, b) in enumerate(spans):
-        frac = (b - a) / total_voice
-        n = len(raw) - pos if i == len(spans) - 1 else min(len(raw) - pos, max(1, round(len(raw) * frac)))
-        part = raw[pos:pos + n].strip()
-        pos += n
+        part = ""
+        # 逐段用 ASR 听出这一块唱的是哪句，再在歌词文本里定位；匹配上就用真实对应的文本段，不按字数硬切整首
+        try:
+            heard_chunk = asr_text(y16k[a:b])
+        except Exception:
+            heard_chunk = ""
+        loc = _locate(raw, pos, heard_chunk) if heard_chunk else None
+        if loc:
+            part, pos = loc
+        else:
+            # fallback: proportionally by this span's share of the remaining voice (only when ASR locate unavailable/low match)
+            remain_voice = sum(bb - aa for aa, bb in spans[i:]) or 1
+            n = len(raw) - pos if i == len(spans) - 1 else min(len(raw) - pos, max(1, round(len(raw) * (b - a) / remain_voice)))
+            part = raw[pos:pos + n].strip()
+            pos += n
         if not part:
             continue
         out += _align_one(part, y16k[a:b], a / SR, language)

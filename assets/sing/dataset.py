@@ -16,6 +16,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import librosa
@@ -135,14 +136,21 @@ def main() -> None:
     a = ap.parse_args()
 
     cfg = json.loads(Path(a.config).read_text(encoding='utf-8'))
-    out = Path(a.out)
+    if not math.isfinite(a.min_sec) or not math.isfinite(a.max_sec) or a.min_sec < 0.2 or a.max_sec <= a.min_sec:
+        raise SystemExit('切段秒数不对：最小至少 0.2 秒，最大要大于最小')
+    out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    work = out / '_work'
+    # unique work dir per run: never rmtree a pre-existing out/_work; cleanup in finally even on failure
+    work = Path(tempfile.mkdtemp(prefix='_work-', dir=out))
     srcs = []
     seen = set()
     for one in a.src:
         for p in collect(one):
-            key = str(p.resolve()).lower()
+            try:
+                if out in p.resolve().parents: continue  # don't feed previous output seg-*.wav back in
+            except Exception:
+                pass
+            key = os.path.normcase(str(p.resolve()))
             if key in seen:
                 continue
             seen.add(key)
@@ -159,38 +167,40 @@ def main() -> None:
 
     total_made = 0
     total_dropped = 0
-    for i, src in enumerate(srcs):
-        emit(step='file', state='start', name=src.name, index=i + 1, total=len(srcs))
-        w = work / ('f%d' % i)
-        shutil.rmtree(w, ignore_errors=True)
-        w.mkdir(parents=True)
-        cur = load_audio(src, w / 'in.wav')
+    try:
+        for i, src in enumerate(srcs):
+            emit(step='file', state='start', name=src.name, index=i + 1, total=len(srcs))
+            w = work / ('f%d' % i)
+            w.mkdir(parents=True, exist_ok=True)
+            try:
+                cur = load_audio(src, w / 'in.wav')
 
-        if a.mode == 'song':
-            if not cfg.get('separator'):
-                raise SystemExit('配置里没有分离模型（separator），先一键准备')
-            emit(step='separate', state='start', name='六轨分离')
-            cur = pick(msst(cfg, cfg['separator'], cur, w / 'sep'), 'vocals')
-            emit(step='separate', state='done')
-            if cfg.get('karaoke'):
-                emit(step='karaoke', state='start', name='拆主唱')
-                cur = pick(msst(cfg, cfg['karaoke'], cur, w / 'kar'), 'vocals')
-                emit(step='karaoke', state='done')
+                if a.mode == 'song':
+                    if not cfg.get('separator'):
+                        raise SystemExit('配置里没有分离模型（separator），先一键准备')
+                    emit(step='separate', state='start', name='六轨分离')
+                    cur = pick(msst(cfg, cfg['separator'], cur, w / 'sep'), 'vocals')
+                    emit(step='separate', state='done')
+                    if cfg.get('karaoke'):
+                        emit(step='karaoke', state='start', name='拆主唱')
+                        cur = pick(msst(cfg, cfg['karaoke'], cur, w / 'kar'), 'vocals')
+                        emit(step='karaoke', state='done')
 
-        if a.mode in ('song', 'clean') and not a.no_dereverb and cfg.get('dereverb'):
-            emit(step='dereverb', state='start', name='去混响')
-            cur = pick(msst(cfg, cfg['dereverb'], cur, w / 'drv'), 'noreverb')
-            emit(step='dereverb', state='done')
+                if a.mode in ('song', 'clean') and not a.no_dereverb and cfg.get('dereverb'):
+                    emit(step='dereverb', state='start', name='去混响')
+                    cur = pick(msst(cfg, cfg['dereverb'], cur, w / 'drv'), 'noreverb')
+                    emit(step='dereverb', state='done')
 
-        emit(step='slice', state='start')
-        index, made, dropped = slice_vocal(cur, out, a.min_sec, a.max_sec, index)
-        total_made += made
-        total_dropped += dropped
-        emit(step='slice', state='done', segs=made, dropped=dropped)
-        shutil.rmtree(w, ignore_errors=True)
-
-    shutil.rmtree(work, ignore_errors=True)
-    emit(step='done', state='done', segs=total_made, out=str(out))
+                emit(step='slice', state='start')
+                index, made, dropped = slice_vocal(cur, out, a.min_sec, a.max_sec, index)
+                total_made += made
+                total_dropped += dropped
+                emit(step='slice', state='done', segs=made, dropped=dropped)
+            finally:
+                shutil.rmtree(w, ignore_errors=True)
+        emit(step='done', state='done', segs=total_made, out=str(out))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 if __name__ == '__main__':

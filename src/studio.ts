@@ -11,11 +11,18 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { buildConfig, modelsFor, msstComplete, resolveRecipe, type RecipeChoice } from './recipe';
 import { ASR_CLI_NAME, Setup } from './setup';
+import { OPENTUNE_FILES } from './setup/constants';
 import { Shelf, type Catalog } from './shelf';
 import { Voices, type Voice } from './voices';
 import type { Plan } from './learner';
-import type { ToolPaths } from './index';
+import type { ToolPaths } from './paths';
 import { Trainer } from './train';
+import { resolveAsrRoute } from './studio/asr';
+import { computePathDefaults } from './studio/defaults';
+import { buildProcessEnv } from './studio/env';
+import { readBridgeToken, syncSvcModelRemote, restSvcRemote } from './studio/bridge';
+import { findUvr6CatalogModel, isUvr6Installed, uvr6Requirements } from './studio/uvr6check';
+import { STEP_SCHEMAS } from './stepSchema';
 
 export interface StudioSettings {
   python: string;
@@ -23,8 +30,21 @@ export interface StudioSettings {
   remote: string;
   recipe: RecipeChoice;
   voice: string | null;
-  /** 换声时测音高用哪个提取器：fcpe 快、rmvpe 八度更稳 */
-  pitchEngine?: 'fcpe' | 'rmvpe';
+  /** 换声时测音高用哪个提取器：rmvpe 默认；其余为可选音高提取器（judge=三裁判多数） */
+  pitchEngine?: 'fcpe' | 'rmvpe' | 'swiftf0' | 'pesto' | 'pitchy-sing' | 'judge';
+  /** 对歌词听词线路：auto 默认（Qwen3-ASR 优先，Whisper 兜底）/ qwen / whisper */
+  lyricsEngine?: 'auto' | 'qwen' | 'whisper';
+  /** 分离后端：msst 默认；uvr6 实验（主分离、拆主唱、去混响走 UVR6） */
+  separatorEngine?: 'msst' | 'uvr6';
+  uvr6Model?: string;
+  uvr6Method?: 'mdx' | 'vr' | 'demucs';
+  uvr6KaraokeModel?: string;
+  uvr6KaraokeMethod?: 'mdx' | 'vr' | 'demucs';
+  uvr6DereverbModel?: string;
+  uvr6DereverbMethod?: 'mdx' | 'vr' | 'demucs';
+  /** UVR6 主分离合奏（>=2 个「架构: 模型名」时生效） */
+  uvr6EnsembleModels?: string[];
+  uvr6EnsembleAlgorithm?: string;
   /** 伴唱（原曲和声）保留比例：0 = 不要和声 */
   harmonyMix?: number;
   /** 伴奏相对人声的音量（人声 1 : 伴奏 0.9 默认） */
@@ -39,7 +59,7 @@ export interface StudioSettings {
   tourSeen?: boolean;
 }
 
-export interface Need { kind: 'env' | 'model' | 'voice' | 'msst' | 'asr'; id?: string; name: string; bytes?: number }
+export interface Need { kind: 'env' | 'model' | 'voice' | 'msst' | 'asr' | 'uvr6'; id?: string; name: string; bytes?: number }
 
 export class Studio {
   readonly setup: Setup;
@@ -59,7 +79,7 @@ export class Studio {
         model: p.asrModel?.trim() || asr('qwen3-asr-1.7b-q8_0.gguf'),
         aligner: p.asrAligner?.trim() || asr('qwen3-forced-aligner-0.6b-q8_0.gguf'),
       };
-    }, () => this.settings().paths?.msstHome ?? '', () => this.settings().paths?.svcUrl ?? '', () => this.settings().pitchEngine ?? 'fcpe');
+  }, () => this.settings().paths?.msstHome ?? '', () => this.settings().paths?.svcUrl ?? '', () => this.settings().pitchEngine ?? 'rmvpe');
     // 2026-12-03: let people keep the shelf on another drive; empty keeps the data directory
     const modelsDir = this.settings().paths?.modelsDir?.trim();
     this.shelf = new Shelf(catalog, modelsDir || join(dataDir, 'models'), onChange, () => {
@@ -93,28 +113,59 @@ export class Studio {
   async needs(): Promise<Need[]> {
     if (this.manual) return [];
     const out: Need[] = [];
-    if (!(await this.setup.ready()).ok) out.push({ kind: 'env', name: '学歌环境（Python + PyTorch，约 5 GB）', bytes: 5e9 });
+    const envOk = (await this.setup.ready()).ok;
+    if (!envOk) out.push({ kind: 'env', name: '学歌环境（Python + PyTorch，约 5 GB）', bytes: 5e9 });
     // 2026-12-03: what the current recipe needs decides the download — the recommended one wants the six-stem set, fast/light only the small PolarFormer
     const use = this.recipe().use;
-    // 2026-12-13: 去混响统一用 msst 的 anvuew（推荐链路也一样），缺了要提示
-    if (use.dereverb && (await this.msstMissing())) out.push({ kind: 'msst', name: '去混响模型（anvuew，约 0.9 GB）', bytes: 913e6 });
-    if (use.separate === 'logic-roformer') {
-      const logicW = join(this.dataDir, 'msst', 'pretrain', 'logic_roformer.pt');
-      if ((await this.msstMissing()) || !existsSync(logicW)) out.push({ kind: 'msst', name: '六轨分离模型（logic，约 1.8 GB）', bytes: 1.8e9 });
-      // 2026-12-03: prepare() also installs the optional ASR set for this recipe — list it (unless a Qwen route is already wired) so the button size isn't a surprise
-      if (this.asrRoute().route !== 'qwen') out.push({ kind: 'asr', name: '听词组件（Qwen3 ASR + 对齐，可选，约 3.6 GB）', bytes: 3.6e9 });
-    } else if (!(await this.shelf.installed(use.separate))) {
-      const m = this.shelf.model(use.separate);
-      out.push({ kind: 'model', id: use.separate, name: m?.name ?? use.separate, bytes: this.shelf.bytes(use.separate) });
+    const uvr = (this.settings().separatorEngine ?? 'msst') === 'uvr6';
+    // 去混响是货架模型（如 derev-anvuew）时按 model 列出，prepare 才会走 shelf.download；
+    // 旧 hardcoded MSST 去混响（setup 的 SEP_MODELS）才用 msst 提示。
+    if (!uvr && use.dereverb) {
+      const dm = this.shelf.model(use.dereverb);
+      if (dm && !(await this.shelf.installed(use.dereverb))) {
+        out.push({ kind: 'model', id: use.dereverb, name: dm.name, bytes: this.shelf.bytes(use.dereverb) });
+      } else if (!dm && (await this.msstMissing())) {
+        out.push({ kind: 'msst', name: '去混响模型（anvuew，约 0.9 GB）', bytes: 913e6 });
+      }
     }
-    // 2026-12-14: 拆主唱模型也要列出来（一键准备据此补下载）
-    if (use.karaoke && !(await this.shelf.installed(use.karaoke))) {
+    if (!uvr) {
+      if (use.separate === 'logic-roformer') {
+        const logicW = join(this.dataDir, 'msst', 'pretrain', 'logic_roformer.pt');
+        if ((await this.msstMissing()) || !existsSync(logicW)) out.push({ kind: 'msst', name: '六轨分离模型（logic，约 0.7 GB）', bytes: 7e8 });
+        // 2026-12-03: prepare() also installs the optional ASR set for this recipe — list it (unless a Qwen route is already wired) so the button size isn't a surprise
+        if (this.asrRoute().route !== 'qwen') out.push({ kind: 'asr', name: '听词组件（Qwen3 ASR + 对齐，可选，约 3.6 GB）', bytes: 3.6e9 });
+      } else if (!(await this.shelf.installed(use.separate))) {
+        const m = this.shelf.model(use.separate);
+        out.push({ kind: 'model', id: use.separate, name: m?.name ?? use.separate, bytes: this.shelf.bytes(use.separate) });
+      }
+    }
+    // 2026-12-14: 拆主唱模型也要列出来（一键准备据此补下载）；UVR6 派不走货架 MSST 模型
+    if (!uvr && use.karaoke && !(await this.shelf.installed(use.karaoke))) {
       const mk = this.shelf.model(use.karaoke);
       out.push({ kind: 'model', id: use.karaoke, name: mk?.name ?? use.karaoke, bytes: this.shelf.bytes(use.karaoke) });
     }
+    // 2026-12-18 审计 P1-2: UVR6 也要查缺件 —— 运行时小依赖 + 计划要用的权重/合奏（只读探测；装的东西留给 prepare）
+    if (uvr && envOk) {
+      const plan = this.uvr6Plan();
+      if (plan) {
+        const installed = await this.setup.listUvr6Models(plan.modelsDir || this.pathDefaults().uvr6ModelsDir || '');
+        const runtimeOk = installed.length > 0 || await this.setup.uvr6RuntimeReady();
+        if (!runtimeOk) {
+          out.push({ kind: 'uvr6', id: 'runtime', name: 'UVR6 运行环境（natsort / onnx / torchvision 等小依赖）' });
+        } else {
+          for (const req of uvr6Requirements(plan, use)) {
+            if (isUvr6Installed(req, installed)) continue;
+            const cm = findUvr6CatalogModel(this.catalog, req.name);
+            out.push({ kind: 'uvr6', id: cm?.id, name: `UVR6 ${req.label}「${cm?.uvr6Model ?? req.name}」`, bytes: cm ? this.shelf.bytes(cm.id) : undefined });
+          }
+        }
+      }
+    }
     for (const id of modelsFor(use)) {
-      // Whisper 只是听词的兜底，不塞进一键准备（3.1GB 太重）；想用的人去「模型货架」自己装
+      // 2026-12-19: Whisper large-v3 只是货架备选兜底（听词默认走 Qwen3-ASR 听词组件，上面已经单独列入 needs），
+      // 不在一键准备清单里，用户想要再去货架自己下。
       if (id === 'whisper-large-v3') continue;
+      if (uvr && (id === use.separate || id === use.karaoke || id === use.dereverb)) continue;
       if (!(await this.shelf.installed(id))) out.push({ kind: 'model', id, name: this.shelf.model(id)?.name ?? id, bytes: this.shelf.bytes(id) });
     }
     // 默认音色（一键准备装的「小满」）：没有就列出来，让一键准备按钮把 1 GB 也算进去
@@ -143,13 +194,22 @@ export class Studio {
    * On plugin start: the voice-conversion bridge is a child of this DSH process, so every DSH restart
    * takes it down with it. Bring it back if it was installed before; never install it here.
    */
+  /** 2026-12-20：桥的起/停在这个宿主里排队串行执行，避免并发 ensureBridge 同时起出多个桥、或 stop 撞上 start */
+  private bridgeOps: Promise<unknown> = Promise.resolve();
+  private bridgeOp<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.bridgeOps.then(fn, fn);
+    this.bridgeOps = run.then(() => undefined, () => undefined);
+    return run;
+  }
   async ensureBridge(): Promise<void> {
-    try {
-      if (!existsSync(join(this.dataDir, 'bridge', 'server.mjs'))) return;
-      await this.setup.ensureBridge();
-    } catch {
-      // a missing bridge only means the original voice stays — learning must not fail because of it
-    }
+    await this.bridgeOp(async () => {
+      try {
+        if (!existsSync(join(this.dataDir, 'bridge', 'server.mjs'))) return;
+        await this.setup.ensureBridge();
+      } catch {
+        // a missing bridge only means the original voice stays — learning must not fail because of it
+      }
+    });
   }
 
   /** for Learner: one sentence saying what's missing */
@@ -197,14 +257,71 @@ export class Studio {
       // 原来只补 modelsFor()（歌词），导致它自己报「还缺 Kim」却永远不下
       for (const need of await this.needs()) {
         if (need.kind !== 'model' || !need.id) continue;
-        if (this.lyricCovered() && need.id === 'whisper-large-v3') continue;
+        if (need.id === 'whisper-large-v3') continue;
         await this.shelf.download(need.id, this.mirror);
+      }
+      // 2026-12-18 审计 P1-2: UVR6 的一键准备 —— 先确保运行环境，再按清单补权重/合奏模型
+      const uvrPlan = this.uvr6Plan();
+      if (uvrPlan) {
+        try {
+          await this.setup.ensureUvr6Runtime();
+        } catch (e) {
+          this.prepareError = [this.prepareError, 'UVR6 运行环境：' + ((e as Error).message || String(e))].filter(Boolean).join('；');
+        }
+        const installed = await this.setup.listUvr6Models(uvrPlan.modelsDir || this.pathDefaults().uvr6ModelsDir || '');
+        for (const req of uvr6Requirements(uvrPlan, use)) {
+          if (isUvr6Installed(req, installed)) continue;
+          const cm = findUvr6CatalogModel(this.catalog, req.name);
+          if (!cm) {
+            this.prepareError = [this.prepareError, `UVR6 ${req.label}「${req.name}」找不到下载源，请手动放进 UVR6 模型目录`].filter(Boolean).join('；');
+            continue;
+          }
+          try {
+            await this.shelf.download(cm.id, this.mirror);
+          } catch (e) {
+            this.prepareError = [this.prepareError, `UVR6 ${req.label}「${req.name}」没下成：${((e as Error).message || String(e))}`].filter(Boolean).join('；');
+          }
+        }
       }
     } catch (err) {
       this.prepareError = (err as Error).message;
     } finally {
       this.preparing = false;
     }
+  }
+
+  /** 2026-12-20：翻唱/重唱完成后收桥（只关本数据目录的桥；v4 走 /shutdown 先停引擎与 F0 再退出，旧桥直接结束进程） */
+  stopBridge(): Promise<void> { return this.bridgeOp(() => this.stopBridgeNow()); }
+  private async stopBridgeNow(): Promise<void> {
+    try {
+      const base = this.setup.resolvedSvcUrl();
+      const h = await fetch(base + '/health', { signal: AbortSignal.timeout(1200) }).then((r) => r.json()).catch(() => null) as { home?: string; bridgePid?: number; bridgeVersion?: number } | null;
+      if (!h || !h.bridgePid || h.home !== join(this.dataDir, 'bridge')) return;
+      if ((h.bridgeVersion ?? 0) >= 4) {
+        try {
+          const r = await fetch(base + '/shutdown', { method: 'POST', headers: { ...(this.bridgeToken() ? { 'x-svc-token': this.bridgeToken() } : {}) }, signal: AbortSignal.timeout(6000) });
+          if (r.ok) {
+            for (let i = 0; i < 20; i++) {
+              await new Promise((res) => setTimeout(res, 150));
+              const alive = await fetch(base + '/health', { signal: AbortSignal.timeout(400) }).then(() => true, () => false);
+              if (!alive) return;
+            }
+          }
+        } catch { /* 已经退出，或旧桥不支持 /shutdown */ }
+      }
+      try { process.kill(h.bridgePid); } catch { /* 已经没了 */ }
+    } catch { /* 桥不在就算了 */ }
+  }
+
+  /** 2026-12-20：升级后清掉旧版（v3 及以前、detached 会留孤儿）的本数据目录桥；不拉起新桥 */
+  async cleanupLegacyBridge(): Promise<void> {
+    try {
+      const base = this.setup.resolvedSvcUrl();
+      const h = await fetch(base + '/health', { signal: AbortSignal.timeout(1200) }).then((r) => r.json()).catch(() => null) as { home?: string; bridgePid?: number; bridgeVersion?: number } | null;
+      if (h && h.home === join(this.dataDir, 'bridge') && h.bridgePid && (h.bridgeVersion ?? 0) < 4) {
+        try { process.kill(h.bridgePid); } catch { /* 已经没了 */ }
+      }
+    } catch { /* 没有旧桥 */ }
   }
 
   /** 桥的实际地址：设置里填了用填的，否则用桥自己写的 port（可能从 9881 往后让过） */
@@ -214,41 +331,19 @@ export class Studio {
 
   /** the bridge's call token: written by the bridge to <data dir>/bridge/token; empty when there is none */
   bridgeToken(): string {
-    try { return readFileSync(join(this.dataDir, 'bridge', 'token'), 'utf8').trim(); } catch { return ''; }
+    return readBridgeToken(this.dataDir);
   }
 
   /** env vars for running the learning program: the plugin's own environment needs the bin directory containing ffmpeg */
   private env(managed: boolean): Record<string, string> {
-    const clean = (e: NodeJS.ProcessEnv): Record<string, string> => {
-      const out: Record<string, string> = {};
-      for (const [k, v] of Object.entries(e)) if (typeof v === 'string') out[k] = v;
-      return out;
-    };
-    // voice-conversion bridge address: the python side (svc_convert.py / edit_worker.py) reads this env var, default 9881
-    // 桥可能从 9881 往后让过端口：给 python 的地址要跟桥实际监听的一致
-    const svc = this.setup.resolvedSvcUrl();
-    // which route lyrics take: if whisper.cpp is filled in use it (Vulkan works on AMD cards), otherwise faster-whisper
-    const wcli = this.settings().paths?.whisperCli?.trim();
-    const wggml = this.settings().paths?.whisperGgml?.trim();
-    // lyrics/timing: if the Qwen trio is filled in, hand it to audio.cpp (fast); otherwise look under the data directory convention, falling back to whisper
-    const acli = this.settings().paths?.asrCli?.trim();
-    const amodel = this.settings().paths?.asrModel?.trim();
-    const aalign = this.settings().paths?.asrAligner?.trim();
-    const baseEnv = {
-      ...process.env,
-      PYTHONUTF8: '1',
-      PYTHONIOENCODING: 'utf-8',
-      ...(svc ? { DSH_SING_SVC: svc } : {}),
-      ...(this.bridgeToken() ? { DSH_SING_SVC_TOKEN: this.bridgeToken() } : {}),
-      ...(wcli && wggml ? { DSH_SING_WHISPER_CLI: wcli, DSH_SING_WHISPER_GGML: wggml } : {}),
-      ...(acli ? { DSH_SING_ASR_CLI: acli } : {}),
-      ...(amodel ? { DSH_SING_ASR_MODEL: amodel } : {}),
-      ...(aalign ? { DSH_SING_ALIGNER: aalign } : {}),
-    };
-    if (!managed) return clean(baseEnv);
-    const sep = process.platform === 'win32' ? ';' : ':';
-    // 2026-12-01: the child process must know the plugin's own data directory, otherwise the default ASR/whisper paths in prepare.py point at ~/.dsh
-    return clean({ ...baseEnv, XIAOMAN_SING_HOME: this.dataDir, KMP_DUPLICATE_LIB_OK: 'TRUE', HF_HUB_OFFLINE: '1', PATH: `${join(this.setup.root, 'bin')}${sep}${process.env.PATH ?? ''}` });
+    return buildProcessEnv({
+      paths: this.settings().paths ?? {},
+      dataDir: this.dataDir,
+      setupRoot: this.setup.root,
+      svc: this.setup.resolvedSvcUrl(),
+      token: this.bridgeToken(),
+      managed,
+    });
   }
 
   /** what runs the pitch page's resident process: the config used when learning this song (recipe mode has recipe.json in the song directory; manual mode uses sing.json from settings) */
@@ -262,9 +357,18 @@ export class Studio {
     return { python, env: this.env(managed), cfg: cfgPath };
   }
 
+  /** 单节点重跑用（2026-12-20 #12）：只从这首歌自己的 recipe.json 取解释器 + 进程环境；不走 buildConfig、不改 recipe.json，当前设置缺模型也不影响重跑。 */
+  async rerunRuntime(songDir: string): Promise<{ python: string; env: Record<string, string> }> {
+    await this.ensureBridge();
+    const own = join(songDir, 'recipe.json');
+    const cfg = JSON.parse((await readFile(own, 'utf8')).replace(/^\uFEFF/, ''));
+    const python = String(cfg.python || cfg.rvcPython || this.setup.python);
+    return { python, env: this.env(true) };
+  }
+
   async plan(out: string): Promise<Plan> {
     const s = this.settings();
-    // learning a song needs exclusive VRAM: the resident voice-conversion engine takes 18 GB, and squeezed together with separation / vocal extraction / dereverb, conversion is twice as slow (measured 21.7 → 52.6 s).
+    // learning a song wants exclusive GPU: the resident voice-conversion engine competes with separation / vocal extraction / dereverb, making conversion twice as slow (measured 21.7 → 52.6 s).
     // when learning on a remote machine it uses the other side's VRAM, so the local bridge needs no change.
     if (!s.remote.trim()) await this.restSvc();
     if (this.manual) return { python: s.python, config: s.config, key: null, remote: s.remote, env: this.env(false), recipe: 'manual' };
@@ -275,10 +379,15 @@ export class Studio {
     if (voice && !(paths.svcCkpt ?? '').trim()) paths.svcCkpt = join(this.dataDir, 'svc', 'exp', 'xiaoman-dsvc', 'model.pth');
     // before learning, sync the voice model from settings to the bridge (lost if the bridge process restarted; restore it automatically here; on failure stay silent, the learning step will degrade)
     this.syncSvcModel(paths);
-    const { config, key } = await buildConfig(this.catalog, recipe.use, this.shelf, this.setup, voice, paths, this.dataDir, this.lyricCovered());
+    const { config, key } = await buildConfig(this.catalog, recipe.use, this.shelf, this.setup, voice, paths, this.dataDir, this.lyricCovered(), this.uvr6Plan());
     // 2026-12-14: 混音比例跟设置页走（伴唱保留、伴奏相对人声）
-    config.harmonyMix = s.harmonyMix;
-    config.accompanimentMix = s.accompanimentMix;
+    // 2026-12-20 工作流：mix 节点显式设过参数时以节点为准，否则仍跟设置页
+    if (config.harmonyMix === undefined) config.harmonyMix = s.harmonyMix;
+    if (config.accompanimentMix === undefined) config.accompanimentMix = s.accompanimentMix;
+    // 2026-12-20 第 6 步：歌词听词线路写进这首的 recipe.json（默认 auto，不改变旧行为）
+    config.lyricsEngine = s.lyricsEngine ?? 'auto';
+    // 2026-12-20 M4-2：学完保留 work 中间产物，单节点重跑才能复用上游缓存；learner 学完后只保留最近 3 首（pruneWorkCache），旧的自动清
+    config.keepWork = true;
     await mkdir(out, { recursive: true });
     const file = join(out, 'recipe.json');
     await writeFile(file, JSON.stringify({ recipe: recipe.id, voice: voice?.name, ...config }, null, 2));
@@ -289,9 +398,11 @@ export class Studio {
   async datasetPlan(out: string): Promise<{ python: string; config: string; env: Record<string, string> }> {
     const s = this.settings();
     if (this.manual) throw new Error('现在是手动配置模式；干声语料要用「推荐」那套分离模型，先把配方切回推荐');
+    // dataset.py 只跑 MSST 模型；UVR6 的 separator 结构不同，会直接 KeyError，先明确拦住
+    if ((s.separatorEngine ?? 'msst') === 'uvr6') throw new Error('切干声语料目前只支持 MSST 引擎；请先到学歌设置把分离引擎切回 MSST 再用');
     const recipe = this.recipe();
     const voice = await this.voices.get(s.voice);
-    const { config } = await buildConfig(this.catalog, recipe.use, this.shelf, this.setup, voice, s.paths ?? {}, this.dataDir, this.lyricCovered());
+    const { config } = await buildConfig(this.catalog, recipe.use, this.shelf, this.setup, voice, s.paths ?? {}, this.dataDir, this.lyricCovered(), this.uvr6Plan());
     await mkdir(out, { recursive: true });
     const file = join(out, 'dataset.json');
     await writeFile(file, JSON.stringify(config, null, 2));
@@ -300,45 +411,17 @@ export class Studio {
 
   /** the bridge's voice-conversion model: if settings has svcCkpt and it differs from the bridge's current one, make it switch; doesn't block learning */
   syncSvcModel(paths: Partial<ToolPaths>): void {
-    const ckpt = (paths.svcCkpt ?? '').trim();
-    if (!ckpt) return;
-    const base = this.setup.resolvedSvcUrl();
-    void (async () => {
-      try {
-        const h = await (await fetch(base + '/health', { signal: AbortSignal.timeout(1500) })).json() as { ckpt?: string | null };
-        if (h?.ckpt === ckpt) return;
-        await fetch(base + '/reload', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', ...(this.bridgeToken() ? { 'x-svc-token': this.bridgeToken() } : {}) },
-          body: JSON.stringify({ ckpt }),
-          signal: AbortSignal.timeout(15000),
-        });
-      } catch { /* bridge not up: the learning step naturally degrades to the original vocal */ }
-    })();
+    syncSvcModelRemote(this.setup.resolvedSvcUrl(), this.bridgeToken(), (paths.svcCkpt ?? '').trim());
   }
 
   /** before learning, have the voice-conversion bridge unload the engine to give VRAM back to this run; the conversion step's convert() calls ensureEngine(), and it comes back in a dozen seconds */
   private async restSvc(): Promise<void> {
-    const base = this.setup.resolvedSvcUrl();
-    try {
-      await fetch(base + '/stop-engine', { method: 'POST', headers: { ...(this.bridgeToken() ? { 'x-svc-token': this.bridgeToken() } : {}) }, signal: AbortSignal.timeout(5000) });
-    } catch { /* bridge not up, or an old bridge without /stop-engine: ignore, learning proceeds */ }
+    await restSvcRemote(this.setup.resolvedSvcUrl(), this.bridgeToken());
   }
 
   /** which route lyrics/timing currently take: qwen (default) / whisper.cpp / faster-whisper, with missing files listed */
   private asrRoute() {
-    const p = this.settings().paths ?? {};
-    const asrBase = this.settings().paths?.installDir?.trim() ? join(this.settings().paths!.installDir.trim(), 'asr') : join(this.setup.root, '..', 'asr');
-    const asr = (name: string) => join(asrBase, name);
-    const cli = p.asrCli?.trim() || asr(ASR_CLI_NAME);
-    const model = p.asrModel?.trim() || asr('qwen3-asr-1.7b-q8_0.gguf');
-    const aligner = p.asrAligner?.trim() || asr('qwen3-forced-aligner-0.6b-q8_0.gguf');
-    const missing = [cli, model, aligner].filter((f) => !existsSync(f));
-    if (!missing.length) return { route: 'qwen', cli, model, aligner, missing };
-    const wcli = p.whisperCli?.trim();
-    const wggml = p.whisperGgml?.trim();
-    if (wcli && wggml && existsSync(wcli) && existsSync(wggml)) return { route: 'whisper-cpp', missing };
-    return { route: 'faster-whisper', missing };
+    return resolveAsrRoute(this.settings().paths ?? {}, this.setup.root);
   }
 
   /** 上一次自动导入的桥 ckpt：避免每次状态轮询都重复导入 */
@@ -416,30 +499,30 @@ export class Studio {
 
   /** 路径页显示用：每个字段留空时实际会用到哪个路径（空 = 用这里的默认值） */
   private pathDefaults(): Record<string, string> {
-    const p = this.settings().paths;
-    const MSST = p.msstHome && msstComplete(p.msstHome) ? p.msstHome
-      : p.installDir && msstComplete(join(p.installDir, 'msst')) ? join(p.installDir, 'msst')
-        : join(this.dataDir, 'msst');
-    const pick = (v: string | undefined, d: string) => (v && v.trim() ? v.trim() : d);
-    const karaFraz = join(MSST, 'pretrain', 'bs_roformer_karaoke_frazer_becruily.ckpt');
-    const karaCfgFraz = join(MSST, 'configs', 'config_karaoke_frazer_becruily.yaml');
+    return computePathDefaults({
+      paths: this.settings().paths,
+      dataDir: this.dataDir,
+      setupPython: this.setup.python,
+      shelfDir: this.shelf.dir,
+    });
+  }
+
+  /** UVR6 headless backend for the first separation step; null = keep MSST. */
+  private uvr6Plan(): { cli: string; modelsDir: string; model: string; method: string; karaokeModel: string; karaokeMethod: string; dereverbModel: string; dereverbMethod: string; ensembleModels: string[]; ensembleAlgorithm: string } | null {
+    const s = this.settings();
+    if ((s.separatorEngine ?? 'msst') !== 'uvr6') return null;
+    const defaults = this.pathDefaults();
     return {
-      msstPython: pick(p.msstPython, this.setup.python),
-      msstHome: MSST,
-      logicCfg: pick(p.logicCfg, join(MSST, 'configs', 'logic_pro_config_v1.yaml')),
-      logicCkpt: pick(p.logicCkpt, join(MSST, 'pretrain', 'logic_roformer.pt')),
-      karaCkpt: pick(p.karaCkpt, existsSync(karaFraz) ? karaFraz : join(MSST, 'pretrain', 'mel_band_roformer_karaoke_becruily.ckpt')),
-      karaCfg: pick(p.karaCfg, existsSync(karaCfgFraz) ? karaCfgFraz : join(MSST, 'configs', 'config_karaoke_becruily.yaml')),
-      dereverbCkpt: pick(p.dereverbCkpt, join(MSST, 'pretrain', 'dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt')),
-      dereverbCfg: pick(p.dereverbCfg, join(MSST, 'configs', 'dereverb_mel_band_roformer_anvuew.yaml')),
-      msstEntry: pick(p.msstEntry, ''),
-      svcUrl: pick(p.svcUrl, 'http://127.0.0.1:9881'),
-      asrCli: pick(p.asrCli, join(this.dataDir, 'asr', ASR_CLI_NAME)),
-      asrModel: pick(p.asrModel, join(this.dataDir, 'asr', 'qwen3-asr-1.7b-q8_0.gguf')),
-      asrAligner: pick(p.asrAligner, join(this.dataDir, 'asr', 'qwen3-forced-aligner-0.6b-q8_0.gguf')),
-      whisperCli: pick(p.whisperCli, join(this.dataDir, 'asr', 'whisper-cli.exe')),
-      whisperGgml: pick(p.whisperGgml, join(this.dataDir, 'asr', 'ggml-large-v3.bin')),
-      modelsDir: this.shelf.dir,
+      cli: (s.paths?.uvr6Cli ?? '').trim(),
+      modelsDir: (s.paths?.uvr6ModelsDir ?? '').trim() || defaults.uvr6ModelsDir || '',
+      model: (s.uvr6Model ?? '').trim() || 'Kim Vocal 2',
+      method: s.uvr6Method ?? 'mdx',
+      karaokeModel: (s.uvr6KaraokeModel ?? '').trim() || 'UVR-MDX-NET Karaoke',
+      karaokeMethod: s.uvr6KaraokeMethod ?? 'mdx',
+      dereverbModel: (s.uvr6DereverbModel ?? '').trim() || 'UVR-DeEcho-DeReverb',
+      dereverbMethod: s.uvr6DereverbMethod ?? 'vr',
+      ensembleModels: Array.isArray(s.uvr6EnsembleModels) ? s.uvr6EnsembleModels : [],
+      ensembleAlgorithm: (s.uvr6EnsembleAlgorithm ?? '').trim() || 'Max Spec/Min Spec',
     };
   }
 
@@ -457,8 +540,9 @@ export class Studio {
       recipe,
       recipes: this.catalog.recipes,
       steps: this.catalog.steps,
+      stepSchema: STEP_SCHEMAS,
       models: [
-        ...this.catalog.models.map((m) => ({ ...m, files: undefined, msst: undefined, place: undefined, ...models.find((x) => x.id === m.id) })),
+        ...this.catalog.models.map((m) => ({ ...m, files: undefined, msst: undefined, place: undefined, shared: !!(m.msst && m.uvrDir), ...models.find((x) => x.id === m.id) })),
         {
           id: 'opentune-control',
           step: 'opentune',
@@ -466,7 +550,7 @@ export class Studio {
           note: '把跑调的音拉回准星（真改干声）；「一键准备」会跟着装，约 200 MB。想加它进链路就在高级设置里勾上。',
           license: 'MIT',
           installed: existsSync(join(this.dataDir, 'opentune', 'OpenTune.exe')),
-          bytes: 0,
+          bytes: OPENTUNE_FILES.reduce((n, f) => n + f.size, 0),
         },
       ],
       ...(await this.voiceState()),
@@ -475,7 +559,20 @@ export class Studio {
       asr: this.asrRoute(),
       tourSeen: this.settings().tourSeen === true,
       mirror: !!this.mirror,
-    pitchEngine: this.settings().pitchEngine ?? 'fcpe',
+    pitchEngine: this.settings().pitchEngine ?? 'rmvpe',
+    lyricsEngine: this.settings().lyricsEngine ?? 'auto',
+    separatorEngine: this.settings().separatorEngine ?? 'msst',
+    uvr6Model: this.settings().uvr6Model ?? 'Kim Vocal 2',
+    uvr6Method: this.settings().uvr6Method ?? 'mdx',
+    uvr6KaraokeModel: this.settings().uvr6KaraokeModel ?? 'UVR-MDX-NET Karaoke',
+    uvr6KaraokeMethod: this.settings().uvr6KaraokeMethod ?? 'mdx',
+    uvr6DereverbModel: this.settings().uvr6DereverbModel ?? 'UVR-DeEcho-DeReverb',
+    uvr6DereverbMethod: this.settings().uvr6DereverbMethod ?? 'vr',
+    uvr6EnsembleModels: Array.isArray(this.settings().uvr6EnsembleModels) ? this.settings().uvr6EnsembleModels : [],
+    uvr6EnsembleAlgorithm: this.settings().uvr6EnsembleAlgorithm ?? 'Max Spec/Min Spec',
+    uvrModels: (this.settings().separatorEngine ?? 'msst') === 'uvr6' ? await this.setup.listUvr6Models(this.pathDefaults().uvr6ModelsDir || '') : [],
+    harmonyMix: this.settings().harmonyMix ?? 0.4,
+    accompanimentMix: this.settings().accompanimentMix ?? 0.9,
     pretrainModel: this.settings().pretrainModel ?? 'ddsp6.3_6x512_10x2048',
     pretrain: this.setup.pretrainState(),
     // 最近切好的语料目录：训练页「选干声目录」默认停在这里，不用从盘符翻

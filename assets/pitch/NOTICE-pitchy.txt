@@ -1,0 +1,5 @@
+﻿Pitchy-Sing (optional, downloaded on demand)
+Model: https://huggingface.co/Scicom-intl/pitchy (folder sing/)
+Authors: Husein Zolkepli / Scicom-intl
+License: CC BY-NC 4.0 (non-commercial; teacher labels inherit RMVPE research-use clause)
+Bundled: only pitchy/*.py (inference code, ~18KB). The 19.6MB ONNX model + config.json are fetched by the model shelf only when the user chooses this extractor.

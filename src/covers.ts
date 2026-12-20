@@ -77,10 +77,11 @@ export class Covers {
   private async fetchQqCover(q: string, title: string, artist: string, durationSec?: number): Promise<Uint8Array | null> {
     const url = `https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=${encodeURIComponent(q)}&format=json&n=5&cr=1&p=1&new_json=1`;
     const j = (await fetch(url, { headers: { 'user-agent': UA, referer: 'https://y.qq.com/' }, signal: AbortSignal.timeout(8_000) }).then((r) => r.json())) as {
-      data?: { song?: { list?: { albummid?: string; album?: { mid?: string } }[] } };
+      data?: { song?: { list?: Array<{ albummid?: string; albumMid?: string; album?: { mid?: string } }> } };
     };
     for (const s of j.data?.song?.list ?? []) {
-      const mid = s.albummid || s.album?.mid;
+      // 2026-12-20：new_json=1 的 QQ 搜索把专辑 mid 叫 albumMid（驼峰），没有 albummid / album.mid；只认旧字段会一张封面都找不到（玲珑就是因此落回默认封面）
+      const mid = s.albummid || s.albumMid || s.album?.mid;
       if (!mid) continue;
       if (!this.isSameSong(String((s as { name?: string }).name ?? (s as { title?: string }).title ?? ''), String(((s as { singer?: { name?: string }[] }).singer ?? []).map((x) => x.name).join('/')), title, artist)) continue;
       // 时长对不上就是别的版本（现场/翻唱/加长版），跳过

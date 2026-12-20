@@ -45,17 +45,26 @@ export async function writeTelemetry(dataDir: string, next: TelemetryState): Pro
   await fs.writeFile(file(dataDir), JSON.stringify(next), 'utf8');
 }
 
-/** 同意过、且还没发过时，发这一次。失败不重试、不抛错。 */
-export async function reportInstallOnce(dataDir: string): Promise<{ sent: boolean; reason?: string }> {
-  const st = await readTelemetry(dataDir);
-  if (!st.enabled) return { sent: false, reason: 'disabled' };
-  if (st.sentAt) return { sent: false, reason: 'already' };
-  try {
-    const res = await fetch(ENDPOINT, { signal: AbortSignal.timeout(8000) });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    await writeTelemetry(dataDir, { ...st, sentAt: new Date().toISOString() });
-    return { sent: true };
-  } catch (e) {
-    return { sent: false, reason: String(e) };
-  }
+/** 同意过、且还没发过时，发这一次。失败不重试、不抛错。并发调用共用同一个 in-flight，避免 +2。 */
+let inflight: Map<string, Promise<{ sent: boolean; reason?: string }>> = new Map();
+export function reportInstallOnce(dataDir: string): Promise<{ sent: boolean; reason?: string }> {
+  const old = inflight.get(dataDir);
+  if (old) return old;
+  const p = (async () => {
+    const st = await readTelemetry(dataDir);
+    if (!st.enabled) return { sent: false, reason: 'disabled' };
+    if (st.sentAt) return { sent: false, reason: 'already' };
+    try {
+      const res = await fetch(ENDPOINT, { signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      // re-read before write: don't overwrite a user's enabled:false that arrived while fetching
+      const cur = await readTelemetry(dataDir);
+      if (cur.enabled && !cur.sentAt) await writeTelemetry(dataDir, { ...cur, sentAt: new Date().toISOString() });
+      return { sent: true };
+    } catch (e) {
+      return { sent: false, reason: String(e) };
+    }
+  })().finally(() => inflight.delete(dataDir));
+  inflight.set(dataDir, p);
+  return p;
 }

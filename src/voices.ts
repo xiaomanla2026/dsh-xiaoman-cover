@@ -5,6 +5,7 @@
  */
 
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -20,13 +21,20 @@ export interface Voice {
 }
 
 const ID = /^[\w.-]{1,60}$/;
+/** 这些名字是 voices/ 下的非音色目录（训练语料），绝不能被当音色删除/覆写 */
+const RESERVED = new Set(['train']);
 
 /** the voice directory must really live under the root directory: blocks ids like "..", ".", absolute paths. */
 function voicePath(root: string, id: string): string | null {
-  if (!ID.test(id) || id === '.' || id === '..') return null;
+  if (!ID.test(id) || id === '.' || id === '..' || RESERVED.has(id.toLowerCase())) return null;
   const p = resolve(root, id);
   const r = resolve(root);
   return p.startsWith(r + sep) ? p : null;
+}
+
+/** 已存在的音色目录必须真的有 voice.json + model.pth；新建上传不能写进保留/任意目录 */
+function isVoiceDir(dir: string): boolean {
+  return existsSync(join(dir, 'voice.json')) && existsSync(join(dir, 'model.pth'));
 }
 
 export class Voices {
@@ -48,8 +56,9 @@ export class Voices {
   }
 
   async get(id: string | null): Promise<Voice | null> {
+    if (!id) return null;
     const all = await this.list();
-    return all.find((v) => v.id === id) ?? all[0] ?? null;
+    return all.find((v) => v.id === id) ?? null;
   }
 
   private newId(name: string): string {
@@ -66,8 +75,11 @@ export class Voices {
     }
     const dir = voicePath(this.dir, vid);
     if (!dir) throw new Error('声音 id 不合法');
+    if (id && !isVoiceDir(dir)) throw new Error('只能给已有音色补传文件');
     await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, kind === 'model' ? 'model.pth' : 'model.index'), bytes);
+    const dest = join(dir, kind === 'model' ? 'model.pth' : 'model.index');
+    const tmp = dest + `.part-${process.pid}-${Date.now()}`;
+    await writeFile(tmp, bytes); await rename(tmp, dest);
     const metaFile = join(dir, 'voice.json');
     const meta = await readFile(metaFile, 'utf8').then(JSON.parse).catch(() => ({ name: name.replace(/\.(pth|index)$/i, ''), addedAt: Date.now() }));
     await writeFile(metaFile, JSON.stringify(meta, null, 2));
@@ -86,9 +98,10 @@ export class Voices {
     }
     const dir = voicePath(this.dir, vid);
     if (!dir) throw new Error('声音 id 不合法');
+    if (id && !isVoiceDir(dir)) throw new Error('只能给已有音色补传文件');
     await mkdir(dir, { recursive: true });
     const dest = join(dir, kind === 'model' ? 'model.pth' : 'model.index');
-    const tmp = dest + '.part';
+    const tmp = dest + `.part-${process.pid}-${Date.now()}`;
     let n = 0;
     try {
       const stream = Readable.fromWeb(body as Parameters<typeof Readable.fromWeb>[0]);
@@ -117,17 +130,27 @@ export class Voices {
     const vid = this.newId(name || basename(pth));
     const dir = join(this.dir, vid);
     await mkdir(dir, { recursive: true });
-    await copyFile(pth, join(dir, 'model.pth'));
+    const tmpModel = join(dir, `model.pth.part-${process.pid}-${Date.now()}`);
+    await copyFile(pth, tmpModel); await rename(tmpModel, join(dir, 'model.pth'));
     const folder = join(pth, '..');
+    const stem = basename(pth).replace(/\.pth?$/i, '');
     const idx = (await readdir(folder).catch(() => [] as string[])).filter((f) => /\.index$/i.test(f));
-    if (idx.length) await copyFile(join(folder, idx.length === 1 ? idx[0] : idx.find((f) => f.includes(basename(pth, '.pth'))) ?? idx[0]), join(dir, 'model.index'));
-    await writeFile(join(dir, 'voice.json'), JSON.stringify({ name: name || basename(pth, '.pth'), addedAt: Date.now() }, null, 2));
+    if (idx.length) {
+      const exact = idx.find((f) => f.toLowerCase() === `${stem}.index`.toLowerCase());
+      const match = exact ?? (idx.length === 1 ? idx[0] : idx.find((f) => f.toLowerCase().includes(stem.toLowerCase())));
+      if (!match) throw new Error('这个目录里有多个 .index，找不到与模型同名的那个');
+      const tmpIdx = join(dir, `model.index.part-${process.pid}-${Date.now()}`);
+      await copyFile(join(folder, match), tmpIdx); await rename(tmpIdx, join(dir, 'model.index'));
+    }
+    await writeFile(join(dir, 'voice.json'), JSON.stringify({ name: name || stem, addedAt: Date.now() }, null, 2));
     return vid;
   }
 
   async remove(id: string): Promise<void> {
     const p = voicePath(this.dir, id);
-    if (!p) return;
+    if (!p) throw new Error('声音 id 不合法');
+    // 只删真正的音色目录（有 voice.json + model.pth），绝不递归删 voices/train 这类语料目录
+    if (!isVoiceDir(p)) throw new Error('这个目录不是音色');
     await rm(p, { recursive: true, force: true });
   }
 

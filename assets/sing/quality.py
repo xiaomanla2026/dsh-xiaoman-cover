@@ -30,7 +30,8 @@ def measure(work: Path, f0: np.ndarray | None) -> dict:
     mix, voc = mix[:n], voc[:n]
     power = lambda d: 10 * np.log10(np.mean(10 ** (d / 10)))
     sing = voc > np.percentile(voc, 95) - 30
-    out = {"voiceDb": round(float(power(voc) - power(mix)), 1), "singingSec": round(float(sing.sum()) / 10, 1)}
+    voice_level = round(float(power(voc)), 1)
+    out = {"voiceDb": round(float(power(voc) - power(mix)), 1), "voiceLevelDb": voice_level, "singingSec": round(float(sing.sum()) / 10, 1)}
     if (work / "lead.wav").exists():
         lead = level_db(work / "lead.wav")[:n]
         out["leadLost"] = round(float(np.mean((lead - voc[:len(lead)])[sing[:len(lead)]] < -10)), 3)
@@ -53,6 +54,9 @@ MIN_PITCH_COVER = 0.3
 
 def verdict(m: dict, duration_sec: float) -> str | None:
     """Return a plain reason if learning collapsed (the plugin says it), or None if fine"""
+    # 全静音时 level_db 全是 -180dB：singingSec 会拉满、leadLost=0，必须用绝对电平直接拦
+    if m.get("voiceLevelDb", 0) < -55:
+        return f"分离出来的人声几乎是静音（{m.get('voiceLevelDb', -180)} dB），没有可学的演唱"
     share = m["singingSec"] / max(duration_sec, 1)
     if share < MIN_SING_SHARE:
         return f"人声和伴奏没分开，分出来的人声只占整首的 {share:.0%}，学出来大部分是走样的"

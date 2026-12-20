@@ -5,9 +5,10 @@
  */
 
 import { createHash } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
-import { copyFile, link, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { copyFile, link, mkdir, readdir, readFile, rename, rm, stat, unlink } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 export interface CatalogFile { name: string; size: number; sha256: string; sources: string[] }
 export interface CatalogModel {
@@ -19,6 +20,11 @@ export interface CatalogModel {
   /** runtime requirement beyond CUDA/ROCm, e.g. "flash-attn" */
   requires?: string;
   msst?: { type: string; config: string; checkpoint: string; stem?: string };
+  /** UVR6 models live under <models>/uvr6/<uvrDir>/ so one --models-dir works for the CLI */
+  uvrDir?: string;
+  /** what UVR6's CLI should receive when the user picks this row in the Models page */
+  uvr6Model?: string;
+  uvr6Method?: 'mdx' | 'vr' | 'demucs';
   /** where to put an extra copy after download (optional; no catalog entry uses it yet) */
   place?: Record<string, string>;
   files: CatalogFile[];
@@ -37,14 +43,13 @@ export interface RecipeUse {
   /** Voice conversion settings: infer_step and chunk length (seconds). */
   svc?: { step?: number; chunkSec?: number };
   pitch: boolean;
-  key: 'auto' | 'none' | number;
   /** run OpenTune auto-tuning on the dry vocal before conversion (optional step) */
   opentune?: boolean;
   /**
    * Custom pipeline: steps to run in order (ids in assets/steps.json).
    * If omitted, infer the default pipeline from the switches above; if given, use it as-is (a missing step simply doesn't run).
    */
-  steps?: Array<{ id: string; params?: Record<string, unknown> }>;
+  steps?: Array<{ id: string; params?: Record<string, unknown>; backend?: string }>;
 }
 
 export interface ModelStatus {
@@ -71,7 +76,42 @@ export class Shelf {
       const base = this.pretrain();
       return file ? join(base, file) : base;
     }
+    if (m.uvrDir) return join(this.dir, 'uvr6', m.uvrDir, file ?? '');
     return this.path(m.id, file);
+  }
+
+  /**
+   * Shared models carry both `msst` and `uvrDir`: MSST reads them from msst/pretrain (or an old models/<id> copy),
+   * UVR6 reads them from models/uvr6/<uvrDir>. Keep one hard-linked copy in both places (fall back to a copy on
+   * filesystems that cannot hard-link) so downloading once makes both engines see it.
+   */
+  private async ensureShared(m: CatalogModel): Promise<boolean> {
+    if (!m.msst || !m.uvrDir) return true;
+    const preDir = this.pretrain();
+    const weights = m.files.filter((f) => !/\.ya?ml$/i.test(f.name));
+    if (!weights.length) return true;
+    let all = true;
+    for (const f of weights) {
+      const pre = preDir ? join(preDir, f.name) : '';
+      const old = join(this.dir, m.id, f.name);
+      const uv = join(this.dir, 'uvr6', m.uvrDir, f.name);
+      const ok = async (p: string) => {
+        if (!p) return false;
+        const st = await stat(p).catch(() => null);
+        return !!st && st.size === f.size;
+      };
+      const linkOrCopy = async (src: string, dst: string) => {
+        try { await mkdir(dirname(dst), { recursive: true }); await link(src, dst); } catch { await copyFile(src, dst); }
+      };
+      let preOk = await ok(pre);
+      const oldOk = await ok(old);
+      let uvOk = await ok(uv);
+      if (!preOk && oldOk) { try { await linkOrCopy(old, pre); preOk = await ok(pre); } catch { /* fall through */ } }
+      if (!preOk && uvOk) { try { await linkOrCopy(uv, pre); preOk = await ok(pre); } catch { /* fall through */ } }
+      if (preOk && !uvOk) { try { await linkOrCopy(pre, uv); uvOk = await ok(uv); } catch { /* fall through */ } }
+      if (!preOk || !uvOk) all = false;
+    }
+    return all;
   }
 
   model(id: string): CatalogModel | undefined {
@@ -89,12 +129,15 @@ export class Shelf {
   async installed(id: string): Promise<boolean> {
     const m = this.model(id);
     if (!m) return false;
+    if (m.msst && m.uvrDir) return this.ensureShared(m);
     for (const f of m.files) {
       // the config yaml for separation models ships with the plugin (assets/msst/configs); only the weights are checked
       if (m.msst && /\.ya?ml$/i.test(f.name)) continue;
       // for separation weights prefer pretrain, but also accept older versions under models/<id>/
       const cands = m.msst && this.pretrain()
         ? [join(this.pretrain(), f.name), join(this.dir, id, f.name)]
+        : m.uvrDir
+        ? [join(this.dir, 'uvr6', m.uvrDir, f.name)]
         : [join(this.dir, id, f.name)];
       let hit = false;
       for (const p of cands) {
@@ -129,11 +172,16 @@ export class Shelf {
     const total = this.bytes(id);
     let base = 0;
     try {
-      await mkdir(m.msst && this.pretrain() ? this.pretrain() : this.path(id), { recursive: true });
+      await mkdir(m.msst && this.pretrain() ? this.pretrain() : m.uvrDir ? join(this.dir, 'uvr6', m.uvrDir) : this.path(id), { recursive: true });
       for (const f of m.files) {
         const target = this.target(m, f.name);
         const st = await stat(target).catch(() => null);
         if (st?.size === f.size) { base += f.size; continue; }
+        // 共享模型（msst + uvr6）的 yaml 配置随 MSST 代码一起放在 configs/，不用再从 HF 重下
+        if (m.msst && m.uvrDir && /\.ya?ml$/i.test(f.name) && existsSync(join(dirname(this.pretrain()), 'configs', f.name))) {
+          base += f.size;
+          continue;
+        }
         const sources = f.sources.map((s) => s.replace('{mirror}', mirror.replace(/\/$/, ''))).filter((s) => !s.startsWith('{') && !(s.startsWith('/') && !mirror));
         let lastErr = '没有能用的下载地址（国内镜像还没配置）';
         let ok = false;
@@ -149,6 +197,7 @@ export class Shelf {
         if (!ok) throw new Error(lastErr);
         base += f.size;
       }
+      if (m.msst && m.uvrDir) await this.ensureShared(m);
     } catch (err) {
       this.errors.set(id, (err as Error).message);
       throw err;
@@ -161,9 +210,29 @@ export class Shelf {
   /** resume the next file, computing sha256 while downloading; delete and retry if it doesn't match */
   private async fetchFile(url: string, target: string, f: CatalogFile, progress: (done: number) => void): Promise<void> {
     const part = `${target}.part`;
-    const hash = createHash('sha256');
     let have = (await stat(part).catch(() => null))?.size ?? 0;
     if (have > f.size) { await unlink(part).catch(() => {}); have = 0; }
+    // 大文件走系统 curl 多连接分片：Node fetch 在 Windows 上单连接常常只有 0.x MB/s
+    if (f.size >= 64 * 1024 * 1024) {
+      const done = await this.fetchFileParallel(url, target, part, f, have, progress);
+      if (done) return;
+    }
+    // 小文件或并行失败：先用系统 curl 单连接（可续传），比 Node fetch 稳
+    if (have < f.size && await this.curlToPart(url, part, have, progress)) {
+      const got = await stat(part).catch(() => null);
+      if (got && got.size === f.size) {
+        if (f.sha256 && (await sha256(part)) !== f.sha256) {
+          await unlink(part).catch(() => {});
+          throw new Error('校验不对（文件内容和预期的不一样）');
+        }
+        progress(f.size);
+        await rename(part, target);
+        return;
+      }
+    }
+    have = (await stat(part).catch(() => null))?.size ?? 0;
+    if (have > f.size) { await unlink(part).catch(() => {}); have = 0; }
+    const hash = createHash('sha256');
     if (have > 0) {
       // resume: first fold the already-downloaded part into sha256
       await new Promise<void>((resolve, reject) => createReadStream(part).on('data', (c) => hash.update(c)).on('end', resolve).on('error', reject));
@@ -219,6 +288,117 @@ export class Shelf {
     await rename(part, target);
   }
 
+  /** Multi-range curl download for big model files; supports continuing an existing .part (as byte 0..have-1). Returns false when curl is unavailable/fails so caller falls back to the single-stream fetch. */
+  private async fetchFileParallel(url: string, target: string, part: string, f: CatalogFile, have: number, progress: (done: number) => void): Promise<boolean> {
+    const remaining = f.size - have;
+    if (remaining <= 0) return false;
+    const n = Math.min(6, Math.max(2, Math.ceil(f.size / (128 * 1024 * 1024))));
+    const size = Math.ceil(remaining / n);
+    const chunks: Array<{ file: string; a: number; b: number }> = [];
+    for (let i = 0; i < n; i++) {
+      const a = have + i * size;
+      const b = Math.min(f.size - 1, (i + 1) * size - 1);
+      if (a > b) break;
+      const file = `${part}.chunk.${i}`;
+      await rm(file, { force: true }).catch(() => {});
+      chunks.push({ file, a, b });
+    }
+    if (!chunks.length) return false;
+    const cleanup = async () => {
+      await Promise.all(chunks.map((c) => rm(c.file, { force: true }).catch(() => '')));
+      await rm(`${part}.join`, { force: true }).catch(() => {});
+    };
+    try {
+      const jobs = chunks.map((c) => new Promise<boolean>((resolve) => {
+        const ch = spawn('curl', [
+          // 2026-12-19: 分片 curl 原来没低速超时，镜像对 Range 请求挂住会永远等；60 秒没速度就失败并回退单线程
+          '-L', '--fail', '--retry', '3', '--retry-delay', '2', '--retry-all-errors', '--connect-timeout', '20',
+          '--speed-limit', '50000', '--speed-time', '60',
+          '-s', '-r', `${c.a}-${c.b}`, '-o', c.file, url,
+        ], { windowsHide: true, stdio: 'ignore' });
+        ch.on('error', () => resolve(false));
+        ch.on('close', (code) => resolve(code === 0));
+      }));
+      let last = 0;
+      const timer = setInterval(() => {
+        if (Date.now() - last < 350) return;
+        last = Date.now();
+        void (async () => {
+          let done = have;
+          for (const c of chunks) {
+            const st = await stat(c.file).catch(() => null);
+            if (st) done += Math.min(st.size, c.b - c.a + 1);
+          }
+          progress(Math.min(f.size, done));
+        })();
+      }, 350);
+      let oks: boolean[];
+      try { oks = await Promise.all(jobs); } finally { clearInterval(timer); }
+      if (!oks.every(Boolean)) {
+        await cleanup();
+        return false;
+      }
+      const joinFile = `${part}.join`;
+      const out = createWriteStream(joinFile);
+      const append = (file: string) => new Promise<void>((resolve, reject) => {
+        const rs = createReadStream(file);
+        rs.on('error', reject);
+        rs.on('end', resolve);
+        rs.pipe(out, { end: false });
+      });
+      try {
+        if (have > 0) await append(part);
+        for (const c of chunks) await append(c.file);
+      } finally {
+        await new Promise<void>((r) => out.end(r));
+      }
+      const st = await stat(joinFile).catch(() => null);
+      if (!st || st.size !== f.size) {
+        await cleanup();
+        return false;
+      }
+      if (f.sha256) {
+        const sha = await sha256(joinFile);
+        if (sha !== f.sha256) {
+          await cleanup();
+          throw new Error('校验不对（文件内容和预期的不一样）');
+        }
+      }
+      progress(f.size);
+      await rename(joinFile, part);
+      await rename(part, target);
+      await Promise.all(chunks.map((c) => rm(c.file, { force: true }).catch(() => '')));
+      return true;
+    } catch (err) {
+      await cleanup();
+      if ((err as Error).message?.startsWith('校验不对')) throw err;
+      return false;
+    }
+  }
+
+  /** Single-stream curl download into .part (resume when have > 0). Returns false when curl is unavailable or fails. */
+  private async curlToPart(url: string, part: string, have: number, progress: (done: number) => void): Promise<boolean> {
+    const args = [
+      '-L', '--fail', '--retry', '3', '--retry-delay', '2', '--retry-all-errors',
+      '--connect-timeout', '20', '--speed-limit', '50000', '--speed-time', '60',
+      ...(have > 0 ? ['-C', '-'] : []),
+      '-s', '-o', part, url,
+    ];
+    const ok = await new Promise<boolean>((resolve) => {
+      const ch = spawn('curl', args, { windowsHide: true, stdio: 'ignore' });
+      let last = 0;
+      const timer = setInterval(() => {
+        if (Date.now() - last < 350) return;
+        last = Date.now();
+        void stat(part).then((st) => { if (st) progress(st.size); }).catch(() => {});
+      }, 350);
+      ch.on('error', () => { clearInterval(timer); resolve(false); });
+      ch.on('close', (code) => { clearInterval(timer); resolve(code === 0); });
+    });
+    const st = await stat(part).catch(() => null);
+    return ok && !!st && st.size > 0;
+  }
+
   /** import from files already on the computer: look in these directories (three levels deep) by filename and size; link/copy over when sha256 matches. Returns which models were imported */
   async importFrom(dirs: string[]): Promise<string[]> {
     const found = new Map<string, string>(); // "name|size" → path
@@ -244,8 +424,10 @@ export class Shelf {
         if (m.files[i].sha256 && (await sha256(hits[i]!)) !== m.files[i].sha256) ok = false;
       }
       if (!ok) continue;
-      await mkdir(m.msst && this.pretrain() ? this.pretrain() : this.path(m.id), { recursive: true });
+      // 和 target() 用同一套目标目录：仅 UVR6 模型（uvrDir、无 msst）放 models/uvr6/<uvrDir>/，不能只建 models/<id>/
+      await mkdir(m.msst && this.pretrain() ? this.pretrain() : m.uvrDir ? join(this.dir, 'uvr6', m.uvrDir) : this.path(m.id), { recursive: true });
       for (let i = 0; i < m.files.length; i++) await linkOrCopy(hits[i]!, this.target(m, m.files[i].name));
+      if (m.msst && m.uvrDir) await this.ensureShared(m).catch(() => false);
       done.push(m.id);
     }
     this.onChange();
@@ -272,8 +454,4 @@ export async function linkOrCopy(from: string, to: string): Promise<void> {
 
 export async function loadCatalog(file: string): Promise<Catalog> {
   return JSON.parse(await readFile(file, 'utf8')) as Catalog;
-}
-
-export async function writeJson(file: string, value: unknown): Promise<void> {
-  await writeFile(file, JSON.stringify(value, null, 2));
 }

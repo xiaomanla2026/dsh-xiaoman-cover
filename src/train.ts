@@ -9,6 +9,8 @@
  * Only one at a time (there is only one GPU), queued.
  */
 import { spawn } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
+import { sep as pathSep } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { PRETRAIN_PACKS } from './setup.js';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -83,6 +85,8 @@ export class Trainer {
   private running = false;
   /** 正在跑的训练/预处理进程，取消时用 */
   private child: ChildProcess | null = null;
+  private activeJob: TrainJob | null = null;
+  private cancelled = new Set<string>();
 
   constructor(private readonly opts: TrainerOptions) {
     // the last training was interrupted by a restart: mark the stuck task, so the page doesn't show "training" forever
@@ -94,24 +98,8 @@ export class Trainer {
             ? { ...j, state: 'failed' as const, label: '上次训练被打断了' }
             : j,
         );
-        // 失败记录但 exp/<name>/ 里已经有更大步数的模型：多半是后来续训或在插件外跑完了，
-        // 按磁盘上的事实标成 done，别让页面一直挂着「没练成」
-        let reconciled = false;
-        for (const j of this.jobs) {
-          if (j.state !== 'failed') continue;
-          try {
-            const dir = join(opts.svcDir, 'exp', j.name);
-            if (!existsSync(dir)) continue;
-            let best = j.step ?? 0;
-            let bestName = '';
-            for (const file of readdirSync(dir)) {
-              const m = /^model_(\d+)\.pt$/.exec(file);
-              if (m && Number(m[1]) > best) { best = Number(m[1]); bestName = file; }
-            }
-            if (bestName) { j.state = 'done'; j.step = best; j.label = '练好了：' + bestName; reconciled = true; }
-          } catch { /* 读不了目录就保持原样 */ }
-        }
-        if (reconciled) this.save();
+        // 不再凭「exp 里有 model_N.pt」就把所有失败/中断任务标成 done：那只是磁盘上的旧模型或另一包底模，
+        // 会产生「被标已取消的任务又变成练好了」和覆盖正在训练的状态。只有正常退出码 0 才在 run() 里标 done。
       }
     } catch { /* no history file */ }
   }
@@ -141,7 +129,11 @@ export class Trainer {
       }
       name = `voice-${n}`;
     }
-    name = name.replace(/[^\w\u4e00-\u9fa5.-]+/g, '-');
+    name = name.replace(/[^\w\u4e00-\u9fa5.-]+/g, '-').replace(/^\.+|\.+$/g, '');
+    if (!name || name === '.' || name === '..' || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name)) throw new Error('模型名不合法（不能是 . / .. 或系统保留名）');
+    const baseRoot = root ? resolve(root) : resolve(this.opts.svcDir, 'exp');
+    const jobDir = resolve(baseRoot, name);
+    if (!jobDir.startsWith(baseRoot + pathSep)) throw new Error('模型保存位置不合法');
     const job: TrainJob = {
       id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
       name,
@@ -149,7 +141,7 @@ export class Trainer {
       state: 'queued',
       label: '排队中',
       tail: [],
-      dir: root ? join(resolve(root), name) : join(this.opts.svcDir, 'exp', name),
+      dir: jobDir,
       startedAt: Date.now(),
       updatedAt: Date.now(),
     };
@@ -165,17 +157,22 @@ export class Trainer {
     // 插件重启后，正在跑的训练会变成孤儿进程：本进程不再更新它，但 python 还在写日志。
     // 这里按日志文件的修改时间判断它是不是还活着，活着就恢复状态并把日志尾部补回来。
     for (const j of this.jobs) {
-      if (j.state !== 'failed' || j.label !== '上次训练被打断了') continue;
+      const orphanCandidate = j.label === '上次训练被打断了' || j.label === '插件重启过，但训练进程还在跑';
+      if (!orphanCandidate) continue;
       let newest = 0;
       let newestPath = '';
       for (const name of ['train.log', 'preprocess.log']) {
         const p = join(j.dir, name);
         try { const m = statSync(p).mtimeMs; if (m > newest) { newest = m; newestPath = p; } } catch { /* 还没写过 */ }
       }
-      if (!newest || Date.now() - newest > 180000) continue;
-      j.state = newestPath.endsWith('train.log') ? 'training' : 'preparing';
-      j.label = '插件重启过，但训练进程还在跑';
-      try { j.tail = readFileSync(newestPath, 'utf8').split(/\r?\n/).filter(Boolean).slice(-12); } catch { /* 读不到就算了 */ }
+      if (newest && Date.now() - newest <= 180000) {
+        j.state = newestPath.endsWith('train.log') ? 'training' : 'preparing';
+        j.label = '插件重启过，但训练进程还在跑';
+        try { j.tail = readFileSync(newestPath, 'utf8').split(/\r?\n/).filter(Boolean).slice(-12); } catch { /* 读不到就算了 */ }
+      } else if (j.state === 'training' || j.state === 'preparing') {
+        // 日志已经超过 3 分钟没动：恢复成可重试的中断状态，不能永久卡在「还在跑」
+        j.state = 'failed'; j.label = '上次训练被打断了'; j.reason = '插件重启过，训练进程已不在或已结束；要续训请重新开始';
+      }
     }
     return { jobs: this.jobs.slice(-10) };
   }
@@ -194,7 +191,9 @@ export class Trainer {
   private async run(job: TrainJob, epochs: number, f0Min: number, f0Max: number): Promise<void> {
     try {
       while (this.running) await sleep(3000);
+      if (this.cancelled.has(job.id)) return;
       this.running = true;
+      this.activeJob = job;
       this.patch(job, { state: 'preparing', label: '准备数据' });
       try {
         const svc = this.opts.svcDir;
@@ -216,7 +215,7 @@ export class Trainer {
         const cut = Math.max(1, Math.floor(wavs.length * 0.9));
         for (let i = 0; i < wavs.length; i += 1) {
           const src = wavs[i]!;
-          const dst = join(i < cut ? trainDir : valDir, basename(src));
+          const dst = join(i < cut ? trainDir : valDir, `${String(i + 1).padStart(4, '0')}-${basename(src)}`);
           try {
             // hard link on the same disk to save space; fall back to copying across disks
             await link(src, dst).catch(() => copyFile(src, dst));
@@ -230,7 +229,7 @@ export class Trainer {
         let cfg = patchYaml(tpl, {
           train_path: 'data/train',
           valid_path: 'data/val',
-          expdir: `exp/${job.name}`,
+          expdir: job.dir.replace(/\\/g, '/'),
           device: `'${this.opts.device?.() ?? 'cuda'}'`,
           infer_step: '25',
         });
@@ -249,9 +248,17 @@ export class Trainer {
     // 没有底模就照旧从零训（几分钟语料从零训会出尾音噪音，装底模那步就是为这个）。
     const baseModel = join(svc, 'pretrain', `${pack.id}.pt`);
     const seed = join(cfgDir, 'model_0.pt');
+    const seedPackFile = join(cfgDir, '.seed-pack');
+    let oldPack = '';
+    try { oldPack = readFileSync(seedPackFile, 'utf8').trim(); } catch { /* old job */ }
+    if (existsSync(seed) && oldPack !== pack.id) {
+      // 上一次选了别的底模包留下的 model_0.pt：结构/形状不同，不能拿 strict=False 硬加载
+      rmSync(seed, { force: true });
+    }
     if (existsSync(baseModel) && !existsSync(seed)) {
       try {
         await link(baseModel, seed).catch(() => copyFile(baseModel, seed));
+        writeFileSync(seedPackFile, pack.id);
         job.baseline = [...(job.baseline ?? []), 'model_0.pt'];
       } catch { /* 没拷上就退回零训，不拦训练 */ }
     }
@@ -274,6 +281,15 @@ export class Trainer {
             writeFileSync(utilPath, src.replace('open(path_config, "r")', 'open(path_config, "r", encoding="utf-8")'));
           }
         } catch { /* 改不了也不拦训练 */ }
+        // 官方 DDSP-SVC 6.3 的 fcpe 分支原来没把 f0_min/f0_max 传给 torchfcpe，页面设的音高范围等于没用。
+        // 训练前幂等打补丁（只改我们生成的 engine/svc 目录里的官方源码副本）
+        try {
+          const vocPath = join(svc, 'ddsp', 'vocoder.py');
+          const src = readFileSync(vocPath, 'utf8');
+          const oldCall = 'f0 = self.fcpe(_audio, sr=self.sample_rate, decoder_mode="local_argmax", threshold=0.006)';
+          const newCall = 'f0 = self.fcpe.infer(_audio, sr=self.sample_rate, f0_min=self.f0_min, f0_max=self.f0_max, decoder_mode="local_argmax", threshold=0.006)';
+          if (src.includes(oldCall)) writeFileSync(vocPath, src.replace(oldCall, newCall));
+        } catch { /* 改不了也不拦训练 */ }
         // 3) preprocessing
         this.patch(job, { state: 'preparing', label: `预处理（${wavs.length} 段）` });
         const preLog = join(cfgDir, 'preprocess.log');
@@ -282,10 +298,11 @@ export class Trainer {
           preLog,
           job,
         );
+        if (this.cancelled.has(job.id)) return;
         if (pre !== 0) throw new Error(`预处理失败（退出码 ${pre}），看 ${preLog}`);
         // 4) training
         // 先算出总步数，页面才能显示进度条和预计剩余
-        const stepsPerEpoch = Math.max(1, Math.ceil(cut / 30));
+        const stepsPerEpoch = Math.max(1, Math.ceil(cut / batch)); // actual batch size depends on model size (30/48/64)
         this.patch(job, { state: 'training', label: '训练中', step: 0, steps: stepsPerEpoch * epochs, trainStartedAt: Date.now() });
         const trainLog = join(cfgDir, 'train.log');
         const code = await this.spawnLog(
@@ -293,6 +310,7 @@ export class Trainer {
           trainLog,
           job,
         );
+        if (this.cancelled.has(job.id)) return;
         if (code !== 0) throw new Error(`训练进程退出（码 ${code}），看 ${trainLog}`);
         // 5) wrap up: the latest model_*.pt
         const ckpt = this.latestCkpt(cfgDir, job.baseline);
@@ -303,10 +321,12 @@ export class Trainer {
         if (ckpt) this.onDone?.(ckpt);
       } finally {
         this.running = false;
+        if (this.activeJob === job) this.activeJob = null;
       }
     } catch (err) {
-      this.patch(job, { state: 'failed', label: '没练成', reason: (err as Error).message.slice(-300) });
+      if (!this.cancelled.has(job.id)) this.patch(job, { state: 'failed', label: '没练成', reason: (err as Error).message.slice(-300) });
       this.running = false;
+      if (this.activeJob === job) this.activeJob = null;
     }
   }
 
@@ -330,9 +350,11 @@ export class Trainer {
         windowsHide: true,
       });
       let buffer = '';
+      const decoder = new StringDecoder('utf8');
       const feed = (buf: Buffer) => {
         out.write(buf);
-        buffer += buf.toString('utf8');
+        if (this.cancelled.has(job.id) || job.state === 'failed') return; // 已取消/已结束：晚到的子进程输出不能覆盖状态标签
+        buffer += decoder.write(buf);
         const lines = buffer.split(/\r?\n/);
         buffer = lines.pop() ?? '';
         const done = lines.filter(Boolean);
@@ -348,23 +370,26 @@ export class Trainer {
         }
       };
       this.child = child;
+      const killTree = () => { try { if (process.platform === 'win32' && child.pid) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); else child.kill(); } catch { try { child.kill(); } catch { /* gone */ } } };
       child.stdout?.on('data', feed);
       child.stderr?.on('data', feed);
       // failing to write the log file (disk full/locked) must not crash the host, and training must stop
       out.on('error', (e) => {
         this.patch(job, { tail: ['日志写不进去：' + (e as Error).message] });
-        try { child.kill(); } catch { /* already exited */ }
+        killTree();
         finish(-3);
       });
       // training can take tens of minutes, but not forever: stop after 6 hours
       timer = setTimeout(() => {
-        try { child.kill(); } catch { /* already exited */ }
+        killTree();
         finish(-2);
       }, 6 * 3600_000);
       child.on('error', () => finish(-1));
       child.on('close', (code) => {
-        if (buffer.trim()) feed(Buffer.from(buffer + '\n')); // don't lose the last half line
-        this.child = null;
+        const rest = decoder.end();
+        if (rest) buffer += rest;
+        if (buffer.trim()) { out.write(buffer + '\n'); buffer = ''; } // don't lose the last half line
+        if (this.child === child) this.child = null;
         finish(code ?? -1);
       });
     });
@@ -378,18 +403,23 @@ export class Trainer {
   }
 
   private labelFromLog(line: string): string {
-    const m = /(?:Epoch|epoch|step|Step)[^\d]*(\d+)/.exec(line);
+    const m = /step[:\s]+(\d+)/i.exec(line) ?? /epoch[^\d]*(\d+)/i.exec(line);
     return m ? `训练中：${m[0].trim()}` : '训练中';
   }
 
   /** 用户取消训练：杀掉当前进程，页面标成已取消 */
   stop(): boolean {
-    if (!this.child) return false;
-    try { this.child.kill(); } catch { /* 已经退出 */ }
-    const job = this.jobs[this.jobs.length - 1];
-    if (job && (job.state === 'training' || job.state === 'preparing' || job.state === 'queued')) {
-      this.patch(job, { state: 'failed', label: '已取消', reason: '你自己取消的' });
+    const job = this.activeJob ?? this.active;
+    if (!job) return false;
+    this.cancelled.add(job.id);
+    const child = this.child;
+    if (child) {
+      try {
+        if (process.platform === 'win32' && child.pid) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+        else child.kill();
+      } catch { try { child.kill(); } catch { /* 已经退出 */ } }
     }
+    this.patch(job, { state: 'failed', label: '已取消', reason: '你自己取消的' });
     return true;
   }
 

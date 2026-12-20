@@ -13,8 +13,10 @@ Write the JSON summary (how much matched) to stdout as the last line.
 
 import argparse
 import json
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 import librosa
@@ -28,7 +30,7 @@ def lines_of(text: str) -> list[str]:
     out = []
     for raw in text.splitlines():
         words = re.sub(r"\[[^\]]*\]", "", raw).strip()
-        if not words or re.match(r"^[^:：]{1,10}\s*[:：]", words):   # credit lines such as lyricist, composer, arranger
+        if not words or L.is_credit(words):   # credit lines such as lyricist, composer, arranger
             continue
         out.append(words)
     return out
@@ -46,7 +48,9 @@ def main() -> None:
         lrc = L.get(f"{L.API}/song/lyric?id={a.netease}&lv=1&tv=-1").get("lrc", {}).get("lyric", "")
         source = {"netease": a.netease}
     elif a.text:
-        lrc = Path(a.text).read_text(encoding="utf-8")
+        raw = Path(a.text).read_bytes()
+        try: lrc = raw.decode("utf-8-sig")
+        except UnicodeDecodeError: lrc = raw.decode("gbk", errors="replace")
         source = {"text": True}
     else:
         sys.exit("要 --netease 或 --text")
@@ -84,7 +88,10 @@ def main() -> None:
     if not bak.exists():
         bak.write_text(json.dumps(song, ensure_ascii=False), encoding="utf-8")
     song["lyrics"], song["lyricsFrom"] = lyr, report
-    song_file.write_text(json.dumps(song, ensure_ascii=False), encoding="utf-8")
+    # atomic replace: song.json 可能同时被补歌词/修音读或写，不能留半截
+    tmp = song_file.with_name(f"song.json.tmp-{os.getpid()}")
+    tmp.write_text(json.dumps(song, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, song_file)
     print(json.dumps(report, ensure_ascii=False), flush=True)
 
 

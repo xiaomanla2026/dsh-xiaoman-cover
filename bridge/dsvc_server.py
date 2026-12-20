@@ -50,6 +50,13 @@ F0MAX = float(os.environ.get("DSVC_F0MAX", "1100"))
 PORT = int(os.environ.get("DSVC_PORT", "6844"))
 
 app = Flask(__name__)
+ENGINE_TOKEN = os.environ.get("SVC_ENGINE_TOKEN", "")
+
+
+@app.before_request
+def svc_token_guard():
+    if ENGINE_TOKEN and request.headers.get("x-svc-token") != ENGINE_TOKEN:
+        return {"error": "unauthorized"}, 401
 
 print(f"[dsvc-server] loading {CKPT} f0={PITCH} ...", flush=True)
 model = DiffusionSVC(device="cuda")

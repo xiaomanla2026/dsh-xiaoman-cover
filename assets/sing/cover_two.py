@@ -15,6 +15,7 @@ The plugin spawns this in the background and polls <outdir>/status.json:
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -50,24 +51,38 @@ def run(cmd: list, cwd: str | None = None) -> str:
     return p.stdout
 
 
+tmp = None
 try:
     status("running", "统一音频格式")
     tmp = Path(tempfile.mkdtemp(prefix="two-track-"))
     vocal = tmp / "vocal.wav"
     inst = tmp / "inst.wav"
     run(["ffmpeg", "-v", "error", "-y", "-i", a.vocals, "-ac", "2", "-ar", "44100", str(vocal)])
-    run(["ffmpeg", "-v", "error", "-y", "-i", a.inst, "-ac", "2", "-ar", "44100", str(inst)])
+    # 伴奏和人声一起移调（原来只给 svc_convert --key，伴奏没动，人声伴奏差 key 个半音）
+    inst_af = []
+    if a.key:
+        ratio = 2 ** (a.key / 12.0)
+        inst_af = ["-af", f"asetrate=44100*{ratio:.8f},aresample=44100,atempo={1/ratio:.8f}"]
+    run(["ffmpeg", "-v", "error", "-y", "-i", a.inst, *inst_af, "-ac", "2", "-ar", "44100", str(inst)])
 
     status("running", "换成她的声音")
     cover = tmp / "cover.wav"
-    run([sys.executable, str(SING / "svc_convert.py"), "--input", str(vocal), "--output", str(cover), "--key", str(a.key)])
+    out_conv = run([sys.executable, str(SING / "svc_convert.py"), "--input", str(vocal), "--output", str(cover), "--key", str(a.key)])
+    conv = {}
+    for line in reversed(out_conv.splitlines()):
+        if line.strip().startswith("{"):
+            try: conv = json.loads(line); break
+            except Exception: pass
+    engine = conv.get("engine") or "unknown"
+    if engine != "dsvc":
+        raise RuntimeError("换声桥不可用，没换成她的声音" + ("（输出是原唱）" if engine == "passthrough" else "（" + engine + "）"))
 
     status("running", "混音")
     mp3 = out / "mix.mp3"
     graph = (
         "[0:a]aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo[v];"
         "[1:a]volume=0.6[b];"
-        "[v][b]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[m]"
+        "[v][b]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]"
     )
     run(["ffmpeg", "-v", "error", "-y", "-i", str(cover), "-i", str(inst), "-filter_complex", graph, "-map", "[m]", "-c:a", "libmp3lame", "-q:a", "2", str(mp3)])
 
@@ -80,7 +95,7 @@ try:
         "source": "two-track",
         "durationSec": 0,
         "keyShift": a.key,
-        "voiceEngine": "dsvc",
+        "voiceEngine": engine,
         "steps": ["convert", "mix"],
         "learnedAt": int(time.time() * 1000),
     }
@@ -91,3 +106,6 @@ except Exception as err:  # noqa: BLE001 — the plugin only needs the reason, t
     status("failed", "没换成", str(err))
     sys.stderr.write(str(err) + "\n")
     sys.exit(1)
+finally:
+    if tmp is not None:
+        shutil.rmtree(tmp, ignore_errors=True)

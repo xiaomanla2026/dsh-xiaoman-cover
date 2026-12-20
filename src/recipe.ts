@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { type Catalog, type RecipeUse, type Shelf } from './shelf';
 import type { Setup } from './setup';
 import type { Voice } from './voices';
-import type { ToolPaths } from './index';
+import type { ToolPaths } from './paths';
+import { STEP_SCHEMA_BY_ID, type StepParamDef, type StepParamValue, type StepSchema } from './stepSchema';
 
 export interface RecipeChoice {
   /** built-in recipe id, or custom */
@@ -31,7 +32,104 @@ export function modelsFor(use: RecipeUse): string[] {
 }
 
 /** ids of the execution steps (kept in sync with assets/steps.json and STEP_IDS in prepare.py) */
-const KNOWN_STEPS = new Set(['load', 'separate', 'karaoke', 'dereverb', 'opentune', 'lyrics', 'pitch', 'key', 'convert', 'analyze', 'mix', 'denoise', 'deess', 'enhance', 'loudnorm']);
+const KNOWN_STEPS = new Set(['load', 'separate', 'karaoke', 'dereverb', 'opentune', 'lyrics', 'pitch', 'convert', 'analyze', 'mix', 'denoise', 'deess', 'enhance', 'loudnorm']);
+
+/** (stepId, 参数键) → cfg 键路径；与 pipeline.py 的 apply_step_params_to_cfg 一一对应。 */
+export const STEP_PARAM_MAP: Record<string, Record<string, string>> = {
+  load: { maxSec: 'maxSec' },
+  pitch: {
+    toleranceCents: 'pitchParams.tuning.toleranceCents',
+    strength: 'pitchParams.tuning.strength',
+    maxCorrectionCents: 'pitchParams.tuning.maxCorrectionCents',
+    preserveVibrato: 'pitchParams.tuning.preserveVibrato',
+  },
+  convert: { step: 'svc.step', chunkSec: 'svc.chunkSec' },
+  mix: { harmonyMix: 'harmonyMix', accompanimentMix: 'accompanimentMix' },
+  denoise: { nf: 'denoiseNf' },
+  deess: { intensity: 'deessIntensity' },
+  enhance: { highpassHz: 'enhanceParams.highpassHz', presenceGainDb: 'enhanceParams.presenceGainDb', compressorRatio: 'enhanceParams.compressorRatio' },
+  loudnorm: { I: 'loudnormParams.I', TP: 'loudnormParams.TP', LRA: 'loudnormParams.LRA' },
+};
+
+/** 旧版自定义配方里用 params 直接覆盖 cfg 的 4 个键：继续由 prepare.py 提升，不算工作流参数 */
+const LEGACY_LIFT_KEYS = new Set(['separator', 'karaoke', 'dereverb', 'whisperModel']);
+
+export type StepChainEntry = { id: string; params?: Record<string, StepParamValue>; backend?: string };
+
+function coerceParam(schema: StepSchema, def: StepParamDef, value: unknown): StepParamValue {
+  const where = `步骤「${schema.name}」的参数「${def.label}」（${def.key}）`;
+  if (def.type === 'number') {
+    if (typeof value === 'boolean') throw new Error(`${where}要是数字`);
+    let v: number;
+    if (typeof value === 'number') v = value;
+    else if (typeof value === 'string' && value.trim() !== '') v = Number(value);
+    else throw new Error(`${where}要是数字`);
+    if (!Number.isFinite(v)) throw new Error(`${where}要是有限数字`);
+    if (def.min !== undefined) v = Math.max(def.min, v);
+    if (def.max !== undefined) v = Math.min(def.max, v);
+    return v;
+  }
+  if (def.type === 'switch') {
+    if (typeof value !== 'boolean') throw new Error(`${where}要是 true/false`);
+    return value;
+  }
+  if (def.type === 'select') {
+    const opts = (def.options ?? []).map((o) => o.value);
+    if (!opts.includes(String(value))) throw new Error(`${where}只能是：${opts.join('、')}`);
+    return String(value);
+  }
+  return String(value);
+}
+
+/**
+ * 白名单 + 类型 + 范围 clamp（与 pipeline.py normalize_step_params 一致）：
+ * 只返回显式设置的合法参数；未知键/类型错抛中文错误；超范围钳到 min/max。
+ */
+export function validateStepParams(stepId: string, raw: unknown): Record<string, StepParamValue> {
+  const schema = STEP_SCHEMA_BY_ID[stepId];
+  if (!schema) throw new Error(`链路里有不认识的步骤：${stepId}`);
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`步骤「${schema.name}」的参数要是对象`);
+  const defs = new Map(schema.params.map((p) => [p.key, p]));
+  const out: Record<string, StepParamValue> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (LEGACY_LIFT_KEYS.has(key)) continue;
+    if (value === undefined) continue;
+    const def = defs.get(key);
+    if (!def) throw new Error(`步骤「${schema.name}」没有参数「${key}」`);
+    out[key] = coerceParam(schema, def, value);
+  }
+  return out;
+}
+
+/** 校验并规范化一份配方：steps 的 params clamp、空 params 去掉；旧配方（没有 steps）原样浅拷贝。 */
+export function normalizeUse(use: RecipeUse): RecipeUse {
+  if (!use.steps?.length) return { ...use };
+  return { ...use, steps: chainOf(use) };
+}
+
+function setPath(obj: Record<string, unknown>, path: string, value: unknown): void {
+  const keys = path.split('.');
+  let cur = obj;
+  for (let i = 0; i < keys.length - 1; i++) {
+    const k = keys[i];
+    if (!cur[k] || typeof cur[k] !== 'object' || Array.isArray(cur[k])) cur[k] = {};
+    cur = cur[k] as Record<string, unknown>;
+  }
+  cur[keys[keys.length - 1]] = value;
+}
+
+/** 把步骤参数落到 cfg 兼容键（mix → harmonyMix、convert → svc、pitch → pitchParams.tuning…），旧扁平键保留。 */
+export function applyStepParamsToConfig(config: Record<string, unknown>, steps: StepChainEntry[]): void {
+  for (const step of steps) {
+    if (!step.params) continue;
+    const map = STEP_PARAM_MAP[step.id] ?? {};
+    for (const [key, value] of Object.entries(step.params)) {
+      const path = map[key];
+      if (path) setPath(config, path, value);
+    }
+  }
+}
 
 /**
  * Whether an MSST directory is "runnable": inference code + three config sets + three weight sets are all there.
@@ -55,24 +153,34 @@ export function msstComplete(home: string): boolean {
  * Pipeline: if steps are given, use them as-is (can run one step less, or add a registered step),
  * otherwise infer the default route from the recipe switches — one-to-one with default_chain in prepare.py.
  */
-export function chainOf(use: RecipeUse): Array<{ id: string; params?: Record<string, unknown> }> {
+export function chainOf(use: RecipeUse): StepChainEntry[] {
   if (use.steps?.length) {
     const bad = use.steps.filter((s) => !KNOWN_STEPS.has(s.id)).map((s) => s.id);
     if (bad.length) throw new Error(`链路里有不认识的步骤：${bad.join('、')}（可用的见 assets/steps.json）`);
-    for (const need of ['load', 'separate', 'key', 'convert', 'mix']) {
+    for (const need of ['load', 'separate', 'pitch', 'convert', 'mix']) {
       if (!use.steps.some((s) => s.id === need)) throw new Error(`链路缺少必选步骤「${need}」——后面的步骤要用它的结果`);
     }
     if (use.steps.some((s) => s.id === 'karaoke') && !use.karaoke) throw new Error('链路里有「拆主唱」，但配方没选拆主唱模型');
     if (use.steps.some((s) => s.id === 'dereverb') && !use.dereverb) throw new Error('链路里有「去混响」，但配方没选去混响模型');
-    return use.steps;
+    return use.steps.map((s) => {
+      const params = validateStepParams(s.id, s.params);
+      const out: StepChainEntry = { id: s.id };
+      if (Object.keys(params).length) out.params = params;
+      if (s.backend !== undefined) {
+        const schema = STEP_SCHEMA_BY_ID[s.id];
+        if (schema && !schema.backends.includes(s.backend)) throw new Error(`步骤「${schema.name}」不支持后端「${s.backend}」`);
+        out.backend = s.backend;
+      }
+      return out;
+    });
   }
-  const out: Array<{ id: string }> = [{ id: 'load' }, { id: 'separate' }];
+  const out: StepChainEntry[] = [{ id: 'load' }, { id: 'separate' }];
   if (use.karaoke) out.push({ id: 'karaoke' });
   if (use.dereverb) out.push({ id: 'dereverb' });
-  // 修音准修的是原唱干声，放在换声前；换声会重新生成唱腔，修音痕迹不会留在成品上
+  // 修音准修的是原唱干声，放在换声前；新自动修音引擎始终在默认链路中
   if (use.opentune) out.push({ id: 'opentune' });
-  if (use.pitch) out.push({ id: 'pitch' });
-  out.push({ id: 'key' }, { id: 'convert' });
+  out.push({ id: 'pitch' });
+  out.push({ id: 'convert' });
   out.push({ id: 'analyze' }, { id: 'mix' });
   // 2026-11-30: lyrics go last — once mixing is done the result is complete; lyrics only affect the word PV inside the plugin page
   out.push({ id: 'lyrics' });
@@ -92,10 +200,37 @@ function svcFor(use: RecipeUse, setup: Setup): { step?: number; chunkSec?: numbe
   return svc;
 }
 
-export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf, setup: Setup, voice: Voice | null, paths: Partial<ToolPaths> = {}, dataDir = '', lyricCovered = false): Promise<{ config: Record<string, unknown>; key: number | null }> {
+/** UVR6 合奏（Ensemble）配置校验：>=2 个去重后的 "架构: 模型显示名"，算法是 UVR6 认识的两种组合。 */
+const UVR6_ARCHES = new Set(['VR Arc', 'MDX-Net', 'Demucs', 'Apollo']);
+const UVR6_ALGS = new Set(['Max Spec', 'Min Spec', 'Median Spec', 'Average Spec', 'Max Wave', 'Min Wave', 'Median Wave', 'Average']);
+export function normalizeUvr6Ensemble(models: string[] | undefined, algorithm: string | undefined): { models: string[]; algorithm: string } {
+  const clean = [...new Set((models ?? []).map((x) => String(x).trim()).filter(Boolean))];
+  if (clean.length < 2) return { models: [], algorithm: '' };
+  for (const tag of clean) {
+    const m = /^([^:]+): (.+)$/.exec(tag);
+    if (!m || !UVR6_ARCHES.has(m[1]) || !m[2].trim()) throw new Error(`UVR6 合奏模型格式不对：${tag}（应像 "MDX-Net: MB-Roformer-Kim"）`);
+  }
+  const alg = String(algorithm ?? '').trim() || 'Max Spec/Min Spec';
+  const parts = alg.split('/').map((x) => x.trim());
+  if (parts.length !== 2 || !parts.every((x) => UVR6_ALGS.has(x))) throw new Error(`UVR6 合奏算法不认识：${alg}（应像 "Max Spec/Min Spec"）`);
+  return { models: clean, algorithm: parts.join('/') };
+}
+
+export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf, setup: Setup, voice: Voice | null, paths: Partial<ToolPaths> = {}, dataDir = '', lyricCovered = false, uvr6: { cli: string; modelsDir: string; model: string; method: string; karaokeModel: string; karaokeMethod: string; dereverbModel: string; dereverbMethod: string; ensembleModels?: string[]; ensembleAlgorithm?: string } | null = null): Promise<{ config: Record<string, unknown>; key: number | null }> {
+  // 2026-12-16: optional UVR6 backend for separation, karaoke and dereverb. MSST stays the default.
+  if (uvr6) {
+    // 留空 = 用插件内置的 UVR6 推理源码 + 学歌环境的 torch/ROCm，不需要安装 3GB 的 UVR6
+    if (uvr6.cli.trim() && !existsSync(uvr6.cli.trim())) throw new Error('UVR_CLI.exe 不存在：' + uvr6.cli + '（留空则用插件内置 UVR6 推理代码）');
+    if (uvr6.modelsDir.trim() && !existsSync(uvr6.modelsDir.trim())) throw new Error('UVR6 模型目录不存在：' + uvr6.modelsDir);
+    if (!uvr6.model.trim()) throw new Error('UVR6 分离模型名为空');
+    if (use.karaoke && !uvr6.karaokeModel.trim()) throw new Error('UVR6 拆主唱模型名为空');
+    if (use.dereverb && !uvr6.dereverbModel.trim()) throw new Error('UVR6 去混响模型名为空');
+  }
   // 2026-11-29 portability: songs can be learned without an imported voice model (the voice conversion step degrades to the original vocal), no longer a hard blocker.
   for (const id of modelsFor(use)) {
-    if (lyricCovered && id === 'whisper-large-v3') continue;   // lyrics go through Qwen; the whisper fallback is allowed even if its model isn't downloaded
+    if (uvr6 && (id === use.separate || id === use.karaoke || id === use.dereverb)) continue;   // UVR6 replaces these three separation stages
+    // 2026-12-19: whisper-large-v3 只是货架备选兜底，不强制下载也不卡学歌（听词走 Qwen 听词组件；没下它时 lyrics.py 会回落 Qwen/无歌词）
+    if (id === 'whisper-large-v3') continue;
     if (!(await shelf.installed(id))) throw new Error(`还缺模型「${shelf.model(id)?.name ?? id}」，先在学歌设置里下载`);
   }
   // 2026-11-29 fork: stems go through local MSST (logic_roformer six stems + becruily vocal extraction + anvuew dereverb),
@@ -142,22 +277,37 @@ export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf
     if (!e) throw new Error(`这个配方要用小模型「${name}」，但还没下载。去「学歌设置 → 模型货架」下载它，或者换回推荐配方`);
     return e;
   };
-  const sep = use.separate === 'logic-roformer'
-    ? { type: 'bs_roformer', config: GPU.logicCfg, checkpoint: GPU.logicCkpt, msst: true }
-    : use.separate === 'sep-deux'
-      ? { type: 'mel_band_roformer', config: MSST + '/configs/config_deux_becruily.yaml', checkpoint: MSST + '/pretrain/becruily_deux.ckpt', msst: true }
-      : { ...needModel(use.separate, 'PolarFormer 分离'), msst: false };
-  const kara = use.karaoke === 'kara-becruily'
-    ? { type: 'mel_band_roformer', config: GPU.karaCfg, checkpoint: GPU.karaCkpt }
-    : use.karaoke === 'kara-frazer'
-      ? { type: 'bs_roformer', config: MSST + '/configs/config_karaoke_frazer_becruily.yaml', checkpoint: MSST + '/pretrain/bs_roformer_karaoke_frazer_becruily.ckpt' }
-      : use.karaoke ? needModel(use.karaoke, '拆主唱') : null;
-  const derev = use.dereverb
-    ? (use.dereverb === 'derev-anvuew' ? { type: 'mel_band_roformer', config: GPU.dereverbCfg, checkpoint: GPU.dereverbCkpt } : needModel(use.dereverb, '去混响'))
+  const uvrBase = uvr6 ? { engine: 'uvr6', cli: uvr6.cli.trim(), modelsDir: uvr6.modelsDir.trim() } : null;
+  // 2026-12-17: UVR6 合奏（Ensemble）：选 >=2 个主分离模型时把人声/伴奏按算法合并；只作用于主分离，拆主唱/去混响仍是单模型
+  const uvrEnsemble = uvr6 ? normalizeUvr6Ensemble(uvr6.ensembleModels, uvr6.ensembleAlgorithm) : { models: [], algorithm: '' };
+  if (uvrEnsemble.models.length >= 2) {
+    // validated tags & algorithm; model count >= 2 → ensemble separator
+  }
+  const sep: Record<string, any> = uvr6 && uvrBase
+    ? { ...uvrBase, model: uvr6.model.trim(), method: uvr6.method || 'mdx', msst: false,
+        ...(uvrEnsemble.models.length >= 2 ? { ensembleModels: uvrEnsemble.models, ensembleAlgorithm: uvrEnsemble.algorithm } : {}) }
+    : use.separate === 'logic-roformer'
+      ? { type: 'bs_roformer', config: GPU.logicCfg, checkpoint: GPU.logicCkpt, msst: true }
+      : use.separate === 'sep-deux'
+        ? { type: 'mel_band_roformer', config: MSST + '/configs/config_deux_becruily.yaml', checkpoint: MSST + '/pretrain/becruily_deux.ckpt', msst: true }
+        : { ...needModel(use.separate, 'PolarFormer 分离'), msst: false };
+  const kara: Record<string, any> | null = use.karaoke
+    ? (uvr6 && uvrBase
+      ? { ...uvrBase, model: uvr6.karaokeModel.trim(), method: uvr6.karaokeMethod || 'mdx', leadStem: 'vocals', backStem: 'instrumental' }
+      : use.karaoke === 'kara-becruily'
+        ? { type: 'mel_band_roformer', config: GPU.karaCfg, checkpoint: GPU.karaCkpt }
+        : use.karaoke === 'kara-frazer'
+          ? { type: 'bs_roformer', config: MSST + '/configs/config_karaoke_frazer_becruily.yaml', checkpoint: MSST + '/pretrain/bs_roformer_karaoke_frazer_becruily.ckpt' }
+          : needModel(use.karaoke, '拆主唱'))
+    : null;
+  const derev: Record<string, any> | null = use.dereverb
+    ? (uvr6 && uvrBase
+      ? { ...uvrBase, model: uvr6.dereverbModel.trim(), method: uvr6.dereverbMethod || 'vr', dryStem: 'no reverb' }
+      : use.dereverb === 'derev-anvuew' ? { type: 'mel_band_roformer', config: GPU.dereverbCfg, checkpoint: GPU.dereverbCkpt } : needModel(use.dereverb, '去混响'))
     : null;
   // when the machine changed but the path wasn't filled in, stop and say clearly what's missing, instead of waiting for python to report "file not found"
-  if (!existsSync(GPU.py)) throw new Error('还没装分离模型：找不到 ' + GPU.py + '。去学歌页点一次「一键准备」');
-  if (!existsSync(GPU.home)) throw new Error('还没装分离模型：' + GPU.home + ' 不存在。去学歌页点一次「一键准备」，它会自动装（约 1.8GB）');
+  if (!uvr6 && !existsSync(GPU.py)) throw new Error('还没装分离模型：找不到 ' + GPU.py + '。去学歌页点一次「一键准备」');
+  if (!uvr6 && !existsSync(GPU.home)) throw new Error('还没装分离模型：' + GPU.home + ' 不存在。去学歌页点一次「一键准备」，它会自动装（约 1.8GB）');
   const karaChecks = kara?.type === 'bs_roformer'
     ? [['拆主唱的配置（frazer）', kara.config], ['拆主唱的权重（frazer）', kara.checkpoint]] as const
     : [['拆主唱的配置（karaCfg）', GPU.karaCfg], ['拆主唱的权重（karaCkpt）', GPU.karaCkpt]] as const;
@@ -176,12 +326,16 @@ export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf
   ] as const) {
     if (!existsSync(v)) throw new Error(`还缺「${label}」：${v} 不存在。留空用插件装的那套，或去「学歌设置 → 路径」填对`);
   }
+  const steps = chainOf(use);
   const config: Record<string, unknown> = {
     msstPython: GPU.py,
     msstDir: GPU.home,
     msstEntry: GPU.entry,
-    separator: { type: sep.type, config: sep.config, checkpoint: sep.checkpoint },
-    separateInstrumental: use.separate === 'sep-deux',
+    separator: uvr6
+      ? { engine: 'uvr6', cli: sep.cli, modelsDir: sep.modelsDir, model: sep.model, method: sep.method,
+          ...(sep.ensembleModels ? { ensembleModels: sep.ensembleModels, ensembleAlgorithm: sep.ensembleAlgorithm } : {}) }
+      : { type: sep.type, config: sep.config, checkpoint: sep.checkpoint },
+    separateInstrumental: !uvr6 && use.separate === 'sep-deux',
     ...(kara ? { karaoke: kara } : {}),
     ...(derev ? { dereverb: derev } : {}),
     python: setup.python,
@@ -189,9 +343,12 @@ export async function buildConfig(catalog: Catalog, use: RecipeUse, shelf: Shelf
     opentune: use.opentune === true,
     model: voice?.model ?? '',
     ...(use.lyrics ? { whisperModel: shelf.path(use.lyrics) } : {}),
-    pitchFix: use.pitch, svc: svcFor(use, setup),
-    steps: chainOf(use),
+    pitch: use.pitch, svc: svcFor(use, setup),
+    steps,
   };
-  const key = use.key === 'auto' ? null : use.key === 'none' ? 0 : Number(use.key) || 0;
+  // 2026-12-20 工作流：steps[].params 落到 cfg 兼容键（显式参数优先于 use.svc / 显存启发式）；旧配方无 params 时什么都不加
+  applyStepParamsToConfig(config, steps);
+  // 2026-12-19: 原调翻唱，不再自动移调（伴奏不动）
+  const key = 0;
   return { config, key };
 }

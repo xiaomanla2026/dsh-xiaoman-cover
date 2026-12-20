@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT))
 import librosa
 import soundfile as sf
 import torch
-from fastapi import FastAPI, File, Form, UploadFile
+from fastapi import FastAPI, File, Form, UploadFile, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 
@@ -41,6 +41,14 @@ PORT = int(os.environ.get("DSVC_PORT", "6844"))
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 app = FastAPI()
+ENGINE_TOKEN = os.environ.get("SVC_ENGINE_TOKEN", "")
+
+
+@app.middleware("http")
+async def svc_token_guard(request: Request, call_next):
+    if ENGINE_TOKEN and request.headers.get("x-svc-token") != ENGINE_TOKEN:
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    return await call_next(request)
 
 print("[ddsp-server] loading " + CKPT + " device=" + DEVICE, flush=True)
 model, vocoder, args = load_model_vocoder(CKPT, device=DEVICE)
@@ -139,7 +147,7 @@ async def f0_of(sample: UploadFile = File(...)):
     audio, sr = _audio(raw)
     if int(sr) != SR:
         audio = librosa.resample(audio, orig_sr=int(sr), target_sr=SR).astype(np.float32)
-    arr = np.asarray(f0ex.extract(audio, uv_interp=True, device=DEVICE), dtype=np.float32)
+    arr = np.asarray(await run_in_threadpool(lambda: f0ex.extract(audio, uv_interp=True, device=DEVICE)), dtype=np.float32)
     return {"rate": 44100.0 / 512.0, "f0": base64.b64encode(arr.tobytes()).decode()}
 
 

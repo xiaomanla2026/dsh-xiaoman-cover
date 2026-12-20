@@ -1,0 +1,6 @@
+{
+  "config_yaml": "dereverb_mel_band_roformer_anvuew.yaml",
+  "is_roformer": true,
+  "model_type": "MelBand-Roformer",
+  "is_karaoke": false
+}

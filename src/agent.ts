@@ -22,6 +22,7 @@ import { guessTitle, parseVideoRef } from './bili';
 import type { Job } from './learner';
 import { detail, overview, toOp, type PitchChange } from './pitchdesk';
 import { pushCommand, runtime, started } from './runtime';
+import type { EditOp } from './editor';
 import { PITCH_SKILL } from './pitchskill';
 
 export const name = 'dsh-xiaoman-cover-agent';
@@ -57,11 +58,14 @@ function tellSession(ctx: AgentContext, job: Job): void {
     return;
   }
   const took = job.startedAt && job.endedAt ? `（用时 ${clock((job.endedAt - job.startedAt) / 1000)}）` : '';
+  // 视频标题是外部不可信内容：压成单行并去掉换行/方括号，只作为通知正文出现，别伪造额外指令行
+  const safe = (v: unknown) => String(v ?? '').replace(/[\r\n\t]+/g, ' ').replace(/[\[\]<>]/g, '').slice(0, 120);
+  const title = safe(job.title), reason = safe(job.reason ?? '原因不明');
   const text = job.state === 'done'
     ? job.label && job.label.includes('没重学')
-      ? `[唱歌插件] 《${job.title}》以前学过，这次没重学（要重学就跟我说「重学」）。`
-      : `[唱歌插件] 《${job.title}》学会了${took}，播放器会自动放（正在放别的就排在下一首）。`
-    : `[唱歌插件] 《${job.title}》没学成：${job.reason ?? '原因不明'}`;
+      ? `[唱歌插件] 《${title}》以前学过，这次没重学（要重学就跟我说「重学」）。`
+      : `[唱歌插件] 《${title}》学会了${took}，播放器会自动放（正在放别的就排在下一首）。`
+    : `[唱歌插件] 《${title}》没学成：${reason}`;
   // same as DSH's own user messages: carry id and role, frozen
   void agent.followup(Object.freeze({ id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'dsh-xiaoman-cover' } }));
 }
@@ -231,6 +235,7 @@ export function apply(ctx: AgentContext): void {
     async execute(args: { song?: string }) {
       const { library } = await rt();
       const want = String(args.song ?? '').trim();
+      if (!want) return '要放哪首？告诉我歌名或歌库 id。';
       const songs = await library.list();
       const hit = songs.find((s) => s.id === want) ?? songs.find((s) => s.title === want) ?? songs.find((s) => s.title.includes(want) || want.includes(s.title));
       if (!hit) return `歌库里没有「${want}」。可以先用 music_search 找、music_learn 学。`;
@@ -266,6 +271,7 @@ export function apply(ctx: AgentContext): void {
   const findSong = async (want: string) => {
     const { library } = await rt();
     const w = want.trim();
+    if (!w) return null;
     const songs = await library.list();
     return songs.find((s) => s.id === w) ?? songs.find((s) => s.title === w) ?? songs.find((s) => s.title.includes(w) || w.includes(s.title)) ?? null;
   };
@@ -326,8 +332,9 @@ export function apply(ctx: AgentContext): void {
         const { id, doc, svc } = await pitch(String(args.song ?? ''));
         const changes = Array.isArray(args.changes) ? args.changes : [];
         if (!changes.length && typeof args.key !== 'number') return '没说要改什么。';
-        const added = changes.map((c) => toOp(c, doc.raw.length));
+        const added: EditOp[] = changes.map((c) => toOp(c, doc.raw.length));
         const key = typeof args.key === 'number' ? Math.round(args.key) : doc.state.key;
+        if (key !== doc.state.key) added.push({ a: 0, b: 0, kind: 'key', key: doc.state.key } as EditOp);
         const { sec } = await svc.save(id, [...doc.state.ops, ...added], key);
         const after = await svc.open(id);
         const parts = changes.map((c) => detail(after, Math.max(0, c.start - 0.3), c.end + 0.3).split('\n').slice(0, -1).join('\n'));
@@ -351,10 +358,19 @@ export function apply(ctx: AgentContext): void {
     async execute(args: { song?: string; steps?: number }) {
       try {
         const { id, doc, svc } = await pitch(String(args.song ?? ''));
-        const n = Math.max(1, Math.min(doc.state.ops.length, Math.round(args.steps ?? 1)));
+        const want = Math.max(1, Math.min(doc.state.ops.length, Math.round(args.steps ?? 1)));
         if (!doc.state.ops.length) return '这首没有改动可以撤销。';
-        const { sec } = await svc.save(id, doc.state.ops.slice(0, -n), doc.state.key);
-        return `撤销了 ${n} 步，重新唱完（${sec} 秒）。还剩 ${doc.state.ops.length - n} 步改动。\n歌库 id：${id}`;
+        let ops = doc.state.ops.slice();
+        let key = doc.state.key;
+        let removed = 0;
+        while (removed < want && ops.length) {
+          const last = ops[ops.length - 1]!;
+          ops = ops.slice(0, -1);
+          if ((last as any).kind === 'key') { key = Number((last as any).key) || 0; }
+          removed += 1;
+        }
+        const { sec } = await svc.save(id, ops, key);
+        return `撤销了 ${removed} 步，重新唱完（${sec} 秒）。还剩 ${ops.length} 步改动。\n歌库 id：${id}`;
       } catch (err) {
         return `没撤成：${(err as Error).message}`;
       }

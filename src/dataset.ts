@@ -72,7 +72,10 @@ export class DatasetPrep {
     const srcs = (Array.isArray(input.src) ? input.src : [input.src]).map((x) => String(x ?? '').trim()).filter(Boolean);
     if (!srcs.length) throw new Error('先选至少一个音频文件或文件夹');
     for (const one of srcs) if (!existsSync(one)) throw new Error('找不到这个路径：' + one);
+    const minSec = Number(input.minSec ?? 2), maxSec = Number(input.maxSec ?? 12);
+    if (!Number.isFinite(minSec) || !Number.isFinite(maxSec) || minSec < 0.2 || maxSec <= minSec || maxSec > 600) throw new Error('切段秒数不对（最小至少 0.2 秒，最大要大于最小、不超过 600 秒）');
     const out = resolve(String(input.out ?? '').trim() || this.opts.defaultOut());
+    if (out === resolve('/') || out === resolve(this.opts.defaultOut(), '..')) throw new Error('输出目录不合法');
     const plan = await this.opts.plan(out);
     mkdirSync(out, { recursive: true });
     const job: DatasetJob = {
@@ -81,7 +84,7 @@ export class DatasetPrep {
     this.job = job;
     this.save();
     const args = [this.opts.script, '--config', plan.config, '--mode', input.mode, '--out', out,
-      '--min-sec', String(input.minSec ?? 2), '--max-sec', String(input.maxSec ?? 12),
+      '--min-sec', String(minSec), '--max-sec', String(maxSec),
       ...srcs.flatMap((one) => ['--src', one])];
     if (input.dereverb === false) args.push('--no-dereverb');
     const child = spawn(plan.python, args, { cwd: join(plan.config, '..'), env: { ...process.env, ...plan.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }, windowsHide: true });
@@ -108,7 +111,7 @@ export class DatasetPrep {
     };
     child.stdout?.on('data', feed);
     child.stderr?.on('data', feed);
-    child.on('error', (err) => { job.state = 'failed'; job.error = err.message; job.endedAt = Date.now(); });
+    child.on('error', (err) => { if (job.state === 'running') { job.state = 'failed'; job.error = err.message; job.endedAt = Date.now(); } if (this.child === child) this.child = null; this.save(); });
     child.on('close', (codeNo) => {
       if (buf.trim()) onLine(buf);
       if (job.state === 'running') {
@@ -117,15 +120,22 @@ export class DatasetPrep {
         job.endedAt = Date.now();
         job.step = codeNo === 0 ? '完成' : '失败';
       }
-      this.child = null;
+      // old process closing late must not clear the new process reference
+      if (this.child === child) this.child = null;
       this.save();
     });
     return job;
   }
 
   stop(): void {
-    this.child?.kill();
+    const child = this.child;
     this.child = null;
+    if (child) {
+      try {
+        if (process.platform === 'win32' && child.pid) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+        else child.kill();
+      } catch { try { child.kill(); } catch { /* gone */ } }
+    }
     if (this.job?.state === 'running') { this.job.state = 'failed'; this.job.error = '已停止'; this.job.endedAt = Date.now(); this.save(); }
   }
 }

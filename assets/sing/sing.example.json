@@ -12,5 +12,5 @@
   "python": "C:/Users/you/.dsh/dsh-xiaoman-cover/engine/venv/Scripts/python.exe",
   "model": "C:/Users/you/.dsh/dsh-xiaoman-cover/voices/myvoice/model.pth",
   "whisperModel": "C:/Users/you/.dsh/dsh-xiaoman-cover/models/whisper-large-v3",
-  "pitchFix": true
+  "pitch": true
 }

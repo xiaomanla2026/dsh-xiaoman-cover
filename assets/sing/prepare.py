@@ -26,12 +26,13 @@ from pathlib import Path
 import librosa
 import numpy as np
 import soundfile as sf
+import pipeline as pipeline_manifest
 
 SR = 44100
 TARGET_HZ = 351.0          # Median pitch of her speaking voice
 MOUTH_HZ = 25              # Samples per second in the mouth-open curve
 MIN_BARS = 4               # Minimum section length, in bars
-KEYS = range(0, 4)         # Auto key: may raise up to 3 semitones (more sounds thin), never lower; notes above her top are folded down an octave in pitch_fix
+KEYS = (0,)                # 2026-12-19: default original key; never auto-transpose the accompaniment. Manual --key still overrides.
 # How hoarse she (plain200) is on each note: share of hoarse frames (Praat HNR < 10 dB), one bin per semitone from F#2 (MIDI 42).
 # Measured on 11-18: five songs (Don't Cry, Sleeping Pill, 24/7, I Want to Occupy You, ...) shifted by 4-7 keys each; the same note is about equally hoarse in any song and key.
 # A#3-E5 is clean; lower gets hoarser; F5 and above breaks down. Below the table use the first bin, above it the last. Re-measure when the voice model changes.
@@ -44,6 +45,13 @@ NEAR = 0.01               # Keys within 1 percentage point of the best score cou
 
 def emit(**event) -> None:
     print(json.dumps(event, ensure_ascii=False), flush=True)
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    """写 JSON 等小文件：先写临时文件再 os.replace，避免两个进程并发写时读到半截/写坏。"""
+    tmp = path.with_name(path.name + f".tmp-{os.getpid()}")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def run(cmd: list, cwd: str | None = None, env: dict | None = None) -> str:
@@ -73,11 +81,212 @@ def msst(cfg: dict, model: dict, source: Path, out: Path, extract_instrumental: 
     return out
 
 
+_UVR6_METHOD_CACHE: dict[tuple[str, str], dict[str, str]] = {}
+
+
+def _uvr6_ensure_overrides(model: dict) -> None:
+    """Install the small configs/metadata that let UVR6 run our own Mel-Band models.
+    Model weights come from the shelf (or the user's existing models); these tiny files ship with the plugin."""
+    md = Path(str(model.get("modelsDir") or ""))
+    if not md.is_dir():
+        return
+    root = Path(__file__).resolve().parent.parent / "uvr6_overrides"
+    if not root.is_dir():
+        return
+    cfg_dir = md / "MDX_Net_Models" / "model_data" / "mdx_c_configs"
+    meta_dir = md / "MDX_Net_Models" / "model_data"
+    for src in (root / "configs").glob("*.yaml"):
+        dst = cfg_dir / src.name
+        if not dst.exists():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
+    for src in (root / "metadata").glob("*.json"):
+        dst = meta_dir / src.name
+        if not dst.exists():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
+
+
+def _uvr6_command(cfg: dict, model: dict) -> tuple[list[str], str, dict | None]:
+    cli_s = str(model.get("cli") or "").strip()
+    env = None
+    if cli_s:
+        cli = Path(cli_s)
+        if not cli.exists():
+            raise RuntimeError(f"找不到 UVR_CLI.exe：{cli}；清空设置里的 UVR6 CLI 路径就用插件内置推理代码")
+        cmd = [str(cli)]
+        cwd = str(cli.parent)
+    else:
+        # slim install: ship only uvr6's Python source (~21 MB) and run it with our engine venv's torch/ROCm
+        root = Path(__file__).resolve().parent.parent / "uvr6"
+        if not (root / "uvr6").is_dir():
+            raise RuntimeError("没有配置 UVR_CLI.exe，插件里也没有内置 UVR6 推理代码")
+        cmd = [str(cfg.get("python") or sys.executable), "-m", "uvr6.cli"]
+        cwd = str(root)
+        old_pp = os.environ.get("PYTHONPATH")
+        env = {"PYTHONPATH": str(root) + ((os.pathsep + old_pp) if old_pp else "")}
+    return cmd, cwd, env
+
+
+def _uvr6_model_methods(cfg: dict, model: dict) -> dict[str, str]:
+    """Ask uvr6.cli list-models once per models dir: model display name (lower) -> mdx|vr|demucs."""
+    cmd, cwd, env = _uvr6_command(cfg, model)
+    models_dir = str(model.get("modelsDir") or "").strip()
+    key = (" ".join(cmd), models_dir)
+    if key in _UVR6_METHOD_CACHE:
+        return _UVR6_METHOD_CACHE[key]
+    probe = [*cmd, *(["--models-dir", models_dir] if models_dir else []), "list-models"]
+    out = run(probe, cwd=cwd, env=env)
+    mapping: dict[str, str] = {}
+    section = ""
+    for line in out.splitlines():
+        raw = line.rstrip()
+        s = raw.strip()
+        m = re.match(r"^(VR Arc|MDX-Net|Demucs|Apollo)\s*\(\d+\):", s)
+        if m:
+            section = {"VR Arc": "vr", "MDX-Net": "mdx", "Demucs": "demucs", "Apollo": "mdx"}[m.group(1)]
+            continue
+        if section and raw.startswith(" ") and s:
+            name = re.sub(r"\s*\[(known|needs setup)\]\s*$", "", s)
+            mapping[name.lower()] = section
+    _UVR6_METHOD_CACHE[key] = mapping
+    return mapping
+
+
+def _uvr6_method_for(cfg: dict, model: dict, mapping: dict[str, str]) -> str:
+    """Architecture is a property of the model, not something the user should pick: infer it.
+    Falls back to file locations when a display name isn't in list-models."""
+    name = str(model.get("model") or "").strip().lower()
+    if name in mapping:
+        return mapping[name]
+    md = Path(str(model.get("modelsDir") or ""))
+    for folder, method in (("VR_Models", "vr"), ("MDX_Net_Models", "mdx"), ("Demucs_Models", "demucs")):
+        p = md / folder
+        if not p.is_dir():
+            continue
+        for f in p.iterdir():
+            if not f.is_file():
+                continue
+            if f.name.lower() == name or f.stem.lower() == name or f.stem.lower() == os.path.splitext(name)[0]:
+                return method
+    return ""
+
+
+def uvr6(cfg: dict, model: dict, source: Path, out: Path) -> Path:
+    """Run UVR6's headless CLI on one source file; return the output dir.
+    The model dict comes from recipe.json: {engine:'uvr6', cli, modelsDir, model, method}."""
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    _uvr6_ensure_overrides(model)
+    cmd, cwd, env = _uvr6_command(cfg, model)
+    # 2026-12-17: UVR6 合奏（Ensemble）：把 2 个以上主分离模型各自的结果按算法合并成一对 Vocals/Instrumental
+    ensemble = [str(x).strip() for x in (model.get("ensembleModels") or []) if str(x).strip()]
+    if len(ensemble) >= 2:
+        if model.get("modelsDir"):
+            cmd += ["--models-dir", str(model["modelsDir"])]
+        cmd += ["separate", "--method", "ensemble", "--stem-pair", "Vocals/Instrumental"]
+        for tag in ensemble:
+            cmd += ["--model", tag]
+        cmd += ["--algorithm", str(model.get("ensembleAlgorithm") or "").strip() or "Max Spec/Min Spec"]
+        cmd += ["--defaults", "--format", "WAV", "--set", "wav_type_set=32-bit Float", "--output", str(out), str(source)]
+        run(cmd, cwd=cwd, env=env)
+        # 合奏会在 out 下留一个 Ensembled_Outputs_<ts>/ 中间目录（各模型自己的分轨）；
+        # 只留根目录合并后的最终轨，免得后面把它当成多轨模型的分轨再相加一遍
+        for sub in out.iterdir():
+            if sub.is_dir() and sub.name.startswith("Ensembled_Outputs"):
+                shutil.rmtree(sub, ignore_errors=True)
+        return out
+    method = ""
+    try:
+        method = _uvr6_method_for(cfg, model, _uvr6_model_methods(cfg, model))
+    except Exception:
+        method = ""
+    if not method:
+        saved = str(model.get("method") or "").strip()
+        method = saved if saved in ("mdx", "vr", "demucs") else "mdx"
+    if model.get("modelsDir"):
+        cmd += ["--models-dir", str(model["modelsDir"])]
+    cmd += ["separate", "--method", method, "--model", str(model["model"]),
+            "--defaults", "--format", "WAV", "--set", "wav_type_set=32-bit Float", "--output", str(out), str(source)]
+    run(cmd, cwd=cwd, env=env)
+    return out
+
+
+def pick_uvr6(folder: Path, *names: str) -> Path:
+    hits = [path for path in folder.rglob("*.wav") if any(f"({n})" in path.stem.lower() for n in names)]
+    # 顶层合并结果优先（合奏/多轨中间目录里的同名分轨排在后面）
+    hits.sort(key=lambda path: (len(path.relative_to(folder).parts), str(path).lower()))
+    if hits:
+        return hits[0]
+    raise RuntimeError(f"{folder} 里没有 {names}: {[p.name for p in folder.rglob('*.wav')]}")
+
+
+def uvr6_karaoke_pick(folder: Path) -> tuple[Path, Path]:
+    """Two-stem karaoke models disagree on which output is the lead (Vocals or Instrumental).
+    Prefer explicit Lead/Back labels when present (e.g. BS-PF-SV_V2 的 Lead / Back Instrum); otherwise fall back to the louder one."""
+    stems = [p for p in folder.rglob("*.wav")]
+    top = [p for p in stems if p.parent == folder]
+    if top:
+        stems = top
+    if len(stems) < 2:
+        raise RuntimeError(f"UVR6 拆主唱只出了 {len(stems)} 轨，需要主唱 + 伴唱两轨：{[p.name for p in stems]}")
+    low = lambda p: p.stem.lower()
+    if len(stems) == 2:
+        # 1) 明确写 Lead / Back(ing) / Harmony 的
+        leads = [p for p in stems if "(lead)" in low(p) or "(lead vocal)" in low(p) or "(main vocal)" in low(p)]
+        backs = [p for p in stems if "(back" in low(p) or "(harmony)" in low(p)]
+        if len(leads) == 1 and len(backs) == 1 and leads[0] != backs[0]:
+            return leads[0], backs[0]
+        # 2) (Vocals)/(Instrumental) 这对：UVR6 karaoke 模型实测 5 个（becruily / anvuew / aufr33-viperx /
+        #    UVR-MDX-NET Karaoke 1、2）都是 Vocals=主唱、Instrumental=伴唱（相关系数 0.99 vs 0.06~0.11），
+        #    不再靠响度猜（伴唱比主唱响时会互换）
+        vocs = [p for p in stems if "(vocals)" in low(p) or "(vocal)" in low(p)]
+        insts = [p for p in stems if "(instrumental)" in low(p)]
+        if len(vocs) == 1 and len(insts) == 1:
+            return vocs[0], insts[0]
+    def loudness(path: Path) -> float:
+        y, _ = sf.read(str(path), dtype="float32")
+        if y.ndim > 1:
+            y = y.mean(axis=1)
+        return float(np.sqrt(np.mean(np.square(y)))) if len(y) else 0.0
+    stems.sort(key=loudness, reverse=True)
+    return stems[0], stems[1]
+
+
 def pick(folder: Path, *names: str) -> Path:
     for path in folder.rglob("*.wav"):
         if path.stem.lower() in names:
             return path
     raise RuntimeError(f"{folder} 里没有 {names}: {[p.name for p in folder.rglob('*.wav')]}")
+
+
+def collect_inst_stems(sep_dir: Path) -> list[Path]:
+    """分离结果里的非人声伴奏轨：MSST 在 sep/<输入名>/*.wav，UVR6 在 sep/*.wav；
+    排除合奏的 Ensembled_Outputs_* 中间目录，以及人声轨 Vocals/(Vocals)。"""
+    if not sep_dir.exists():
+        return []
+    out: list[Path] = []
+    for p in sep_dir.rglob("*.wav"):
+        if not p.is_file():
+            continue
+        if any(part.startswith("Ensembled_Outputs") for part in p.relative_to(sep_dir).parts):
+            continue
+        low = p.stem.lower()
+        if low in ("vocals", "vocal", "mixture") or "(vocals)" in low:
+            continue
+        out.append(p)
+    return out
+
+
+def pick_msst_instrumental(folder: Path) -> Path:
+    """人声/伴奏直出模型（deux）的伴奏轨：优先模型自己的 Instrumental_from_model，
+    其次才是 MSST 的 instrumental（相减轨）或其他模型里的 other 轨。"""
+    for cand in ("instrumental_from_model", "instrumental", "other"):
+        try:
+            return pick(folder, cand)
+        except Exception:
+            continue
+    raise RuntimeError(f"{folder} 里没有伴奏轨（instrumental_from_model / instrumental / other）: {[p.name for p in folder.rglob('*.wav')]}")
 
 
 def analyze_singing(vocal: np.ndarray) -> dict:
@@ -108,26 +317,19 @@ def sung_f0(vocal: np.ndarray) -> np.ndarray:
     return f0[voiced & (rms > max(float(np.percentile(rms, 95)) * 0.1, 1e-4))]
 
 
-def song_key(y: np.ndarray, sr: int) -> dict:
-    """Krumhansl 模板估调性：给 OpenTune 的自动修音指定 root/scale（它必须知道调，否则会按 C 大调修跑）。"""
+def song_key(y: np.ndarray, sr: int, f0: np.ndarray | None = None) -> dict:
+    """自动估调性（2026-12-18 pitchlab）：优先用 F0 音符驻留直方图，否则退回音频 chroma。
+    返回 root/scale/confidence/margin/score/fallback/reason；置信度低时 scale='chromatic'（只修半音），
+    避免整首被错误的大调/小调硬修。"""
     try:
-        chroma = librosa.feature.chroma_cqt(y=y, sr=sr)
-        profile = chroma.mean(axis=1)
-        major = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
-        minor = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
-
-        def best(tmpl: np.ndarray) -> tuple[int, float]:
-            scores = [float(np.corrcoef(np.roll(tmpl, i), profile)[0, 1]) for i in range(12)]
-            i = int(np.argmax(scores))
-            return i, scores[i]
-
-        mi, sm = best(major)
-        ni, sn = best(minor)
-        if sm >= sn:
-            return {"root": mi, "scale": "major"}
-        return {"root": ni, "scale": "minor"}
-    except Exception:
-        return {"root": 0, "scale": "major"}
+        import auto_tune
+        if f0 is not None and int((np.asarray(f0) > 0).sum()) >= 50:
+            return auto_tune.estimate_key(f0=np.asarray(f0, dtype=np.float64))
+        chroma = librosa.feature.chroma_cqt(y=y, sr=sr).mean(axis=1)
+        return auto_tune.estimate_key(chroma=chroma)
+    except Exception as err:
+        return {"root": 0, "scale": "chromatic", "confidence": 0.0, "margin": 0.0, "score": 0.0,
+                "fallback": True, "reason": f"估调出错，改用 Chromatic：{err}"[-200:]}
 
 
 def choose_key(f0: np.ndarray) -> tuple[int, float, dict]:
@@ -152,10 +354,16 @@ def backing_shift(key: int) -> int:
 
 
 def shift_backing(path: Path, key: int) -> None:
-    """When it is not an octave, transpose the accompaniment too: Rubber Band sounds a bit thinner than the original, so it comes after the octave option"""
-    from pedalboard import Pedalboard, PitchShift
-    y, sr = sf.read(path, dtype="float32", always_2d=True)
-    sf.write(path, Pedalboard([PitchShift(semitones=key)])(y.T, sr).T, sr, subtype="PCM_16")
+    """When it is not an octave, transpose the accompaniment too.
+    2026-12-18 pitchlab: use ffmpeg Rubber Band quality mode + formant preserved (Pedalboard's default speed mode sounded floaty)."""
+    if not key:
+        return
+    tmp = path.with_name(path.stem + ".__shift_tmp" + path.suffix)
+    ratio = 2.0 ** (key / 12.0)
+    run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-af",
+         f"rubberband=pitch={ratio:.12f}:tempo=1:pitchq=quality:formant=preserved",
+         "-ar", "44100", str(tmp)])
+    tmp.replace(path)
 
 
 def enginePython(cfg: dict) -> str:
@@ -166,7 +374,7 @@ def enginePython(cfg: dict) -> str:
     return py
 
 
-def convert(cfg: dict, source: Path, out: Path, key: int) -> dict:
+def convert(cfg: dict, source: Path, out: Path, key: int, f0_path: Path | None = None) -> dict:
     """Voice conversion. Returns svc_convert.py's JSON (engine=dsvc means converted; passthrough means the bridge timed out or was down, so the original singer is used)"""
     svc = cfg.get("svc") or {}
     step = int(svc.get("step") or 0)
@@ -174,6 +382,7 @@ def convert(cfg: dict, source: Path, out: Path, key: int) -> dict:
     base = [enginePython(cfg), str(Path(__file__).with_name("svc_convert.py")), "--key", str(key)]
     if step > 0:
         base += ["--step", str(step)]
+    f0_args = ["--f0", str(f0_path)] if (f0_path and Path(f0_path).exists()) else []
 
     def fit_rate(dst: Path, want: int) -> None:
         """The engine renders at its own rate; bring the file back so chunks and the final mix stay in sync."""
@@ -187,8 +396,8 @@ def convert(cfg: dict, source: Path, out: Path, key: int) -> dict:
         y = np.interp(np.linspace(0, len(x) - 1, n_new), np.arange(len(x)), x).astype(np.float32)
         sf.write(str(dst), y, want)
 
-    def once(src: Path, dst: Path) -> dict:
-        text = run(base + ["--input", str(src), "--output", str(dst)])
+    def once(src: Path, dst: Path, extra: list | None = None) -> dict:
+        text = run(base + (extra or []) + ["--input", str(src), "--output", str(dst)])
         rows = [line for line in text.splitlines() if line.strip().startswith("{")]
         fit_rate(dst, sf.info(str(src)).samplerate)
         return json.loads(rows[-1]) if rows else {}
@@ -197,7 +406,7 @@ def convert(cfg: dict, source: Path, out: Path, key: int) -> dict:
     # 默认整首；真跑不动（显存不足/引擎崩）再退到 60 秒分段，并打印原因。
     if chunk <= 0:
         try:
-            return once(source, out)
+            return once(source, out, f0_args)
         except Exception as err:
             emit(step="convert", state="log", message="整首换声失败，改成分段重试：" + str(err)[-160:])
             chunk = 60.0
@@ -207,6 +416,7 @@ def convert(cfg: dict, source: Path, out: Path, key: int) -> dict:
         if getattr(data, "ndim", 1) > 1:
             data = data[:, 0]
         total = len(data) / float(sr)
+        full_plan = np.load(f0_path).astype(np.float32) if (f0_path and Path(f0_path).exists()) else None
 
         def chunked(seg_len: float) -> dict:
             # Long song: convert one chunk at a time so peak VRAM follows the chunk, not the song.
@@ -243,7 +453,17 @@ def convert(cfg: dict, source: Path, out: Path, key: int) -> dict:
                 a_ctx = max(0, a - pre)
                 seg_in, seg_out = parts / ("in%02d.wav" % idx), parts / ("out%02d.wav" % idx)
                 sf.write(str(seg_in), data[a_ctx:b], sr)
-                last = once(seg_in, seg_out)
+                # 2026-12-19 pitchlab: 分段换声也要带上这一段对应的自动 F0 计划，否则 60s 分段路径会退回桥自提 F0
+                extra = None
+                if full_plan is not None:
+                    fa = int(round(a_ctx / sr * 100.0))
+                    nfr = int(round((b - a_ctx) / sr * 100.0))
+                    sl = full_plan[fa:fa + nfr]
+                    if len(sl) >= 2:
+                        fsl = parts / ("f0_%02d.npy" % idx)
+                        np.save(fsl, sl)
+                        extra = ["--f0", str(fsl)]
+                last = once(seg_in, seg_out, extra)
                 seg, _ = sf.read(str(seg_out), dtype="float32")
                 if getattr(seg, "ndim", 1) > 1:
                     seg = seg[:, 0]
@@ -255,6 +475,10 @@ def convert(cfg: dict, source: Path, out: Path, key: int) -> dict:
                 if a > 0:
                     m = min(fade_n, n)
                     w[:m] = np.linspace(0.0, 1.0, m, dtype=np.float32)
+                # 非最后一段的尾部多渲染到 end+fade，正好和下一段开头重叠：这里淡出，下一段淡入，wsum 保持 1 无台阶
+                if end < total - 0.5:
+                    m = min(fade_n, n)
+                    w[-m:] = np.linspace(1.0, 0.0, m, dtype=np.float32)
                 acc[a:a + n] += seg[:n] * w
                 wsum[a:a + n] += w
                 idx += 1
@@ -275,7 +499,8 @@ def convert(cfg: dict, source: Path, out: Path, key: int) -> dict:
                         return chunked(max(20.0, chunk / 2))
                     except Exception:
                         pass
-    return once(source, out)
+    # 2026-12-20 #7：分段重试都失败后的整首兜底也要带上修音后的 F0 参数（以前漏传 → 静默退回桥自提 F0，修音白做）
+    return once(source, out, f0_args)
 
 
 def release_engine() -> None:
@@ -296,11 +521,74 @@ def release_engine() -> None:
         pass
 
 
-def pitch_fix(cfg: dict, dry: Path, vocals: Path, back: Path, out: Path) -> dict:
-    """Raise the dry-vocal pitch back up where harmonies pulled it down an octave (pitch_fix.py); returns how much each layer changed. Raw measurements are saved as raw.npy next to out"""
-    text = run([enginePython(cfg), str(Path(__file__).with_name("pitch_fix.py")),
-                "--dry", str(dry), "--vocals", str(vocals), "--back", str(back), "--out", str(out), "--raw-out", str(out.with_name("raw.npy")), "--max-hz", "880"])
-    return json.loads([line for line in text.splitlines() if line.startswith("{")][-1])
+def run_pitch_engine_stage(cfg: dict, dry_path: Path, work: Path, raw_f0: Path | None = None,
+                           params_path: Path | None = None, overrides: dict | None = None) -> dict:
+    """独立修音引擎入口：analyze（或已有 raw_f0）→ auto → 写 raw.npy / pitch.npy / 报告。
+
+    CREPE 兜底由这里按需触发并把 hints 交给引擎。
+    """
+    work.mkdir(parents=True, exist_ok=True)
+    # 2026-12-20 工作流：pitch 节点参数 → 临时 --params JSON（只带显式覆盖项，引擎自己补默认）
+    if params_path is None:
+        tuning = overrides
+        if tuning is None and isinstance(cfg.get("pitchParams"), dict):
+            tuning = (cfg.get("pitchParams") or {}).get("tuning")
+        if isinstance(tuning, dict) and tuning:
+            params_path = work / "pitch_params.json"
+            params_path.write_text(json.dumps({"tuning": tuning}, ensure_ascii=False), encoding="utf-8")
+    py = enginePython(cfg)
+    script = str(Path(__file__).with_name("pitch_engine.py"))
+    raw_path = work / "raw.npy"
+    plan_path = work / "pitch.npy"
+    report_path = work / "pitch_engine_report.json"
+    if raw_f0 is None:
+        out = run([py, script, "analyze", "--audio", str(dry_path), "--out", str(raw_path)])
+        try:
+            aj = json.loads([line for line in out.splitlines() if line.strip().startswith("{")][-1])
+        except Exception as err:
+            raise RuntimeError("修音引擎 analyze 没有返回 JSON：" + out[-300:]) from err
+        if not aj.get("ok"):
+            raise RuntimeError("修音引擎 analyze 失败：" + str(aj.get("error", "")))
+    else:
+        raw = np.load(raw_f0).astype(np.float32).reshape(-1)
+        np.save(raw_path, raw)
+    raw = np.load(raw_path).astype(np.float64)
+    if raw.size == 0 or int((raw > 0).sum()) < 50:
+        raise RuntimeError("干声有效音高太少，跳过自动修音")
+    args = [py, script, "auto", "--raw", str(raw_path), "--dry", str(dry_path),
+            "--out-plan", str(plan_path), "--out-report", str(report_path)]
+    if params_path:
+        args += ["--params", str(params_path)]
+    try:
+        import auto_pitch
+        if auto_pitch.find_extreme_glides(raw):
+            dry_f0_path = work / "dry_f0_for_crepe.npy"
+            crepe_path = work / "crepe_hints.npy"
+            np.save(dry_f0_path, raw.astype(np.float32))
+            # bridge /f0 leaves the DDSP engine process resident; on ROCm it slows local CREPE (239s -> 52s measured)
+            try:
+                release_engine()
+                time.sleep(1.0)
+            except Exception:
+                pass
+            crepe_home = Path(cfg.get("home") or os.environ.get("XIAOMAN_SING_HOME") or os.environ.get("DSH_SING_HOME") or "~/.dsh/dsh-xiaoman-cover").expanduser()
+            run([py, str(Path(__file__).with_name("crepe_refine.py")), "--dry", str(dry_path),
+                 "--f0", str(dry_f0_path), "--out", str(crepe_path), "--home", str(crepe_home)])
+            if crepe_path.exists():
+                args += ["--crepe-hints", str(crepe_path)]
+                emit(step="pitch", state="log", message="自动修音：发现极端八度滑落段，已用局部 CREPE 轨迹兜底")
+    except Exception as err:
+        emit(step="pitch", state="log", message="CREPE 兜底没跑成，改用上下文补平：" + str(err)[-160:])
+    out = run(args)
+    try:
+        res = json.loads([line for line in out.splitlines() if line.strip().startswith("{")][-1])
+    except Exception as err:
+        raise RuntimeError("修音引擎 auto 没有返回 JSON：" + out[-300:]) from err
+    if not res.get("ok"):
+        raise RuntimeError("修音引擎 auto 失败：" + str(res.get("error", "")))
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    np.save(work / "auto_target.npy", np.load(plan_path).astype(np.float32))
+    return report
 
 
 def beats_of(inst: np.ndarray) -> dict:
@@ -407,63 +695,89 @@ def mouth_of(vocal: np.ndarray) -> list[float]:
     return [round(float(v), 2) for v in np.clip(rms / top, 0, 1)]
 
 
-STEP_IDS = {"load", "separate", "karaoke", "dereverb", "opentune", "lyrics", "pitch", "key", "convert", "analyze", "mix", "denoise", "deess", "enhance", "loudnorm"}
+STEP_IDS = set(pipeline_manifest.STAGE_IDS)
 
 
 def default_chain(cfg: dict) -> list:
     """Default pipeline when steps are not given (recommended): same order as the old hard-coded one, with steps enabled by config switches.
     2026-11-30 21:30: move lyric alignment to the end; the mix is already complete, the lyrics are only a text PV in the plugin page and must not block voice conversion."""
-    ch = ["load", "separate"]
-    if cfg.get("karaoke"):
-        ch.append("karaoke")
-    if cfg.get("dereverb"):
-        ch.append("dereverb")
-    # OpenTune 修的是原唱干声的音准：放在换声前，让换声重新生成唱腔和起伏，修音痕迹不会留在成品上
-    if cfg.get("opentune"):
-        ch.append("opentune")
-    if cfg.get("pitchFix", True):
-        ch.append("pitch")
-    ch += ["key", "convert"]
-    ch += ["analyze", "mix", "lyrics"]
-    return ch
+    return pipeline_manifest.default_chain(cfg)
+
+
+def validated_chain(cfg: dict) -> list[str]:
+    """Build the chain from cfg and validate it through the stage manifest."""
+    chain = [s["id"] for s in cfg["steps"]] if cfg.get("steps") else default_chain(cfg)
+    try:
+        return pipeline_manifest.validate_chain(chain)
+    except ValueError as err:
+        raise SystemExit(str(err))
 
 
 def run_lyrics(cfg: dict, a, dry, orig_sr: int) -> tuple[list, dict]:
-    """对齐歌词：找官方 LRC → 核对版本 → 拟合偏移；听不出就退回 ASR 逐行对齐。"""
+    """对齐歌词：找官方 LRC → 核对版本 → 拟合偏移；听不出就退回 ASR 逐行对齐。
+
+    2026-12-20 第 6 步：cfg["lyricsEngine"] = auto（默认：Qwen3-ASR 优先、Whisper 兜底）/
+    qwen（只用 Qwen3-ASR + 对齐器）/ whisper（只用 Whisper 转写 + 词级对齐）。
+    """
     try:
         import lyrics as lyric_finder
+        engine = str(cfg.get("lyricsEngine") or "auto").strip().lower()
+        if engine not in ("auto", "qwen", "whisper"):
+            engine = "auto"
+        use_qwen = engine in ("auto", "qwen")
+        use_whisper = engine in ("auto", "whisper")
+        whisper_model = cfg.get("whisperModel")
+        if engine == "whisper" and not whisper_model:
+            raise RuntimeError("这首的学歌配置里没有 Whisper 模型（whisper-large-v3 还没下载）：去学歌设置 → 模型货架下载它，或把歌词听词改回「自动 / Qwen3-ASR」")
+        if engine == "whisper" and whisper_model and not Path(str(whisper_model)).exists():
+            raise RuntimeError("找不到 Whisper 模型文件：" + str(whisper_model) + "（去学歌设置 → 模型货架下载 whisper-large-v3）")
         y16 = librosa.resample(dry, orig_sr=orig_sr, target_sr=lyric_finder.SR)
+
+        def heard_units_for(text: str, language=None):
+            """词级时间：auto/qwen 用 Qwen 对齐器优先；whisper 只用 Whisper；auto 时对齐器没结果再兜底 Whisper。"""
+            if use_qwen:
+                got = lyric_finder.aligner_units(text, y16, language)
+                if got:
+                    return got
+            if use_whisper and whisper_model:
+                return lyric_finder.heard_units(y16, whisper_model, language)
+            return []
+
         heard_text = ""
-        try:
-            heard_text = lyric_finder.asr_text(y16) or ""
-        except Exception:
-            heard_text = ""
-        if not heard_text and cfg.get("whisperModel"):
-            heard_text = lyric_finder.transcribe(y16, cfg["whisperModel"]) or ""
+        if use_qwen:
+            try:
+                heard_text = lyric_finder.asr_text(y16) or ""
+            except Exception:
+                heard_text = ""
+        if not heard_text and engine != "qwen":
+            if not whisper_model:
+                raise RuntimeError("听不出人声里的词，没法核对歌词（Qwen3-ASR 没结果，也没有可用的 Whisper 模型）")
+            heard_text = lyric_finder.transcribe(y16, whisper_model) or ""
         if not heard_text:
-            raise RuntimeError("听不出人声里的词，没法核对歌词")
+            raise RuntimeError("听不出人声里的词，没法核对歌词" + ("（当前只用 Qwen3-ASR 听词）" if engine == "qwen" else ""))
         lines, found = lyric_finder.pick(a.title, lyric_finder.features(y16, lyric_finder.SR), heard_text, artist=getattr(a, "artist", None))
-        # 2026-11-30: official lyrics unavailable (English/obscure/cover-only) -> listen with local Qwen3-ASR, then word-level align
+        # 2026-11-30: official lyrics unavailable (English/obscure/cover-only) -> listen, then word-level align
         if not found.get("found") and found.get("id") and len(lines or []) >= 4:
             found = {**found, "found": True, "method": "lrc-offset", "reason": None}
         if not found.get("found"):
-            texts = lyric_finder.split_lines(lyric_finder.asr_text(y16))
+            texts = lyric_finder.split_lines(heard_text)
             if len(texts) >= 2:
                 try:
-                    heard = (lyric_finder.aligner_units(" ".join(texts), y16, lyric_finder.guess_language(texts))
-                         or lyric_finder.heard_units(y16, cfg["whisperModel"], lyric_finder.guess_language(texts)))
+                    heard = heard_units_for(" ".join(texts), lyric_finder.guess_language(texts))
                 except Exception:
                     heard = []
                 lines, rep = lyric_finder.align(texts, heard)
-                found = {**rep, "found": True, "source": "qwen3-asr", "method": "asr", "reason": None}
+                found = {**rep, "source": "whisper" if engine == "whisper" else "qwen3-asr", "method": "asr", "reason": rep.get("reason") or None}
         # words match but line starts are soft -> word-level align to the dry vocal
         if found.get("id") and found.get("method") != "lrc-offset" and (not lines or found.get("hit", 0) < 0.7):
             texts = lyric_finder.text_lines(found)
             if len(texts) >= 4:
-                heard = (lyric_finder.aligner_units(" ".join(texts), y16, lyric_finder.guess_language(texts))
-                         or lyric_finder.heard_units(y16, cfg["whisperModel"], lyric_finder.guess_language(texts)))
-                aligned, rep = lyric_finder.align(texts, heard)
-                if rep["linesMatched"] >= len(texts) * 0.5:
+                try:
+                    heard = heard_units_for(" ".join(texts), lyric_finder.guess_language(texts))
+                    aligned, rep = lyric_finder.align(texts, heard)
+                except Exception:
+                    aligned, rep = [], {"found": False, "linesMatched": 0}
+                if rep.get("found") and rep["linesMatched"] >= len(texts) * 0.5:
                     # 官方时间轴兜底：词级对齐整体偏离官方时间轴太多（重复副歌被挂到别的遍数）时，宁可用官方时间轴缩放后的版本
                     take = True
                     if lines and len(lines) == len(aligned):
@@ -476,7 +790,6 @@ def run_lyrics(cfg: dict, a, dry, orig_sr: int) -> tuple[list, dict]:
     except Exception as err:
         lines, found = [], {"found": False, "reason": f"{type(err).__name__}: {err}"[:200]}
     return lines, found
-
 
 def _ff_filter(src: Path, dst: Path, af: str, codec: list | None = None) -> None:
     """过一遍 ffmpeg 音频滤镜，输出自己再替换回去（噪声/齿音/响度这类后处理）"""
@@ -507,6 +820,7 @@ def main() -> None:
     ap.add_argument("--meta", help="JSON 文件：title、artist、source、who（远程学歌用，避开命令行转义）")
     ap.add_argument("--no-lyrics", action="store_true", help="先不测歌词：换声混音完就算学完，歌词留到 --lyrics-only 补")
     ap.add_argument("--lyrics-only", action="store_true", help="只补歌词：读 out/song.json 和 edit/dry.flac，更新歌词后退出")
+    ap.add_argument("--from", dest="from_step", default="", help="M4-2 单节点重跑：从这一步起强制重算（含下游），上游用 work 里的缓存；配合已保留分步缓存的歌曲目录")
     ap.add_argument("--out-format", choices=["mp3", "flac"], default="mp3", help="成品格式：本地无损源用 flac，其余 mp3（默认）")
     a = ap.parse_args()
     if a.meta:
@@ -520,9 +834,11 @@ def main() -> None:
         if not song_p.exists():
             emit(step="lyrics", state="failed", reason="没有 song.json"); raise SystemExit(1)
         song = json.loads(song_p.read_text(encoding="utf-8"))
-        src = out / "edit" / "dry.flac"
-        if not src.exists():
-            src = out / str(song.get("audio") or "mix.mp3")
+        # 收听/对齐必须用干声或原曲，绝不能把含伴奏的成品 mix 当干声（瘦身后 dry.flac 不在时用 --audio 传的 orig.mp3）
+        candidates = [Path(a.audio), out / "edit" / "dry.flac", out / "orig.mp3"]
+        src = next((p for p in candidates if p.exists() and not p.name.lower().startswith("mix.")), None)
+        if src is None:
+            emit(step="lyrics", state="failed", reason="找不到干声或原曲，没法补歌词"); raise SystemExit(1)
         dry, orig_sr = sf.read(str(src), dtype="float32", always_2d=False)
         if getattr(dry, "ndim", 1) > 1:
             dry = dry.mean(axis=1)
@@ -530,228 +846,151 @@ def main() -> None:
         lines, found = run_lyrics(cfg, a, dry, orig_sr)
         song["lyrics"] = lines; song["lyricsFrom"] = found
         song.setdefault("timings", {})["lyrics"] = round(time.time() - t, 1)
-        song_p.write_text(json.dumps(song, ensure_ascii=False), encoding="utf-8")
+        _write_text_atomic(song_p, json.dumps(song, ensure_ascii=False))
         emit(step="lyrics", state="done", lines=len(lines), **{k: v for k, v in found.items() if k not in ("step", "state", "lines")})
         emit(step="done", state="done", total=song["timings"].get("lyrics", 0), out=str(out))
         return
     work = out / "work"; work.mkdir(parents=True, exist_ok=True)
     times: dict[str, float] = {}
-    # Pipeline: if the config gives steps, follow them (only steps registered in steps.json); otherwise use the default recommendation
-    chain = [s["id"] for s in cfg["steps"]] if cfg.get("steps") else default_chain(cfg)
-    unknown = [x for x in chain if x not in STEP_IDS]
-    if unknown:
-        raise SystemExit(f"链路里有不认识的步骤：{', '.join(unknown)}；已登记的步骤见 assets/steps.json")
-    for need, req in (("load", True), ("separate", True), ("key", True), ("convert", True), ("mix", True)):
-        if req and need not in chain:
-            raise SystemExit(f"链路缺少必选步骤「{need}」——后面的步骤要用它的结果")
-    # When an optional step is missing, substitute the previous step's output (e.g. use the separated lead as dry vocal when skipping dereverb)
-    def on(sid: str) -> bool:
-        return sid in chain
+    chain = pipeline_manifest.order_chain(validated_chain(cfg))
+    # 2026-12-20 M4-2：单节点重跑（--from）——该节点及链路里它后面的步骤强制重算，上游照旧走缓存
+    from_step = str(getattr(a, "from_step", "") or "").strip()
+    forced: set = set()
+    old_song: dict = {}
+    if from_step:
+        if from_step not in chain:
+            emit(step="error", state="failed", reason=f"这次链路里没有「{from_step}」这一步，不能从这里重跑")
+            raise SystemExit(1)
+        forced = set(chain[chain.index(from_step):])
+        try:
+            if (out / "song.json").exists():
+                old_song = json.loads((out / "song.json").read_text(encoding="utf-8"))
+        except Exception:
+            old_song = {}
+    # 2026-12-20 工作流：校验/clamp 每个步骤的 params，落到 StageContext.params 与 cfg 兼容键
+    try:
+        params_by_step = pipeline_manifest.collect_step_params(cfg)
+    except ValueError as err:
+        emit(step="error", state="failed", reason=str(err)[-400:])
+        raise SystemExit(str(err))
+    pipeline_manifest.apply_step_params_to_cfg(cfg, params_by_step)
     for s in cfg.get("steps") or []:
         for k, v in (s.get("params") or {}).items():
             if k in ("separator", "karaoke", "dereverb", "whisperModel"):
                 cfg[k] = v
-    emit(step="chain", state="start", steps=chain)
+    # 2026-12-20 M4-1：节点运行态记录（等待/进行中/完成+耗时/用缓存/跳过/失败+报错）；成功或失败都写 out/workflow-run.json
+    rec = pipeline_manifest.RunRecorder({"recipe": str(cfg.get("recipe") or ""), "title": getattr(a, "title", ""), "artist": getattr(a, "artist", ""), "engine": str(cfg.get("separatorEngine") or "msst"), "fromStep": from_step})
 
-    def step(name: str, target: Path, fn) -> Path:
-        # Only accept "real" outputs: empty or half-written wav files are not cached; redo them
-        if target.exists() and target.stat().st_size > 1000:
-            emit(step=name, state="cached"); return target
-        emit(step=name, state="start")
-        t = time.time(); fn()
-        times[name] = round(time.time() - t, 1)
-        emit(step=name, state="done", sec=times[name]); return target
+    # 2026-12-20 #13：记录这次真正跑完（done 且带耗时）的阶段，供 timings 更新（postfx/analyze/mix 等每次都会真跑）
+    ran_steps: set = set()
 
+    def run_emit(**ev) -> None:
+        emit(**ev)
+        try:
+            rec.on_event(ev)
+            if ev.get("state") == "done" and ev.get("step") and ev.get("sec") is not None:
+                ran_steps.add(str(ev.get("step")))
+            if ev.get("state") in ("done", "cached", "skipped", "failed") or ev.get("step") in ("chain", "error", "done"):
+                _write_text_atomic(out / "workflow-run.json", json.dumps(rec.run, ensure_ascii=False))
+        except Exception:
+            pass
 
-    def post_step(name: str, fn) -> None:
-        # 后处理步骤：同一个文件就地改，不走缓存判定
-        emit(step=name, state="start")
-        t = time.time(); fn(); times[name] = round(time.time() - t, 1)
-        emit(step=name, state="done", sec=times[name])
-
-    mix_path = work / "mix.wav"
-    step("load", mix_path, lambda: run(["ffmpeg", "-v", "error", "-y", "-i", a.audio, "-t", str(a.max_sec), "-ac", "2", "-ar", str(SR), str(mix_path)]))
-
-    voc_path = work / "vocals.wav"
-    sep_inst_path = work / "sep_inst.wav"
-    # 2026-12-13: 人声/伴奏双轨模型（deux）直接给伴奏（extract_instrumental），不再靠六轨相减/相加
-    def separate_step() -> None:
-        done = msst(cfg, cfg["separator"], mix_path, work / "sep", extract_instrumental=bool(cfg.get("separateInstrumental")))
-        shutil.copy(pick(done, "vocals"), voc_path)
-        for cand in ("instrumental", "other"):
+    try:
+        run_emit(step="chain", state="start", steps=chain)
+        from stages import ADAPTERS as STAGE_ADAPTERS
+        ctx = pipeline_manifest.StageContext(cfg=cfg, args=a, out=out, work=work, times=times, emit=run_emit, params=params_by_step)
+        ctx.force = forced
+        if from_step and old_song:
+            # pitch 用缓存时不重算 keyShift：沿用旧歌的移调，让 mix 等下游用对调
             try:
-                shutil.copy(pick(done, cand), sep_inst_path)
-                break
+                ctx.state["key"] = int(old_song.get("keyShift") or 0)
             except Exception:
-                continue
-    step("separate", voc_path, separate_step)
-    vocal = librosa.load(voc_path, sr=SR, mono=True)[0]
-    gate = analyze_singing(vocal)
-    emit(step="gate", state="done", **gate)
-
-    lead_path, back_path = work / "lead.wav", work / "back.wav"
-    if on("karaoke") and cfg.get("karaoke"):
-        def karaoke() -> None:
-            done = msst(cfg, cfg["karaoke"], voc_path, work / "kar", extract_instrumental=True)
-            shutil.copy(pick(done, "instrumental", "other"), back_path)
-            shutil.copy(pick(done, "vocals"), lead_path)
-        step("karaoke", lead_path, karaoke)
-    else:
-        shutil.copy(voc_path, lead_path)
-
-    dry_path = work / "dry.wav"
-    if on("dereverb") and cfg.get("dereverb"):
-        step("dereverb", dry_path, lambda: shutil.copy(pick(msst(cfg, cfg["dereverb"], lead_path, work / "drv"), "noreverb"), dry_path))
-    else:
-        shutil.copy(lead_path, dry_path)
-
-    dry = librosa.load(dry_path, sr=SR, mono=True)[0]
-    # Pitch fix needs the harmony track to detect a second voice; skip it when lead/harmony were not separated
-    plan_path, fixed = work / "pitch.npy", {}
-    if on("pitch") and not back_path.exists():
-        emit(step="pitch", state="skipped", reason="没拆主唱/和声，没有第二个声部可对照，这步跳过")
-    if on("pitch") and back_path.exists() and cfg.get("pitchFix", True):
+                ctx.state["key"] = 0
+        # 2026-12-20 #6：重跑时消费命令行的 --key（learner 重跑传旧歌的 keyShift，保持调不变；pitch 真重算时仍以引擎算出的 autoKeyShift 为准）
+        if from_step and getattr(a, "key", None) is not None:
+            try:
+                ctx.state["key"] = int(getattr(a, "key"))
+            except Exception:
+                pass
         try:
-            step("pitch", plan_path, lambda: fixed.update(pitch_fix(cfg, dry_path, voc_path, back_path, plan_path)))
-        except Exception as err:  # If pitch fix fails (environment missing, no RMVPE weights, ...), sing the measured pitch instead; the whole song must not fail
-            plan_path.unlink(missing_ok=True)
-            fixed = {"error": str(err)[-300:]}
-            emit(step="pitch", state="skipped", reason=fixed["error"])
-        if fixed and "error" not in fixed:
-            emit(step="pitch", state="report", **fixed)
-    # Key detection comes after pitch fix: use the fixed pitches to compute what she sings in each key; if unavailable, measure them
-    if a.key is not None:
-        key, median, scores = a.key, 0.0, {}
-    elif plan_path.exists():
-        key, median, scores = choose_key(np.load(plan_path))
-    else:
-        key, median, scores = choose_key(sung_f0(dry))
-    emit(step="key", state="done", key=key, medianHz=round(median), score=scores.get(str(key)))
-    # Once learning fails, stop: report a reason (the plugin passes it through), exit non-zero, do not write song.json
-    import quality
-    checked = quality.measure(work, np.load(plan_path) if plan_path.exists() else None)
-    broken = quality.verdict(checked, sf.info(str(mix_path)).duration)
-    if broken:
-        emit(step="quality", state="failed", reason=broken, **checked)
-        sys.exit(1)
-    emit(step="quality", state="done", **checked)
-    cv_path = work / "cover.wav"
-    conv_info: dict = {}
-    def _convert_and_release() -> None:
-        try:
-            conv_info.update(convert(cfg, dry_path, cv_path, key))
-        finally:
-            # 一首歌换完声就退引擎：显存马上还回去，下一首换声时桥会自己再拉起
-            release_engine()
-
-    step("convert", cv_path, _convert_and_release)
-    if conv_info.get("engine") == "passthrough":
-        emit(step="convert", state="warning", reason="换声桥超时或没起，这首没换成她的音色（出的是原唱）")
-    else:
-        emit(step="convert", state="report", engine=conv_info.get("engine"))
-    # OpenTune 修音准（换声之后）：修的是她唱出来的音准（引擎输出会抖、会偏），结果替换 cover.wav 往下走
-    if on("opentune"):
-        tuned_path = work / "cv_tuned.wav"
-        def opentune_step() -> None:
-            import opentune_client
-            home = Path(cfg.get("home") or os.environ.get("XIAOMAN_SING_HOME") or os.environ.get("DSH_SING_HOME") or "~/.dsh/dsh-xiaoman-cover").expanduser()
-            exe = Path(cfg.get("opentuneExe") or (home / "opentune" / "OpenTune.exe"))
-            y, _ = librosa.load(str(dry_path), sr=SR, mono=True)
-            k = song_key(y, SR)
-            emit(step="opentune", state="log", message=f"调性：{k['root']} {'大调' if k['scale'] == 'major' else '小调'}")
-            opentune_client.run_opentune(exe, cv_path, tuned_path, work, key=k, log=lambda m: emit(step="opentune", state="log", message=m))
-        try:
-            step("opentune", tuned_path, opentune_step)
-            cv_path = tuned_path
+            pipeline_manifest.run_pipeline(ctx, chain, STAGE_ADAPTERS)
+        except SystemExit:
+            raise
         except Exception as err:
-            emit(step="opentune", state="skipped", reason=str(err)[-300:])
-            tuned_path.unlink(missing_ok=True)
-    # 可选的人声后处理（默认链路不开，用户在「加一步」里自己选）
-    if on("denoise"):
-        post_step("denoise", lambda: _ff_filter(cv_path, work / "cv.dn.wav", "afftdn=nf=-25"))
-    if on("deess"):
-        post_step("deess", lambda: _ff_filter(cv_path, work / "cv.ds.wav", "deesser=i=0.5"))
-    if on("enhance"):
-        post_step("enhance", lambda: _ff_filter(cv_path, work / "cv.eq.wav",
-            "highpass=f=70,equalizer=f=2500:t=q:w=1.2:g=2.5,acompressor=threshold=-20dB:ratio=2.5:attack=15:release=120:makeup=2"))
-
-    mix, _ = sf.read(mix_path, dtype="float32"); voc, _ = sf.read(voc_path, dtype="float32")
-    n = min(len(mix), len(voc))
-    inst_path = work / "inst.wav"
-    # 2026-12-13: 伴奏来源优先级——① 人声/伴奏双轨模型直出的 instrumental（deux）；
-    # ② 分离模型的非人声分轨相加；③ 回退「原曲-人声」相减。
-    # （相减会留相位/电平误差把人声漏进伴奏——「爱就爱」22-38 秒原唱就是这么来的。）
-    _sep_dir = work / "sep"
-    _inst_stems = [p for p in _sep_dir.rglob("*.wav") if p.stem.lower() not in ("vocals", "vocal", "mixture")] if _sep_dir.exists() else []
-    if sep_inst_path.exists():
-        _y, _ = sf.read(str(sep_inst_path), dtype="float32")
-        if _y.ndim == 1: _y = np.stack([_y, _y], axis=1)
-        if len(_y) < n: _y = np.pad(_y, ((0, n - len(_y)), (0, 0)))
-        sf.write(inst_path, _y[:n], SR, subtype="PCM_16")
-    elif len(_inst_stems) >= 2:
-        acc = None
-        for p in _inst_stems:
-            y, _ = sf.read(str(p), dtype="float32")
-            if y.ndim == 1: y = np.stack([y, y], axis=1)
-            if len(y) < n: y = np.pad(y, ((0, n - len(y)), (0, 0)))
-            y = y[:n]
-            acc = y if acc is None else acc + y
-        sf.write(inst_path, acc, SR, subtype="PCM_16")
-    else:
-        sf.write(inst_path, mix[:n] - voc[:n], SR, subtype="PCM_16")
-    # Before transposing, save what the pitch page needs (accompaniment and harmonies stay in the original key)
-    if cfg.get("keepEdit", True):
-        keep_edit(work, out, key, scores)
-    if backing_shift(key):
-        shift_backing(inst_path, backing_shift(key))
-        if back_path.exists():
-            shift_backing(back_path, backing_shift(key))
-    t = time.time()
-    if on("analyze"):
-        mono = mix[:n].mean(1)
-        rhythm = beats_of((mix[:n] - voc[:n]).mean(1))
-        sections = sections_of(mono, rhythm["downbeats"])
-        mouth = mouth_of(librosa.load(cv_path, sr=SR, mono=True)[0])
-        times["analyze"] = round(time.time() - t, 1); emit(step="analyze", state="done", sec=times["analyze"], bpm=rhythm["bpm"])
-    else:
-        # No analysis step in this pipeline: give the stage empty beats/sections/lip-sync data; playback is unaffected
-        rhythm, sections, mouth = {"bpm": 0, "beats": [], "downbeats": []}, [], []
-
-    t = time.time()
-    # 伴唱不换声，原样混进来（默认 0.6：和声保留得明显一点；设置里 harmonyMix 可覆盖，0 = 关）
-    harmony = float(cfg.get("harmonyMix", 0.6 if back_path.exists() else 0.0))
-    accomp = float(cfg.get("accompanimentMix", 0.9))
-    out_format = "flac" if a.out_format == "flac" else "mp3"
-    mix_name = f"mix.{out_format}"
-    mix_song(cv_path, inst_path, back_path, out / mix_name, harmony, out_format, accomp)
-    times["mix"] = round(time.time() - t, 1); emit(step="mix", state="done", sec=times["mix"])
-    # 整首响度统一（不挡播放，接 QQ 点歌不会一首响一首轻）
-    if on("loudnorm"):
-        ln_codec = ["-c:a", "flac"] if out_format == "flac" else ["-b:a", "320k"]
-        def _loudnorm_then_peak() -> None:
-            _ff_filter(out / mix_name, out / f"_mix.ln.{out_format}", "loudnorm=I=-14:TP=-1.5:LRA=11", ln_codec)
-            # 2026-12-14: mp3 编码后峰值会比 wav 高；超过 -0.3 dBFS 再压 1 dB，避免播放器削顶（"在人"那类叠合处最明显）
-            peak = _peak_db(out / mix_name)
-            if peak is not None and peak > -0.3:
-                _ff_filter(out / mix_name, out / f"_mix.pk.{out_format}", "volume=-1dB", ln_codec)
-        post_step("loudnorm", _loudnorm_then_peak)
-
-    t = time.time()
-    if on("lyrics") and not a.no_lyrics:
-        lines, found = run_lyrics(cfg, a, dry, SR)
-        times["lyrics"] = round(time.time() - t, 1)
-    else:
-        lines, found = [], {"found": False, "reason": "歌词留到学完再补（不挡播放）"}
-    # found also has lines (the aligned line count); expanding it directly collides with lines= here into a TypeError, so drop it first
-    _found = {k: v for k, v in found.items() if k not in ("step", "state", "lines")}
-    emit(step="lyrics", state="done", lines=len(lines), **_found)
-
-    song = {"format": 1, "audio": mix_name, "title": a.title, "artist": a.artist, "source": a.source, "who": a.who, "durationSec": round(sf.info(str(out / mix_name)).duration, 2), "keyShift": key, "keyScores": scores, "quality": checked, "pitchFix": fixed, "model": Path(cfg.get("model") or cfg.get("rvcModel") or "").stem, "voiceEngine": conv_info.get("engine"),
-            **rhythm, "sections": sections, "lyrics": lines, "lyricsFrom": found, "mouthHz": MOUTH_HZ, "mouth": mouth, "singingScore": gate["score"], "timings": times}
-    (out / "song.json").write_text(json.dumps(song, ensure_ascii=False), encoding="utf-8")
-    if not cfg.get("keepWork"):
-        shutil.rmtree(work, ignore_errors=True)
-    emit(step="done", state="done", total=round(sum(times.values()), 1), out=str(out))
+            run_emit(step="error", state="failed", reason=str(err)[-400:])
+            raise SystemExit(str(err))
+        # Optional-stage defaults when a step is absent from this chain
+        if "analyze" not in chain:
+            ctx.state["rhythm"] = {"bpm": 0, "beats": [], "downbeats": []}
+            ctx.state["sections"] = []
+            ctx.state["mouth"] = []
+        if "loudnorm" not in chain:
+            pass
+        if "lyrics" not in chain or getattr(a, "no_lyrics", False):
+            ctx.state["lines"] = []
+            ctx.state["found"] = {"found": False, "reason": "歌词留到学完再补（不挡播放）"}
+        elif "lyrics" in chain:
+            found = ctx.state.get("found") or {}
+            _found = {k: v for k, v in found.items() if k not in ("step", "state", "lines")}
+            run_emit(step="lyrics", state="report", lines=len(ctx.state.get("lines") or []), **_found)
+        key = ctx.state.get("key", 0)
+        scores = ctx.state.get("scores", {})
+        gate = ctx.state.get("gate") or {"score": 0.0}
+        checked = ctx.state.get("quality", {})
+        conv_info = ctx.state.get("conv_info", {})
+        auto_tune_report = ctx.state.get("auto_tune_report", {})
+        rhythm = ctx.state.get("rhythm", {"bpm": 0, "beats": [], "downbeats": []})
+        sections = ctx.state.get("sections", [])
+        mouth = ctx.state.get("mouth", [])
+        lines = ctx.state.get("lines", [])
+        found = ctx.state.get("found", {"found": False, "reason": "歌词留到学完再补（不挡播放）"})
+        out_format = ctx.state.get("out_format", "flac" if a.out_format == "flac" else "mp3")
+        mix_name = ctx.state.get("mix_name", f"mix.{out_format}")
+        song = {"format": 1, "audio": mix_name, "title": a.title, "artist": a.artist, "source": a.source, "who": a.who, "durationSec": round(sf.info(str(out / mix_name)).duration, 2), "keyShift": key, "keyScores": scores, "quality": checked, "model": Path(cfg.get("model") or "").stem, "voiceEngine": conv_info.get("engine"),
+                **rhythm, "sections": sections, "lyrics": lines, "lyricsFrom": found, "mouthHz": MOUTH_HZ, "mouth": mouth, "singingScore": gate["score"], "timings": times}
+        if auto_tune_report:
+            song["autoTune"] = auto_tune_report
+        if from_step and old_song:
+            # M4-2：重跑只更新被强制重算的阶段对应的信息；没重算的上游信息沿用旧 song.json
+            if not (forced & {"pitch"}):
+                for _k in ("keyShift", "keyScores", "quality", "autoTune"):
+                    if _k in old_song:
+                        song[_k] = old_song[_k]
+            if not (forced & {"pitch", "separate", "karaoke", "dereverb"}):
+                if "singingScore" in old_song:
+                    song["singingScore"] = old_song["singingScore"]
+            if not (forced & {"analyze"}):
+                for _k in ("bpm", "beats", "downbeats", "sections", "mouth", "mouthHz"):
+                    if _k in old_song:
+                        song[_k] = old_song[_k]
+            # 2026-12-20 修复：重跑固定带 --no-lyrics（歌词本来学完由后台另补），而 forced 从某步起必含链尾 lyrics；
+            # 这时本次并没有产出歌词（lines=[]），必须保留旧歌词，否则任何节点重跑都会把歌词清空。
+            if getattr(a, "no_lyrics", False) or not (forced & {"lyrics"}):
+                for _k in ("lyrics", "lyricsFrom"):
+                    if _k in old_song:
+                        song[_k] = old_song[_k]
+            if not (forced & {"convert"}):
+                if "voiceEngine" in old_song:
+                    song["voiceEngine"] = old_song["voiceEngine"]
+            if not (forced & {"convert", "pitch"}):
+                if "model" in old_song:
+                    song["model"] = old_song["model"]
+            _old_t = old_song.get("timings") if isinstance(old_song.get("timings"), dict) else {}
+            # 2026-12-20 #13：按「真执行的阶段」更新耗时——forced 或这次真跑完（ran_steps，如 postfx/analyze/mix 每次都会跑）；
+            # --no-lyrics 时歌词没重算，保留旧歌里后台补词的耗时（比如 14.6s），不要被 0 秒覆盖。
+            _no_lyr = bool(getattr(a, "no_lyrics", False))
+            _fresh = {_k: _v for _k, _v in times.items() if (_k in forced or _k in ran_steps) and not (_k == "lyrics" and _no_lyr)}
+            song["timings"] = {**_old_t, **_fresh}
+        _write_text_atomic(out / "song.json", json.dumps(song, ensure_ascii=False))
+        if not cfg.get("keepWork"):
+            shutil.rmtree(work, ignore_errors=True)
+        run_emit(step="done", state="done", total=round(sum(times.values()), 1), out=str(out))
+    finally:
+        run = rec.finish(None)
+        try:
+            _write_text_atomic(out / "workflow-run.json", json.dumps(run, ensure_ascii=False))
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":

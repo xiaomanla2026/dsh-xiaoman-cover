@@ -95,7 +95,7 @@ def resample_f0(plan: np.ndarray) -> np.ndarray:
     return np.where(voiced >= 0.5, v, 0.0).astype(np.float32)
 
 
-def render(cfg: dict, y16: np.ndarray, plan: np.ndarray, key: int) -> tuple[np.ndarray, int]:
+def render(cfg: dict, y16: np.ndarray, plan: np.ndarray, key: int, timeout: float = 300.0) -> tuple[np.ndarray, int]:
     """Convert one dry chunk (16 kHz) to her voice at the given pitch through the same Diffusion-SVC bridge as learning, identical timbre"""
     s = np.abs(y16).max() / 0.95
     x = (y16 / s if s > 1 else y16).astype(np.float32)
@@ -103,7 +103,9 @@ def render(cfg: dict, y16: np.ndarray, plan: np.ndarray, key: int) -> tuple[np.n
         "pitch": str(int(key)),
         "f0": base64.b64encode(resample_f0(plan).tobytes()).decode(),
     }
-    data = post_svc("/convert", wav_bytes(x, SR16), fields)
+    if int((cfg.get("svc") or {}).get("step") or 0) > 0:
+        fields["inferStep"] = str(int(cfg["svc"]["step"]))
+    data = post_svc("/convert", wav_bytes(x, SR16), fields, timeout=timeout)
     out, sr = sf.read(io.BytesIO(data), dtype="float32", always_2d=False)
     if getattr(out, "ndim", 1) > 1:
         out = out.mean(axis=1)
@@ -129,7 +131,11 @@ def info(d: Path, cfg_path: str | None = None) -> dict:
         rate = float(j["rate"])
         n = max(1, int(round(arr.size / rate * 100.0)))
         f = np.interp(np.arange(n) / 100.0, np.arange(arr.size) / rate, arr)
-        np.save(raw, f)
+        # same voiced mask as resample_f0: don't invent pitch in silence/unvoiced gaps
+        voiced = np.interp(np.arange(n) / 100.0, np.arange(arr.size) / rate, (arr > 0).astype(np.float64))
+        f = np.where(voiced >= 0.5, f, 0.0)
+        tmp = raw.with_name(f"raw.tmp-{os.getpid()}.npy")
+        np.save(tmp, f); os.replace(tmp, raw)
     return {"frames": int(len(np.load(raw))), "durationSec": round(len(y) / SR16, 3)}
 
 
@@ -138,23 +144,39 @@ LAYERS = {"orig": "orig.mp3", "inst": "inst.mp3", "vocals": "vocals.mp3", "lead"
 
 
 def spec(d: Path, layer: str) -> dict:
-    out = d / f"spec-{layer}.png"
+    out = d / f"spec-v3-{layer}.png"
     if not out.exists():
         src = d / LAYERS[layer]
         if not src.exists():
             raise RuntimeError(f"这首没有「{layer}」这一轨")
         y = librosa.load(src, sr=SR16, mono=True)[0]
         C = np.abs(librosa.cqt(y, sr=SR16, hop_length=HOP, fmin=librosa.midi_to_hz(36), n_bins=180, bins_per_octave=36))
+        # 更柔和的时间/频率平滑 + 阈值透明：去掉底噪雾点，只留下清晰的谐波云
+        k5 = np.ones(5, dtype=np.float32) / 5.0
+        k3 = np.ones(3, dtype=np.float32) / 3.0
+        C = np.apply_along_axis(lambda r: np.convolve(np.convolve(r, k5, mode="same"), k5, mode="same"), 1, C)
+        C = np.apply_along_axis(lambda c: np.convolve(c, k3, mode="same"), 0, C)
         db = librosa.amplitude_to_db(C, ref=np.max)
-        v = np.clip((db + 72) / 72, 0, 1)[::-1]  # higher pitch on top
-        from matplotlib import colormaps  # noqa: E402
+        v = np.clip((db + 58) / 58, 0, 1)[::-1]  # higher pitch on top
+        alpha = (np.power(np.clip((db + 52) / 36, 0, 1), 1.15) * 0.92)[::-1]
+        # 和软件主题一致的冷色频谱：靛蓝 → 天蓝 → 青 → 暖白
+        stops = [(0.0, (37, 48, 110)), (0.35, (61, 139, 255)), (0.68, (86, 207, 225)), (0.88, (255, 236, 179)), (1.0, (255, 250, 235))]
+        t = v.astype(np.float32)
+        rgb = np.zeros((180, t.shape[1], 3), dtype=np.float32)
+        for (a0, c0), (a1, c1) in zip(stops, stops[1:]):
+            m = (t >= a0) & (t <= a1)
+            if not m.any():
+                continue
+            k = ((t[m] - a0) / max(1e-6, a1 - a0))[:, None]
+            rgb[m] = np.array(c0, dtype=np.float32) * (1 - k) + np.array(c1, dtype=np.float32) * k
         from PIL import Image  # noqa: E402
-        rgba = (colormaps["magma"](v) * 255).astype(np.uint8)
-        rgba[..., 3] = (np.power(v, 0.9) * 255).astype(np.uint8)  # transparent where quiet, over a dark background
+        rgba = np.zeros((180, t.shape[1], 4), dtype=np.uint8)
+        rgba[..., :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+        rgba[..., 3] = (np.clip(alpha, 0, 1) * 255).astype(np.uint8)
         tmp = out.with_suffix(".tmp.png")
         Image.fromarray(rgba, "RGBA").save(tmp, optimize=True)
         tmp.replace(out)
-    return {"file": str(out), "bins": 180, "midiLow": 36, "binsPerSemitone": 3}
+    return {"file": str(out), "bins": 180, "midiLow": 36, "binsPerSemitone": 3, "version": 3}
 
 
 def load44(path: Path) -> np.ndarray:
@@ -167,11 +189,18 @@ def load44(path: Path) -> np.ndarray:
 
 
 def _get_acc(d: Path, bs: int, key: int) -> np.ndarray:
-    k = ("acc", str(d), bs)
+    # same mix levels as prepare.mix_song (recipe.json harmonyMix/accompanimentMix)
+    hm, am = 0.6, 0.9
+    try:
+        rc = json.loads((d.parent / "recipe.json").read_text(encoding="utf-8"))
+        hm, am = float(rc.get("harmonyMix", 0.6)), float(rc.get("accompanimentMix", 0.9))
+    except Exception:
+        pass
+    k = ("acc", str(d), bs, round(hm, 3), round(am, 3))
     if k not in _cache:
-        inst = load44(d / "inst.mp3") * 0.6
-        if (d / "back.mp3").exists():
-            back = load44(d / "back.mp3") * 0.4
+        inst = load44(d / "inst.mp3") * am
+        if (d / "back.mp3").exists() and hm > 0.02:
+            back = load44(d / "back.mp3") * hm
             n = max(len(inst), len(back))
             inst = np.pad(inst, ((0, n - len(inst)), (0, 0))) + np.pad(back, ((0, n - len(back)), (0, 0)))
         if bs:
@@ -244,7 +273,8 @@ def save(d: Path, cfg_path: str, f0: np.ndarray, key: int) -> dict:
     cfg = json.loads(Path(cfg_path).read_text(encoding="utf-8"))
     song_dir = d.parent
     t = time.time()
-    voc, sr = render(cfg, dry16(d), f0, key)
+    # whole-song conversion can take well over the 300s phrase timeout; bridge allows 900s
+    voc, sr = render(cfg, dry16(d), f0, key, timeout=900.0)
     work = Path(tempfile.mkdtemp(prefix="singinglab-save-"))
     try:
         cover = work / "cover.wav"
@@ -257,8 +287,8 @@ def save(d: Path, cfg_path: str, f0: np.ndarray, key: int) -> dict:
         fmt = "flac" if mix_name.lower().endswith(".flac") else "mp3"
         tmp = work / f"mix.{fmt}"
         graph = ("[0:a]aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo[v];"
-                 "[v][1:a]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[m]")  # same as prepare.mix_song: accompaniment 0.6 and harmony 0.4 already applied
-        codec = ["-c:a", "flac"] if fmt == "flac" else ["-c:a", "libmp3lame", "-q:a", "2"]
+                 "[v][1:a]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]")  # same loudness/limiter as prepare.mix_song; accomp track already has recipe levels
+        codec = (["-c:a", "flac", "-ar", "44100", "-sample_fmt", "s16"] if fmt == "flac" else ["-c:a", "libmp3lame", "-q:a", "2"])
         P.run(["ffmpeg", "-v", "error", "-y", "-i", str(cover), "-i", str(acc), "-filter_complex", graph, "-map", "[m]", *codec, str(tmp)])
         target = song_dir / mix_name
         staged = song_dir / (mix_name + ".new")

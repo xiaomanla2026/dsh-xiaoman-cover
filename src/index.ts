@@ -17,7 +17,6 @@
  *   POST /api/dsh-xiaoman-cover/recipe  {id, custom?}   switch recipe
  *   POST /api/dsh-xiaoman-cover/model   {id}     download a model
  *   POST /api/dsh-xiaoman-cover/import  {dirs}   import models from files already on the computer
- *   POST /api/dsh-xiaoman-cover/voice?kind=model|index&name=…&id=…   upload a voice file (the request body is the file)
  *   POST /api/dsh-xiaoman-cover/voice-import {path, name?}   import a voice from a path on the computer
  *   POST /api/dsh-xiaoman-cover/voice-use {id} / voice-remove {id} / voice-rename {id, name}
  *
@@ -31,29 +30,33 @@
  * Data directory: DSH_HOME/dsh-xiaoman-cover. The library directory defaults to songs inside it; more directories can be added in settings (read-only).
  */
 
-import { createReadStream, createWriteStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { cmpVer } from './version';
 
 /** 正在后台补歌词的歌 id：避免打开播放页时反复起进程 */
 const lyricsFilling = new Set<string>();
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFile, link, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Bili, guessTitle, parseVideoRef } from './bili';
+import { acceptLyricCandidate, lyrBare, parseArtistTitle, parseLrcLines, type TimedLine } from './lyricsMatch';
 import { searchYoutube } from './youtube';
 import { Covers } from './covers';
 import { DatasetPrep } from './dataset';
 import { EditWorker, b64, editDir, hasEdit, readEditState, readNpy, writeEditState, type EditOp } from './editor';
-import { Learner, type LearnRequest } from './learner';
-import type { RecipeChoice } from './recipe';
+import { Learner, type LearnRequest, workCacheStats, clearWorkCache } from './learner';
+import { normalizeUse, type RecipeChoice } from './recipe';
 import { loadCatalog } from './shelf';
 import { Studio } from './studio';
 import { pushCommand, runtime, setStarted } from './runtime';
-import { compose } from './pitch';
+import { applyOpsWithEngine, autoTuneWithEngine } from './pitchEngine';
 import { Library, cleanTitle, validId } from './library';
 import { readTelemetry, reportInstallOnce, writeTelemetry } from './telemetry';
+import type { ToolPaths } from './paths';
 
 export const name = 'dsh-xiaoman-cover';
 /**
@@ -184,46 +187,6 @@ interface HostContext {
   provide(name: string, value: unknown): unknown;
 }
 
-/**
- * Local toolchain paths. This pipeline hard-codes several absolute paths for the author's machine by default; on another machine only change these settings, no code changes needed.
- * Empty = use bundled / local defaults: when empty the plugin tells you exactly which item is missing instead of crashing.
- */
-export interface ToolPaths {
-  /** MSST-GUI's python (used for separation, vocal extraction and dereverb) */
-  msstPython: string;
-  /** MSST-GUI root directory (where inference.py lives) */
-  msstHome: string;
-  /** launcher script; empty = the bundled assets/sing/run_msst.py */
-  msstEntry: string;
-  /** six-stem separation config and weights */
-  logicCfg: string;
-  logicCkpt: string;
-  /** vocal extraction config and weights */
-  karaCfg: string;
-  karaCkpt: string;
-  /** dereverb config and weights */
-  dereverbCfg: string;
-  dereverbCkpt: string;
-  /** Diffusion-SVC bridge address; empty = http://127.0.0.1:9881 */
-  svcUrl: string;
-  /** timbre model used by the bridge (a .pt trained by ourselves); empty = the bridge's own default */
-  svcCkpt: string;
-  /** Vulkan build of whisper.cpp's whisper-cli.exe: AMD cards rely on it for lyrics; empty = use faster-whisper (NVIDIA only) */
-  whisperCli: string;
-  /** whisper.cpp model (ggml-large-v3.bin etc.), must be filled together with whisperCli */
-  whisperGgml: string;
-  /** audio.cpp's audiocpp_cli.exe (Qwen3-ASR for lyrics + Qwen3-ForcedAligner for timing, faster than whisper); empty = <data dir>/asr/audiocpp_cli.exe */
-  asrCli: string;
-  /** Qwen3-ASR gguf (lyrics); empty = <data dir>/asr/qwen3-asr-1.7b-q8_0.gguf */
-  asrModel: string;
-  /** Qwen3-ForcedAligner gguf (timing); empty = <data dir>/asr/qwen3-forced-aligner-0.6b-q8_0.gguf */
-  asrAligner: string;
-  /** where shelf models are downloaded/read; empty = <data dir>/models (changing it needs a DSH restart) */
-  modelsDir: string;
-  /** where one-click prepare puts the big things (msst code+weights, asr set); empty = the data directory */
-  installDir: string;
-}
-
 /** ../assets next to lib/index.js */
 const assetsDir = fileURLToPath(new URL('../assets/', import.meta.url));
 
@@ -236,7 +199,7 @@ const ENGINE_VERSION = (() => {
 const engineDir = fileURLToPath(new URL('../engine/', import.meta.url));
 
 const EMPTY_PATHS: ToolPaths = {
-  msstPython: '', msstHome: '', msstEntry: '', logicCfg: '', logicCkpt: '', karaCfg: '', karaCkpt: '', dereverbCfg: '', dereverbCkpt: '', svcUrl: '', svcCkpt: '', whisperCli: '', whisperGgml: '', asrCli: '', asrModel: '', asrAligner: '', modelsDir: '', installDir: '',
+  msstPython: '', msstHome: '', msstEntry: '', logicCfg: '', logicCkpt: '', karaCfg: '', karaCkpt: '', dereverbCfg: '', dereverbCkpt: '', svcUrl: '', svcCkpt: '', whisperCli: '', whisperGgml: '', asrCli: '', asrModel: '', asrAligner: '', modelsDir: '', installDir: '', uvr6Cli: '', uvr6ModelsDir: '',
 };
 
 export interface Settings {
@@ -256,9 +219,25 @@ export interface Settings {
   recipe: RecipeChoice;
   /** which voice to use (empty = the most recently imported one) */
   voice: string | null;
-  /** 换声时测音高用哪个提取器：fcpe 快、rmvpe 八度更稳 */
-  pitchEngine: 'fcpe' | 'rmvpe';
-  /** 伴唱（原曲里的和声）保留比例：0 = 不要和声；默认 0.6 */
+  /** 换声时测音高用哪个提取器：rmvpe 默认；fcpe / swiftf0 / pesto / pitchy-sing / judge 可选（实验） */
+  pitchEngine: 'fcpe' | 'rmvpe' | 'swiftf0' | 'pesto' | 'pitchy-sing' | 'judge';
+  /** 对歌词时用什么听词：auto 默认（Qwen3-ASR 优先，Whisper 兜底）/ qwen 只用 Qwen3-ASR / whisper 只用 Whisper */
+  lyricsEngine: 'auto' | 'qwen' | 'whisper';
+  /** 分离用哪个后端：msst 默认；uvr6 用 UVR6 无界面后端跑主分离、拆主唱、去混响 */
+  separatorEngine: 'msst' | 'uvr6';
+  /** UVR6 主分离模型（UVR_CLI list-models 里的名字）与架构 */
+  uvr6Model: string;
+  uvr6Method: 'mdx' | 'vr' | 'demucs';
+  /** UVR6 拆主唱 / 去混响的模型与架构（实验） */
+  uvr6KaraokeModel: string;
+  uvr6KaraokeMethod: 'mdx' | 'vr' | 'demucs';
+  uvr6DereverbModel: string;
+  uvr6DereverbMethod: 'mdx' | 'vr' | 'demucs';
+  /** UVR6 主分离合奏（Ensemble）：>=2 个「架构: 模型显示名」时走 UVR6 ensemble，把多模型人声/伴奏合并 */
+  uvr6EnsembleModels: string[];
+  /** UVR6 合奏算法（Vocals/Instrumental 配对名，如 Max Spec/Min Spec） */
+  uvr6EnsembleAlgorithm: string;
+  /** 伴唱（原曲里的和声，原声混入、不换声）保留比例：0 = 不要和声；默认 0.4 */
   harmonyMix: number;
   /** 伴奏相对人声的音量：默认 0.9（人声 1 : 伴奏 0.9） */
   accompanimentMix: number;
@@ -272,7 +251,7 @@ export interface Settings {
   paths: ToolPaths;
 }
 
-const DEFAULTS: Settings = { libraries: [], python: '', config: '', remote: '', maxSec: 600, songsDir: '', recipe: { id: 'recommended' }, voice: null, pitchEngine: 'fcpe', harmonyMix: 0.6, accompanimentMix: 0.9, pretrainModel: 'ddsp6.3_6x512_10x2048', mirror: '', paths: EMPTY_PATHS, tourSeen: false };
+const DEFAULTS: Settings = { libraries: [], python: '', config: '', remote: '', maxSec: 600, songsDir: '', recipe: { id: 'recommended' }, voice: null, pitchEngine: 'rmvpe', lyricsEngine: 'auto', separatorEngine: 'msst', uvr6Model: 'Kim Vocal 2', uvr6Method: 'mdx', uvr6KaraokeModel: 'UVR-MDX-NET Karaoke', uvr6KaraokeMethod: 'mdx', uvr6DereverbModel: 'UVR-DeEcho-DeReverb', uvr6DereverbMethod: 'vr', uvr6EnsembleModels: [], uvr6EnsembleAlgorithm: 'Max Spec/Min Spec', harmonyMix: 0.4, accompanimentMix: 0.9, pretrainModel: 'ddsp6.3_6x512_10x2048', mirror: '', paths: EMPTY_PATHS, tourSeen: false };
 
 // 2026-12-03 改名为 dsh-xiaoman-cover：用自己的家目录；DSH_SING_HOME 可以覆盖。
 const dataDir = (() => {
@@ -288,7 +267,27 @@ const settingsFile = join(dataDir, 'settings.json');
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 // 2026-12-14: 0.3.x 升级后旧 cookie 会被拒，别把英文 unauthorized 直接甩给用户
+/** 歌库音频的 Content-Type：按扩展名判断（原先写成 /\\.flac$/ 匹配的是字面反斜杠+字符，FLAC 全被当成 MP3） */
+export function audioContentType(file: string): string {
+  const low = file.toLowerCase();
+  return low.endsWith('.flac') ? 'audio/flac' : low.endsWith('.wav') ? 'audio/wav' : 'audio/mpeg';
+}
+
 const UNAUTH = '登录状态失效：刷新页面，或重启 DSH 后再试';
+
+const RECIPE_IDS = new Set(['recommended', 'fast', 'light', 'custom']);
+/** 学歌最长秒数：只接受有限正数，限制在 10 秒～2 小时（防止 Infinity / 异常大数传给 --max-sec） */
+export function clampMaxSec(value: unknown): number {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return DEFAULTS.maxSec;
+  return Math.max(10, Math.min(7200, Math.round(n)));
+}
+/** 配方选择校验：只允许已知 id；custom 必须带对象结构 */
+export function validRecipeChoice(raw: any): boolean {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || typeof raw.id !== 'string' || !RECIPE_IDS.has(raw.id)) return false;
+  if (raw.id === 'custom') return !!raw.custom && typeof raw.custom === 'object' && !Array.isArray(raw.custom);
+  return true;
+}
 
 function normalize(raw: any): Settings {
   const str = (v: unknown, d: string) => (typeof v === 'string' ? v.trim() : d);
@@ -297,11 +296,30 @@ function normalize(raw: any): Settings {
     python: str(raw?.python, DEFAULTS.python),
     config: str(raw?.config, DEFAULTS.config),
     remote: str(raw?.remote, DEFAULTS.remote),
-    maxSec: Number(raw?.maxSec) > 0 ? Number(raw.maxSec) : DEFAULTS.maxSec,
+    maxSec: clampMaxSec(raw?.maxSec),
     songsDir: str(raw?.songsDir, DEFAULTS.songsDir),
-    recipe: raw?.recipe && typeof raw.recipe.id === 'string' ? { id: raw.recipe.id, ...(raw.recipe.custom ? { custom: raw.recipe.custom } : {}) } : DEFAULTS.recipe,
+    recipe: validRecipeChoice(raw?.recipe)
+      ? (raw.recipe.id === 'custom' ? { id: 'custom', custom: raw.recipe.custom } : { id: raw.recipe.id })
+      : DEFAULTS.recipe,
     voice: typeof raw?.voice === 'string' && raw.voice ? raw.voice : null,
-    pitchEngine: raw?.pitchEngine === 'rmvpe' ? 'rmvpe' : 'fcpe',
+    pitchEngine: raw?.pitchEngine === 'fcpe' ? 'fcpe'
+      : raw?.pitchEngine === 'swiftf0' ? 'swiftf0'
+      : raw?.pitchEngine === 'pesto' ? 'pesto'
+      : raw?.pitchEngine === 'pitchy-sing' ? 'pitchy-sing'
+      : raw?.pitchEngine === 'judge' ? 'judge'
+      : 'rmvpe',
+    lyricsEngine: raw?.lyricsEngine === 'qwen' ? 'qwen' : raw?.lyricsEngine === 'whisper' ? 'whisper' : 'auto',
+    separatorEngine: raw?.separatorEngine === 'uvr6' ? 'uvr6' : 'msst',
+    uvr6Model: str(raw?.uvr6Model, DEFAULTS.uvr6Model),
+    uvr6Method: raw?.uvr6Method === 'vr' ? 'vr' : raw?.uvr6Method === 'demucs' ? 'demucs' : 'mdx',
+    uvr6KaraokeModel: str(raw?.uvr6KaraokeModel, DEFAULTS.uvr6KaraokeModel),
+    uvr6KaraokeMethod: raw?.uvr6KaraokeMethod === 'vr' ? 'vr' : raw?.uvr6KaraokeMethod === 'demucs' ? 'demucs' : 'mdx',
+    uvr6DereverbModel: str(raw?.uvr6DereverbModel, DEFAULTS.uvr6DereverbModel),
+    uvr6DereverbMethod: raw?.uvr6DereverbMethod === 'mdx' ? 'mdx' : raw?.uvr6DereverbMethod === 'demucs' ? 'demucs' : 'vr',
+    uvr6EnsembleModels: Array.isArray(raw?.uvr6EnsembleModels)
+      ? raw.uvr6EnsembleModels.filter((x: unknown) => typeof x === 'string' && x.trim()).map((x: string) => x.trim())
+      : DEFAULTS.uvr6EnsembleModels,
+    uvr6EnsembleAlgorithm: str(raw?.uvr6EnsembleAlgorithm, DEFAULTS.uvr6EnsembleAlgorithm) || DEFAULTS.uvr6EnsembleAlgorithm,
     harmonyMix: typeof raw?.harmonyMix === 'number' ? Math.max(0, Math.min(1, raw.harmonyMix)) : DEFAULTS.harmonyMix,
     accompanimentMix: typeof raw?.accompanimentMix === 'number' ? Math.max(0, Math.min(1.5, raw.accompanimentMix)) : DEFAULTS.accompanimentMix,
     pretrainModel: str(raw?.pretrainModel, DEFAULTS.pretrainModel),
@@ -327,6 +345,8 @@ function normalize(raw: any): Settings {
       asrAligner: str(raw?.paths?.asrAligner, EMPTY_PATHS.asrAligner),
       modelsDir: str(raw?.paths?.modelsDir, EMPTY_PATHS.modelsDir),
       installDir: str(raw?.paths?.installDir, EMPTY_PATHS.installDir),
+      uvr6Cli: str(raw?.paths?.uvr6Cli, EMPTY_PATHS.uvr6Cli),
+      uvr6ModelsDir: str(raw?.paths?.uvr6ModelsDir, EMPTY_PATHS.uvr6ModelsDir),
     },
   };
 }
@@ -340,7 +360,7 @@ async function readSettings(): Promise<Settings> {
   }
 }
 
-const songsDirOf = (s: Settings) => s.songsDir || join(dataDir, 'songs');
+const songsDirOf = (s: Settings) => resolve(s.songsDir || join(dataDir, 'songs'));
 const libraryDirs = (s: Settings) => [songsDirOf(s), ...s.libraries];
 
 /** serve a chunk of audio according to Range; the browser's seek bar and progressive playback rely on it */
@@ -395,6 +415,8 @@ let datasetPrep: DatasetPrep | null = null;
           const safe = await toBridgeExp(ckpt, id || name);
           settings = normalize({ ...settings, voice: id ?? settings.voice, paths: { ...settings.paths, svcCkpt: safe } });
           await save();
+          // 2026-12-20：桥改成按需启动——训练完要换声模型，先把桥拉起来再 reload
+          await studio!.ensureBridge();
           const base = studio!.svcBase();
           await fetch(base + '/reload', {
             method: 'POST',
@@ -433,8 +455,14 @@ let datasetPrep: DatasetPrep | null = null;
       check: () => st.check(),
       needs: () => st.needs(),
       prepare: async () => { await st.prepare(); },
-      plan: async (out) => { await ensureVoiceCkpt(); return st.plan(out); },
+      // 2026-12-20：桥只在真的要翻唱/重唱时才起——学歌任务开始时才 ensureBridge（不再在插件/软件一启动就起常驻桥）
+      // 2026-12-20：后台补歌词只是跑 --lyrics-only 脚本，不需要换声桥；只有真正学歌/换声的计划才起桥并同步模型
+      plan: async (out, opts) => { if (!opts?.lyricsOnly) { await st.ensureBridge(); await ensureVoiceCkpt(); } return st.plan(out); },
+      // 2026-12-20 #12：单节点重跑只用这首歌自己的 recipe.json 取 python + 环境（不按当前设置重写/校验配方）
+      rerunRuntime: async (dir) => { await st.ensureBridge(); return st.rerunRuntime(dir); },
       onChange: () => {},
+      // 2026-12-20：翻唱任务全部结束（done/failed/取消，队列也空）→ 收桥（v4 /shutdown 会先停引擎与 F0 再退出）；下一首开始时再按需拉起
+      onIdle: () => { void st.stopBridge(); },
     });
     datasetPrep = new DatasetPrep({
       script: join(assetsDir, 'sing', 'dataset.py'),
@@ -443,8 +471,8 @@ let datasetPrep: DatasetPrep | null = null;
       defaultOut: () => join(dataDir, 'voices', 'train', 'corpus-' + new Date().toISOString().slice(5, 10).replace('-', '')),
     });
     Object.assign(runtime, { studio, learner, library, bili });
-    // DSH 重启会把桥一起带走（它挂在本进程的 job object 里），插件起来时自己补一次；桥是新进程、没带模型，顺手把当前音色接上
-    void st.ensureBridge().then(() => ensureVoiceCkpt());
+    // 2026-12-20：不再在插件/软件启动时拉起换声桥（不翻唱就不起桥）；只把当前音色路径记好，真正学歌/重唱/修音时再按需 ensureBridge()
+    void st.cleanupLegacyBridge().then(() => ensureVoiceCkpt());
     setStarted();
   })();
   runtime.ready = ready;
@@ -496,6 +524,30 @@ let datasetPrep: DatasetPrep | null = null;
       await ready;
       return library.list();
     },
+    /**
+     * 2026-12-20：给 QQ 点歌等下游插件读取软件当前生效的参数（与 /studio 同源，不另存一份，避免两边参数漂移）。
+     * 学歌本身仍由软件按这些当前设置执行；下游只展示/对齐，不各自硬编码默认值。
+     */
+    async params() {
+      await ready;
+      const s = await studio!.status();
+      const rawSteps = (s.recipe?.use as { steps?: Array<string | { id?: string }> } | undefined)?.steps ?? [];
+      const steps = rawSteps.map((x) => (typeof x === 'string' ? x : x?.id || '')).filter(Boolean);
+      const v = (s.voices ?? []).find((x) => x.id === s.voice);
+      return {
+        ready: !!s.ready,
+        preparing: !!s.preparing,
+        recipe: { id: s.recipe?.id ?? '', name: s.recipe?.name ?? '', steps },
+        harmonyMix: s.harmonyMix,
+        accompanimentMix: s.accompanimentMix,
+        pitchEngine: s.pitchEngine,
+        separatorEngine: s.separatorEngine,
+        lyricsEngine: s.lyricsEngine,
+        voice: s.voice ?? null,
+        voiceName: v?.name ?? null,
+        outputFormat: 'flac' as const,
+      };
+    },
   };
   ctx.provide('dsh-xiaoman-cover', capsule);
   // 兼容旧名：QQ 点歌插件（0.1.13）用 ctx.get('dsh-xiaoman-sing') 找主插件，改名后不能断它
@@ -508,6 +560,7 @@ let datasetPrep: DatasetPrep | null = null;
   ctx.effect(() => () => learner?.close(), 'dsh-xiaoman-cover learner');
   const worker = new EditWorker(join(assetsDir, 'sing', 'edit_worker.py'));
   ctx.effect(() => () => worker.close(), 'dsh-xiaoman-cover edit worker');
+  const pitchEngineScript = join(assetsDir, 'sing', 'pitch_engine.py');
 
   const denyByHost = (request: Request): number | undefined => {
     try {
@@ -550,7 +603,7 @@ let datasetPrep: DatasetPrep | null = null;
         path,
         handler: async (nreq, nres, peer) => {
           try {
-            if (peer?.principal?.kind && peer.principal.kind !== 'owner') {
+            if (peer?.principal?.kind !== 'owner') {
               nres.writeHead(403, { 'content-type': 'application/json' });
               nres.end(JSON.stringify({ ok: false, error: UNAUTH }));
               return;
@@ -561,8 +614,25 @@ let datasetPrep: DatasetPrep | null = null;
               nres.end();
               return;
             }
+            // 2026-12-18 审计：旧上传路由已删，只接收小 JSON 请求体（4MB）
+            const limit = 4_000_000;
+            const declared = Number(nreq.headers['content-length'] ?? 0);
+            if (Number.isFinite(declared) && declared > limit) {
+              nres.writeHead(413, { 'content-type': 'application/json; charset=utf-8' });
+              nres.end(JSON.stringify({ ok: false, error: '请求太大了（超过上限 ' + Math.round(limit / 1e6) + 'MB）' }));
+              return;
+            }
             const chunks: Buffer[] = [];
-            for await (const chunk of nreq) chunks.push(Buffer.from(chunk));
+            let received = 0;
+            for await (const chunk of nreq) {
+              received += chunk.length;
+              if (received > limit) {
+                nres.writeHead(413, { 'content-type': 'application/json; charset=utf-8' });
+                nres.end(JSON.stringify({ ok: false, error: '请求太大了（超过上限 ' + Math.round(limit / 1e6) + 'MB）' }));
+                return;
+              }
+              chunks.push(Buffer.from(chunk));
+            }
             const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
             const hostHeader = nreq.headers.host ?? '127.0.0.1';
             const origin = `http://${hostHeader}`;
@@ -572,11 +642,28 @@ let datasetPrep: DatasetPrep | null = null;
               body: body && method !== 'GET' && method !== 'HEAD' ? body : undefined,
             });
             await ready;
-            const response = await fetch(request);
-            const headers: Record<string, string> = {};
-            response.headers.forEach((value, key) => { headers[key] = value; });
-            nres.writeHead(response.status, headers);
-            nres.end(Buffer.from(await response.arrayBuffer()));
+const response = await fetch(request);
+const headers: Record<string, string> = {};
+response.headers.forEach((value, key) => { headers[key] = value; });
+nres.writeHead(response.status, headers);
+// 2026-12-18 审计 P1-4：大响应不要整个读进内存（音频/分轨等 GET）；按块写回并遵守背压
+if (!response.body) { nres.end(); return; }
+const reader = response.body.getReader();
+try {
+while (true) {
+const { done, value } = await reader.read();
+if (done) break;
+if (value && value.byteLength) {
+if (!nres.write(Buffer.from(value.buffer, value.byteOffset, value.byteLength))) {
+await new Promise<void>((resolve) => { nres.once('drain', resolve); nres.once('close', resolve); });
+}
+}
+}
+nres.end();
+} catch (err) {
+try { await reader.cancel(); } catch { /* ignore */ }
+try { nres.destroy(err as Error); } catch { /* ignore */ }
+}
           } catch (err) {
             nres.writeHead(500, { 'content-type': 'application/json' });
             nres.end(JSON.stringify({ ok: false, error: (err as Error).message }));
@@ -603,6 +690,7 @@ let datasetPrep: DatasetPrep | null = null;
     const root = songsDirOf(settings);
     const dir = join(root, id);
     if (!dir.startsWith(root + sep)) return json({ ok: false, error: 'bad id' }, 400);
+    if (!existsSync(join(dir, 'song.json'))) return json({ ok: false, error: '不是歌库里的成品' }, 404);
     try {
       await rm(dir, { recursive: true, force: true });
     } catch (err) {
@@ -654,6 +742,7 @@ let datasetPrep: DatasetPrep | null = null;
     const title = String(body.title ?? '').trim();
     if (!vocals || !inst || !existsSync(vocals) || !existsSync(inst)) return json({ ok: false, error: '没找到这两个音频文件' }, 400);
     if (!title) return json({ ok: false, error: '先给这首歌起个名' }, 400);
+    await studio!.ensureBridge(); // 2026-12-20：两轨换声要用桥，这时才拉起
     const slug = title.replace(/[^\w\u4e00-\u9fa5.-]+/g, '-').slice(0, 50) || 'song';
     const id = `two-${slug}`;
     const root = songsDirOf(settings);
@@ -661,7 +750,7 @@ let datasetPrep: DatasetPrep | null = null;
     await mkdir(dir, { recursive: true });
     const py = join(dataDir, 'engine', 'venv', process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'python.exe' : 'python');
     const key = Number(body.key) || 0;
-    void spawn(py, [
+    const coverChild = spawn(py, [
       '-u', join(assetsDir, 'sing', 'cover_two.py'),
       '--vocals', vocals, '--inst', inst, '--title', title, '--outdir', dir, '--key', String(key),
     ], {
@@ -669,7 +758,10 @@ let datasetPrep: DatasetPrep | null = null;
       env: { ...process.env, DSH_SING_SVC: studio!.svcBase(), DSH_SING_SVC_TOKEN: (studio as unknown as { bridgeToken?: () => string }).bridgeToken?.() ?? '' },
       stdio: 'ignore',
       windowsHide: true,
-    }).unref();
+    });
+    // 2026-12-20：两轨翻唱跑完（成功或失败）就收桥，不留常驻进程
+    coverChild.on('exit', () => { void studio!.stopBridge(); });
+    coverChild.unref();
     return json({ ok: true, id });
   });
 
@@ -698,14 +790,152 @@ let datasetPrep: DatasetPrep | null = null;
     if (lyricsFilling.has(id)) return json({ ok: true, filling: true });
     lyricsFilling.add(id);
     try {
-      const started = await learner?.fillLyrics(dir, String(song.title ?? ''), String(song.artist ?? ''));
+      const started = await learner?.fillLyrics(dir, String(song.title ?? ''), String(song.artist ?? ''), () => lyricsFilling.delete(id));
       if (!started) { lyricsFilling.delete(id); return json({ ok: false, error: '没有学歌配方，补不了' }, 400); }
     } catch (err) {
       lyricsFilling.delete(id);
       return json({ ok: false, error: (err as Error).message.slice(-160) }, 500);
     }
-    setTimeout(() => lyricsFilling.delete(id), 180_000);
     return json({ ok: true, filling: true });
+  });
+
+  // ---- 2026-12-20 迷你播放器「本地歌曲」：不进翻唱歌库，会话内列表由迷你窗持有；这里只负责扫描路径/流式播放/在线匹配歌词 ----
+  // 2026-12-20 审查修复：歌词清洗/解析/候选校验抽到 lyricsMatch.ts（与 lyrics.py 规则一致）；QQ→网易云都校验歌手与同一首；限时 12 秒防止串行挂太久。
+  const lyrFind = async (title0: string, artist0: string): Promise<{ lyrics: TimedLine[]; source: string; matched: string }> => {
+    const parsed = parseArtistTitle(title0);
+    const title = parsed.title;
+    const artist = (artist0 || '').trim() || parsed.artist;
+    const want = lyrBare(title);
+    let out: TimedLine[] = []; let source = ''; let matched = '';
+    if (want) {
+      const deadline = Date.now() + 12000;
+      try {
+        const h1 = { 'user-agent': 'Mozilla/5.0', referer: 'https://y.qq.com/' };
+        const q = encodeURIComponent(want + (artist ? ' ' + artist : ''));
+        const jr = await (await fetch(`https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=${q}&format=json&n=8&cr=1&t=0`, { headers: h1, signal: AbortSignal.timeout(6000) })).json() as { data?: { song?: { list?: Array<{ songmid?: string; songname?: string; singer?: Array<{ name?: string }> }> } } };
+        for (const c of (jr?.data?.song?.list ?? []).slice(0, 5)) {
+          if (Date.now() > deadline) break;
+          const name = String(c.songname ?? ''); const names = (c.singer ?? []).map((x) => String(x.name ?? '')).filter(Boolean);
+          if (!acceptLyricCandidate(name, names, want, artist)) continue;
+          const mid = String(c.songmid ?? ''); if (!mid) continue;
+          const lr = await (await fetch(`https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${encodeURIComponent(mid)}&format=json&nobase64=1&g_tk=5381`, { headers: h1, signal: AbortSignal.timeout(6000) })).json() as { lyric?: string };
+          const ls = parseLrcLines(String(lr?.lyric ?? '').replace(/<br>/g, '\n'), want);
+          if (ls.length >= 6) { out = ls; source = 'qq'; matched = `${name} - ${names.join('/')}`; break; }
+        }
+      } catch { /* QQ 失败试网易云 */ }
+      if (!out.length && artist && Date.now() < deadline) {
+        try {
+          const h2 = { 'user-agent': 'Mozilla/5.0', referer: 'https://music.163.com/' };
+          const nr = await (await fetch(`https://music.163.com/api/search/get?s=${encodeURIComponent(want + ' ' + artist)}&type=1&limit=6`, { headers: h2, signal: AbortSignal.timeout(6000) })).json() as { result?: { songs?: Array<{ id?: number; name?: string; artists?: Array<{ name?: string }> }> } };
+          for (const c of (nr?.result?.songs ?? []).slice(0, 5)) {
+            if (Date.now() > deadline) break;
+            const name = String(c.name ?? ''); const names = (c.artists ?? []).map((x) => String(x.name ?? '')).filter(Boolean);
+            // 网易云同名翻唱多：没有歌手名时不走网易云兜底；有歌手必须匹配
+            if (!acceptLyricCandidate(name, names, want, artist)) continue;
+            const lr = await (await fetch(`https://music.163.com/api/song/lyric?id=${encodeURIComponent(String(c.id))}&lv=1&tv=-1`, { headers: h2, signal: AbortSignal.timeout(6000) })).json() as { lrc?: { lyric?: string } };
+            const ls = parseLrcLines(String(lr?.lrc?.lyric ?? ''), want);
+            if (ls.length >= 6) { out = ls; source = 'net'; matched = `${name} - ${names.join('/')}`; break; }
+          }
+        } catch { /* 两边都查不到 */ }
+      }
+    }
+    return { lyrics: out, source, matched };
+  };
+  route('/api/dsh-xiaoman-cover/local-scan', ['POST'], async (request) => {
+    try {
+      const body = (await request.json().catch(() => ({}))) as { path?: string };
+      const fs = await import('node:fs'); const pth = await import('node:path');
+      const raw = String(body.path ?? '').trim();
+      if (!raw || !pth.isAbsolute(raw) || !fs.existsSync(raw)) return json({ ok: false, error: '找不到这个文件或文件夹' }, 400);
+      const exts = /\.(mp3|flac|wav|m4a|aac|ogg)$/i;
+      const MAX = 300;
+      const out: Array<{ path: string; title: string; artist: string }> = [];
+      const pushFile = (f: string) => {
+        if (out.length >= MAX) return; // 上限在真正加入处把住（目录根下直接几千首也不会全收）
+        const base = pth.basename(f, pth.extname(f));
+        const pa = parseArtistTitle(base);
+        out.push({ path: f, title: pa.title || base, artist: pa.artist });
+      };
+      const walk = (d: string, depth: number) => {
+        if (out.length >= MAX) return;
+        let es: Array<{ name: string; isFile(): boolean; isDirectory(): boolean }>;
+        try { es = fs.readdirSync(d, { withFileTypes: true }) as unknown as typeof es; } catch { return; }
+        es.sort((a, b) => a.name.localeCompare(b.name));
+        for (const e of es) {
+          if (out.length >= MAX) return;
+          const fp = pth.join(d, e.name);
+          if (e.isFile() && exts.test(e.name)) pushFile(fp);
+          else if (e.isDirectory() && depth > 0 && !e.name.startsWith('.') && e.name !== 'node_modules') walk(fp, depth - 1);
+        }
+      };
+      const st = fs.statSync(raw);
+      if (st.isFile()) { if (!exts.test(raw)) return json({ ok: false, error: '不是支持的音频文件' }, 400); pushFile(raw); }
+      else if (st.isDirectory()) walk(raw, 2);
+      else return json({ ok: false, error: '找不到这个文件或文件夹' }, 400);
+      return json({ ok: true, files: out, truncated: out.length >= MAX });
+    } catch (e) { return json({ ok: false, error: String((e as Error).message || e).slice(-160) }, 500); }
+  });
+  route('/api/dsh-xiaoman-cover/local-audio', ['GET'], async (request) => {
+    try {
+      const raw = (new URL(request.url).searchParams.get('path') ?? '').trim();
+      const fs = await import('node:fs'); const pth = await import('node:path'); const { Readable } = await import('node:stream');
+      if (!raw || !pth.isAbsolute(raw) || !fs.existsSync(raw) || !fs.statSync(raw).isFile()) return json({ ok: false, error: '找不到音频文件' }, 404);
+      const ext = pth.extname(raw).toLowerCase();
+      const mime: Record<string, string> = { '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg' };
+      if (!mime[ext]) return json({ ok: false, error: '不支持的音频格式' }, 400);
+      const size = fs.statSync(raw).size;
+      const badRange = () => new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}`, 'accept-ranges': 'bytes' } });
+      if (size <= 0) return badRange(); // 0 字节文件不能建流（之前 createReadStream end:-1 会抛错变 500）
+      const mk = (start: number, end: number, status: 200 | 206) => {
+        const headers: Record<string, string> = { 'content-type': mime[ext], 'content-length': String(end - start + 1), 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+        if (status === 206) headers['content-range'] = `bytes ${start}-${end}/${size}`; // 200 不能带 Content-Range
+        return new Response(Readable.toWeb(fs.createReadStream(raw, { start, end })) as unknown as ReadableStream, { status, headers });
+      };
+      const range = request.headers.get('range');
+      if (range) {
+        const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+        if (!m || (!m[1] && !m[2])) return badRange();
+        let start: number; let end: number;
+        if (!m[1]) {
+          const n = parseInt(m[2], 10);
+          if (!Number.isFinite(n) || n <= 0) return badRange(); // bytes=-0 不满足
+          start = Math.max(0, size - n); end = size - 1;
+        } else {
+          start = parseInt(m[1], 10);
+          end = m[2] ? Math.min(size - 1, parseInt(m[2], 10)) : size - 1;
+          if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= size) return badRange(); // bytes=5-2 / bytes=999999-
+        }
+        return mk(start, end, 206);
+      }
+      return mk(0, size - 1, 200);
+    } catch (e) { return json({ ok: false, error: String((e as Error).message || e).slice(-160) }, 500); }
+  });
+  route('/api/dsh-xiaoman-cover/local-lyrics', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => ({}))) as { title?: string; artist?: string };
+    const r = await lyrFind(String(body.title ?? ''), String(body.artist ?? ''));
+    return json({ ok: true, found: r.lyrics.length > 0, ...r });
+  });
+
+  // 2026-12-20：本地导入的原唱歌曲（kind: original）自动按歌名/歌手在线匹配带时间轴歌词（QQ 音乐优先、网易云兜底），找到就写进 song.json.lyrics
+  route('/api/dsh-xiaoman-cover/lyrics-match', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => ({}))) as { id?: string };
+    const id = String(body.id ?? '');
+    if (!validId(id)) return json({ ok: false, error: 'bad id' }, 400);
+    const root = songsDirOf(settings);
+    const dir = join(root, id);
+    if (!dir.startsWith(root + sep)) return json({ ok: false, error: 'bad id' }, 400);
+    let song: { title?: string; artist?: string; lyrics?: TimedLine[]; lyricsFrom?: Record<string, unknown>; kind?: string } = {};
+    try { song = JSON.parse(await readFile(join(dir, 'song.json'), 'utf8')); } catch { return json({ ok: false, error: '这首不在本机歌库' }, 404); }
+    if (Array.isArray(song.lyrics) && song.lyrics.length) return json({ ok: true, found: true, cached: true, lyrics: song.lyrics });
+    const parsed = parseArtistTitle(String(song.title ?? ''));
+    const artist = String(song.artist ?? '').trim() || parsed.artist;
+    const r = await lyrFind(parsed.title || String(song.title ?? ''), artist);
+    if (!r.lyrics.length) return json({ ok: true, found: false, lyrics: [] });
+    song.lyrics = r.lyrics;
+    if (!String(song.artist ?? '').trim() && parsed.artist) song.artist = parsed.artist;
+    song.lyricsFrom = { found: true, source: r.source, method: 'lrc-title', matched: r.matched, reason: null };
+    try { await writeFile(join(dir, 'song.json'), JSON.stringify(song, null, 2), 'utf-8'); } catch { return json({ ok: false, error: '歌词存不进去' }, 500); }
+    return json({ ok: true, found: true, source: r.source, matched: r.matched, lyrics: r.lyrics });
   });
 
   route('/api/dsh-xiaoman-cover/song-import', ['POST'], async (request) => {
@@ -716,52 +946,36 @@ let datasetPrep: DatasetPrep | null = null;
     const root = songsDirOf(settings);
     const base = basename(file, ext);
     const safe = base.replace(/[^\w\u4e00-\u9fa5.-]+/g, '-').slice(0, 50) || 'song';
-    const id = `orig-${safe}`;
+    const normPath = (v: string) => (process.platform === 'win32' ? resolve(v).toLowerCase() : resolve(v)); // Windows 大小写不同是同一个文件
+    let id = `orig-${safe}`;
+    // same basename but different file: don't overwrite an existing original/song.json with a new song under the same id
+    const firstTarget = join(root, id, `original${ext}`);
+    const sameFile = existsSync(firstTarget) && normPath(file) === normPath(firstTarget);
+    if (existsSync(join(root, id, 'song.json')) && !sameFile) {
+      const st = statSync(file);
+      id = `orig-${safe}-${createHash('sha1').update(`${resolve(file).toLowerCase()}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 8)}`;
+    }
     const dir = join(root, id);
     const target = join(dir, `original${ext}`);
     await mkdir(dir, { recursive: true });
-    if (resolve(file) !== resolve(target)) await copyFile(file, target);
-    const title = cleanTitle(String(body.title ?? '').trim() || base);
-    let durationSec = 0;
-    // keep the known duration if this file was imported before
-    try { durationSec = Number((JSON.parse(await readFile(join(dir, 'song.json'), 'utf-8')) as { durationSec?: number }).durationSec) || 0; } catch { /* new */ }
-    await writeFile(join(dir, 'song.json'), JSON.stringify({ title, artist: '', who: '本地', kind: 'original', source: 'local', durationSec, learnedAt: Date.now() }, null, 2), 'utf-8');
-    return json({ ok: true, id, title });
-  });
-
-  // 浏览器原生文件框选好的音频传到这里，落盘后返回路径（浏览器拿不到本地绝对路径，只能这么绕）
-  route('/api/dsh-xiaoman-cover/upload-audio', ['POST'], async (request) => {
-    const name = decodeURIComponent(request.headers.get('x-filename') ?? '');
-    const ext = (/\.(wav|mp3|flac|m4a|aac|ogg)$/i.exec(name) ?? [''])[0].toLowerCase();
-    if (!ext) return json({ ok: false, error: '只能上传 wav / mp3 / flac / m4a 音频' }, 400);
-    if (!request.body) return json({ ok: false, error: '没收到文件' }, 400);
-    const dir = join(dataDir, 'uploads');
-    await mkdir(dir, { recursive: true });
-    const target = join(dir, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`);
-    const MAX = 300 * 1024 * 1024;
-    let size = 0;
-    const out = createWriteStream(target);
-    try {
-      await new Promise<void>((resolve, reject) => {
-        out.on('error', reject);
-        out.on('finish', () => resolve());
-        void (async () => {
-          const reader = request.body!.getReader();
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            size += value.byteLength;
-            if (size > MAX) { await reader.cancel().catch(() => {}); reject(new Error('文件超过 300MB，先切一段再学')); return; }
-            if (!out.write(Buffer.from(value))) await new Promise<void>((r) => out.once('drain', () => r()));
-          }
-          out.end();
-        })().catch(reject);
-      });
-    } catch (err) {
-      await rm(target, { force: true }).catch(() => {});
-      return json({ ok: false, error: (err as Error).message }, 413);
-    }
-    return json({ ok: true, path: target, name, size });
+    if (normPath(file) !== normPath(target)) await copyFile(file, target);
+    const parsed = parseArtistTitle(String(body.title ?? '').trim() || base);
+    const title = cleanTitle(parsed.title || base);
+    const artist = parsed.artist;
+    // 2026-12-20 审查修复：同一文件之前导入过（可能已自动补了歌词）——保留旧 song.json 里的歌词/歌词来源/音乐信息，不覆盖丢失
+    let prev: Record<string, unknown> = {};
+    try { prev = JSON.parse(await readFile(join(dir, 'song.json'), 'utf-8')) as Record<string, unknown>; } catch { /* new */ }
+    const merged: Record<string, unknown> = { ...prev };
+    for (const k of ['lyrics', 'lyricsFrom', 'bpm', 'beats', 'downbeats', 'sections', 'durationSec', 'keyShift']) if (prev[k] !== undefined) merged[k] = prev[k];
+    merged.title = title;
+    merged.artist = artist || String(prev.artist ?? '');
+    merged.who = '本地';
+    merged.kind = 'original';
+    merged.source = prev.source ?? 'local';
+    merged.durationSec = Number(prev.durationSec) || 0;
+    merged.learnedAt = Number(prev.learnedAt) || Date.now();
+    await writeFile(join(dir, 'song.json'), JSON.stringify(merged, null, 2), 'utf-8');
+    return json({ ok: true, id, title, artist: merged.artist });
   });
 
   // 只读列目录：让「浏览…」在插件里直接挑歌（浏览器拿不到系统文件框时用）
@@ -871,6 +1085,7 @@ let datasetPrep: DatasetPrep | null = null;
   // 2026-12-14: 版本检查（关于页 / 打开时的更新提示；查 npm 最新版，优先国内镜像，缓存 6 小时）
   // 同时从 ModelScope 的 CHANGELOG.json 拿最新版的更新说明（GitHub raw 兜底）；拿不到就只给版本号。
   let updateCache: { at: number; local: string; latest: string | null; notes: string[] } | null = null;
+  // 2026-12-15: 比版本大小用，不能拿「不相等」当「有新版」——npmmirror 镜像会落后，曾把 0.4.0 当新版提示给 0.4.2
   const fetchChangelogNotes = async (version: string): Promise<string[]> => {
     for (const url of [
       'https://www.modelscope.cn/models/xiaomanla2026/xiaoman-sing-app/resolve/master/CHANGELOG.json',
@@ -899,18 +1114,20 @@ let datasetPrep: DatasetPrep | null = null;
       try { return String((JSON.parse(readFileSync(join(assetsDir, '..', 'package.json'), 'utf-8')) as { version?: string }).version || ''); } catch { return ''; }
     })();
     if (!force && updateCache && Date.now() - updateCache.at < 6 * 3600_000 && updateCache.local === pkgVersion) {
-      return json({ ok: true, ...updateCache, update: !!updateCache.latest && updateCache.local !== updateCache.latest });
+      return json({ ok: true, ...updateCache, update: !!updateCache.latest && cmpVer(updateCache.latest, updateCache.local) > 0 });
     }
     let latest: string | null = null;
+    // 国内镜像和官方都问，取高的那个（镜像可能还没同步最新版，不能谁先答就用谁）
     for (const url of ['https://registry.npmmirror.com/dsh-xiaoman-cover/latest', 'https://registry.npmjs.org/dsh-xiaoman-cover/latest']) {
       try {
         const r = await fetch(url, { signal: AbortSignal.timeout(5000) });
-        if (r.ok) { const j = await r.json() as { version?: string }; latest = String(j.version || ''); if (latest) break; }
+        if (r.ok) { const j = await r.json() as { version?: string }; const v = String(j.version || ''); if (v && (!latest || cmpVer(v, latest) > 0)) latest = v; }
       } catch { /* 换下一个源 */ }
     }
-    const notes = latest && latest !== pkgVersion ? await fetchChangelogNotes(latest) : [];
+    const isNewer = !!latest && cmpVer(latest, pkgVersion) > 0;
+    const notes = isNewer ? await fetchChangelogNotes(latest as string) : [];
     updateCache = { at: Date.now(), local: pkgVersion, latest, notes };
-    return json({ ok: true, ...updateCache, update: !!latest && pkgVersion !== latest });
+    return json({ ok: true, ...updateCache, update: isNewer });
   });
 
   route('/api/dsh-xiaoman-cover/audio', ['GET'], async (request) => {
@@ -918,7 +1135,7 @@ let datasetPrep: DatasetPrep | null = null;
     if (!validId(id)) return json({ ok: false, error: 'bad id' }, 400);
     const file = await library.audioPath(id);
     // after a pitch save mix.* changes: don't let the browser serve the old cache
-    const type = file && /\\.flac$/i.test(file) ? 'audio/flac' : file && /\\.wav$/i.test(file) ? 'audio/wav' : 'audio/mpeg';
+    const type = file ? audioContentType(file) : 'audio/mpeg';
     return file ? serveFile(request, file, type, 'no-cache') : json({ ok: false, error: '没有音频' }, 404);
   });
 
@@ -950,12 +1167,15 @@ let datasetPrep: DatasetPrep | null = null;
       return { song, raw, plan, state };
     },
     async save(id, ops, key) {
+      await studio!.ensureBridge(); // 2026-12-20：修音保存要重唱，这时才起桥
       const { dir, edit, rt } = await editable(id);
       const [raw, plan, state] = await Promise.all([readNpy(join(edit, 'raw.npy')), readNpy(join(edit, 'plan.npy')), readEditState(dir)]);
       if (!raw) throw new Error('这首的音高读不到');
       const k = Math.max(-24, Math.min(24, Math.round(key)));
       await writeEditState(dir, { ...state, key: k, ops: ops.slice(0, 2000) });
-      const out = await worker.call(rt, { cmd: 'save', dir: edit, cfg: rt.cfg, f0: b64(compose(raw, plan, ops)), key: k });
+      const f0 = await applyOpsWithEngine(rt, pitchEngineScript, raw, plan, ops.slice(0, 2000));
+      const out = await worker.call(rt, { cmd: 'save', dir: edit, cfg: rt.cfg, f0: b64(f0), key: k });
+      void studio!.stopBridge();
       pushCommand({ type: 'edited', songId: id });
       return { sec: out.sec };
     },
@@ -1011,9 +1231,15 @@ let datasetPrep: DatasetPrep | null = null;
   });
 
   route('/api/dsh-xiaoman-cover/edit-phrase', ['POST'], async (request) => {
-    const body = await request.json().catch(() => ({})) as { id?: string; start?: number; end?: number; f0?: string; key?: number };
+    const body = await request.json().catch(() => ({})) as { id?: string; start?: number; end?: number; f0?: string; ops?: EditOp[]; key?: number };
+    await studio!.ensureBridge(); // 2026-12-20：要重唱试听这一段，才起桥
     const { edit, rt } = await editable(body.id ?? null);
-    const f0 = f0In(body.f0);
+    let f0 = f0In(body.f0);
+    if (Array.isArray(body.ops)) {
+      const [raw, plan] = await Promise.all([readNpy(join(edit, 'raw.npy')), readNpy(join(edit, 'plan.npy'))]);
+      if (!raw) return json({ ok: false, error: '这首的音高读不到' }, 400);
+      f0 = b64(await applyOpsWithEngine(rt, pitchEngineScript, raw, plan, body.ops.slice(0, 2000)));
+    }
     if (!f0 || !(Number(body.end) > Number(body.start))) return json({ ok: false, error: '要渲染哪一段？' }, 400);
     const out = await worker.call(rt, { cmd: 'phrase', dir: edit, cfg: rt.cfg, start: Number(body.start), end: Math.min(Number(body.end), Number(body.start) + 60), f0, key: Number(body.key) || 0 });
     return json({ ok: true, start: out.start, end: out.end, renderSec: out.renderSec });
@@ -1021,14 +1247,33 @@ let datasetPrep: DatasetPrep | null = null;
 
   route('/api/dsh-xiaoman-cover/edit-save', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { id?: string; f0?: string; key?: number; ops?: EditOp[] };
+    await studio!.ensureBridge(); // 2026-12-20：整首重唱完成前按需起桥
     const { dir, edit, rt } = await editable(body.id ?? null);
-    const f0 = f0In(body.f0);
+    let f0 = f0In(body.f0);
+    if (Array.isArray(body.ops)) {
+      const [raw, plan] = await Promise.all([readNpy(join(edit, 'raw.npy')), readNpy(join(edit, 'plan.npy'))]);
+      if (!raw) return json({ ok: false, error: '这首的音高读不到' }, 400);
+      f0 = b64(await applyOpsWithEngine(rt, pitchEngineScript, raw, plan, body.ops.slice(0, 2000)));
+    }
     if (!f0) return json({ ok: false, error: '没有音高' }, 400);
     const key = Math.max(-24, Math.min(24, Math.round(Number(body.key) || 0)));
     const state = await readEditState(dir);
     await writeEditState(dir, { ...state, key, ops: Array.isArray(body.ops) ? body.ops.slice(0, 2000) : state.ops });
     const out = await worker.call(rt, { cmd: 'save', dir: edit, cfg: rt.cfg, f0, key });
+    void studio!.stopBridge(); // 2026-12-20：重新唱完整首后收桥
     return json({ ok: true, sec: out.sec, editedAt: out.editedAt });
+  });
+
+  route('/api/dsh-xiaoman-cover/edit-auto', ['POST'], async (request) => {
+    const body = await request.json().catch(() => ({})) as { id?: string; params?: Record<string, unknown> };
+    try {
+      const { edit, rt } = await editable(body.id ?? null);
+      const params = body.params && typeof body.params === 'object' ? body.params : undefined;
+      const out = await autoTuneWithEngine(rt, pitchEngineScript, edit, params);
+      return json({ ok: true, plan: b64(out.plan), report: out.report });
+    } catch (err) {
+      return json({ ok: false, error: (err as Error).message }, 500);
+    }
   });
 
   route('/api/dsh-xiaoman-cover/cover', ['GET'], async (request) => {
@@ -1042,28 +1287,43 @@ let datasetPrep: DatasetPrep | null = null;
     // 本地学的歌没有 B 站封面。不从下载音频里提内嵌图（常被换成广告），只用线上搜到并缓存的封面。
     // 封面会换（先搜到真专辑图、后来补一张），缓存别卡一整天：正常用有一分钟缓存，换图一分钟内生效
     const jpg = (b: Uint8Array, maxAge = 60) => new Response(b as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/jpeg', 'cache-control': `private, max-age=${maxAge}` } });
-    const coverDir = join(songsDirOf(settings), id);
+    const ownCoverDir = join(songsDirOf(settings), id);
+    const readOnlyLib = !!song && !existsSync(ownCoverDir);
+    // 只读歌库的封面缓存也写到 dataDir 自己的缓存目录，不往只读书库目录里写
+    const coverDir = readOnlyLib ? join(dataDir, 'cover-cache', id) : ownCoverDir;
     const onlineCache = join(coverDir, 'cover.online.jpg');
     const cachedOnline = await readFile(onlineCache).catch(() => null);
     if (cachedOnline) return jpg(cachedOnline);
     // 还是没有：先按「歌手 + 歌名」上网搜（QQ 音乐优先、网易云兜底），搜到就缓存；都没有才按歌名生成一张
-    if (song && existsSync(coverDir)) {
+    if (song && (existsSync(coverDir) || readOnlyLib)) {
       // without an artist name don't search: too many songs share titles (searching "轻轻" gets someone else's version); if no artist is found, honestly generate a background image
       // 本地学的歌歌手字段常常是空的，标题却是「歌手-歌名」；先把歌手猜出来再搜，不然只能落回生成的标题图
-      const guess = /^\s*([^-–—_]{1,24}?)\s*[-–—_]\s*(.{1,80}?)\s*$/.exec(song.title ?? '');
+      // 2026-12-20 审查修复：先用共享的 parseArtistTitle —— 先剥影视后缀再拆「歌手-歌名」；
+      // 旧写法把「玲珑 - 《醉玲珑》电视剧主题曲」（artist 空）猜成歌手=玲珑、歌名=《…》主题曲，清完变空串，封面又搜不到。
+      const parsedCov = parseArtistTitle(song.title ?? '');
       const artistIn = (song.artist ?? '').trim();
-      const cArtist = artistIn || (guess ? guess[1].trim() : '');
-      // 标题常是「歌手-歌名」：就算歌手字段已知，也要把前缀剥掉再搜（「张靓颖-我的路」搜不到）
-      const cTitle = guess && cArtist && guess[1].trim() === cArtist ? guess[2].trim() : song.title;
+      const cArtist = artistIn || parsedCov.artist;
+      const cleanForSearch = (v: string) => {
+        const out = v
+          .replace(/[（(【\[]/g, ' ').replace(/[）)】\]]/g, ' ')
+          .replace(/\s*[-–—_]\s*《[^》]*》.*$/, '')
+          .replace(/\s*[-–—_]\s*[^-–—_]{0,40}(主题曲|插曲|片尾曲|片头曲|推广曲|宣传曲|概念曲|人物曲|情感曲|定情曲|电视剧|电影|OST|原声).*$/i, '')
+          .replace(/《[^》]*》.*$/, '')
+          .replace(/\s+/g, ' ').trim();
+        return out || v.trim(); // 清完为空（纯括号歌名等）回退原文，不能拿空歌名去搜
+      };
+      const cTitle = cleanForSearch(parsedCov.title || (song.title ?? ''));
       // 没有歌手也能搜：标题够长（>=5 个汉字/字符）时按标题搜，标题匹配就算——
       // 「寂寞寂寞就好」这类独特歌名能搜到原唱专辑图；短名（轻轻）仍生成标题图，免得抓错别人的版本
       const dur = song.durationSec;
       // 短歌名也搜：没有歌手字段时按歌名直接找原唱封面（搜到就用，匹配靠 covers.search 内部规则守住）
       const online = cArtist ? await covers.search(cTitle, cArtist, dur).catch(() => null) : await covers.search(cTitle, '', dur).catch(() => null);
       if (online) {
+        await mkdir(coverDir, { recursive: true }).catch(() => {});
         await writeFile(onlineCache, online).catch(() => {});
         return jpg(online);
       }
+      await mkdir(coverDir, { recursive: true }).catch(() => {});
       const genFile = join(coverDir, 'cover.gen.jpg');
       const cachedGen = await readFile(genFile).catch(() => null);
       if (cachedGen) return jpg(cachedGen);
@@ -1130,9 +1390,46 @@ let datasetPrep: DatasetPrep | null = null;
   route('/api/dsh-xiaoman-cover/settings', ['GET', 'POST'], async (request) => {
     if (request.method === 'POST') {
       const body = await request.json().catch(() => ({})) as Partial<Settings>;
-      settings = normalize({ ...settings, ...body, paths: { ...settings.paths, ...(body.paths ?? {}) } });
+      if (body.recipe !== undefined && !validRecipeChoice(body.recipe)) return json({ ok: false, error: '配方不对（id 或自定义结构不合法）' }, 400);
+      if (body.recipe?.id === 'custom' && body.recipe.custom) {
+        try { body.recipe = { id: 'custom', custom: normalizeUse(body.recipe.custom) }; } catch (err) {
+          return json({ ok: false, error: (err as Error).message || '自定义配方参数不对' }, 400);
+        }
+      }
+      const bodyPaths = body.paths && typeof body.paths === 'object' && !Array.isArray(body.paths) ? body.paths : {};
+      const merge = () => normalize({ ...settings, ...body, paths: { ...settings.paths, ...bodyPaths } });
+      const prevPitch = settings.pitchEngine;
+      // 慢操作（pip 安装 / 下模型）期间别的请求可能改了 settings；先用 preview 判断要不要准备运行时，
+      // 等 await 完再基于最新 settings 合并本次 body，避免把并发修改覆盖回旧值。
+      const preview = merge();
+      if (body.pitchEngine !== undefined && preview.pitchEngine !== prevPitch) {
+        try {
+          if (preview.pitchEngine === 'pitchy-sing' || preview.pitchEngine === 'judge') await studio!.shelf.download('pitchy-sing', studio!.mirror);
+          await studio!.setup.ensurePitchBackend(preview.pitchEngine);
+        } catch (e) {
+          return json({ ok: false, error: '这个音高提取器没准备成：' + ((e as Error).message || String(e)).slice(-240) }, 500);
+        }
+      }
+      if (body.separatorEngine !== undefined && preview.separatorEngine === 'uvr6') {
+        try {
+          await studio!.setup.ensureUvr6Runtime();
+        } catch (e) {
+          return json({ ok: false, error: 'UVR6 推理环境没准备成：' + ((e as Error).message || String(e)).slice(-240) }, 500);
+        }
+      }
+      const next = merge();
+      // 在模型页/高级设置里单选一个主分离模型 = 退出合奏，免得选了新模型却还在用合奏
+      if (body.uvr6Model !== undefined && body.uvr6EnsembleModels === undefined) next.uvr6EnsembleModels = [];
+      settings = next;
       await save();
       library.setDirs(libraryDirs(settings));
+      // 切换音高提取器后让桥停掉当前引擎：下一次换声会重启引擎，并从 settings.json 读到新的 pitchEngine
+      if (settings.pitchEngine !== prevPitch) {
+        try {
+          const base = studio!.svcBase();
+          await fetch(base + '/stop-engine', { method: 'POST', headers: { ...(studio!.bridgeToken() ? { 'x-svc-token': studio!.bridgeToken() } : {}) }, signal: AbortSignal.timeout(5000) });
+        } catch { /* bridge not up: next start will read the setting anyway */ }
+      }
     }
     return json({ ok: true, settings, dataDir, missing: await studio!.check() });
   });
@@ -1184,6 +1481,16 @@ let datasetPrep: DatasetPrep | null = null;
     return json({ ok: true, job });
   });
 
+  // M4-2（2026-12-20）：单节点重跑——对刚学完且保留分步缓存的歌，从某个节点起重算（该节点 + 下游，上游用缓存）
+  route('/api/dsh-xiaoman-cover/rerun', ['POST'], async (request) => {
+    const body = await request.json().catch(() => ({})) as { id?: string; step?: string };
+    const id = String(body.id ?? '').trim();
+    const step = String(body.step ?? '').trim();
+    if (!id || !step || !learner) return json({ ok: false, error: '要指定歌曲和节点' }, 400);
+    try { return json({ ok: true, job: learner.rerun(id, step) }); }
+    catch (err) { return json({ ok: false, error: String((err as Error)?.message ?? err) }, 400); }
+  });
+
   route('/api/dsh-xiaoman-cover/player', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { action?: string; song?: string; value?: number };
     const action = String(body.action ?? '').trim();
@@ -1191,6 +1498,14 @@ let datasetPrep: DatasetPrep | null = null;
     if (!allowed.includes(action as typeof allowed[number])) return json({ ok: false, error: '不认识这个动作' }, 400);
     pushCommand({ type: action as typeof allowed[number], ...(body.song ? { songId: String(body.song) } : {}), ...(typeof body.value === 'number' ? { value: body.value } : {}) });
     return json({ ok: true });
+  });
+
+  // 2026-12-20：学歌分步缓存（work/）——设置页显示占用；一键清理（不影响已学好的歌）；learner 学完/重跑后按「最近 3 首 + 5GB 上限」自动清
+  route('/api/dsh-xiaoman-cover/cache', ['GET'], async () => json({ ok: true, ...workCacheStats(songsDirOf(settings)) }));
+  route('/api/dsh-xiaoman-cover/cache-clear', ['POST'], async () => {
+    const protect = (learner?.jobs ?? []).filter((j) => j.state === 'running' || j.state === 'queued').map((j) => j.id);
+    const res = clearWorkCache(songsDirOf(settings), protect);
+    return json({ ok: true, ...res, ...workCacheStats(songsDirOf(settings)) });
   });
 
   route('/api/dsh-xiaoman-cover/jobs', ['GET'], async (request) => {
@@ -1229,6 +1544,7 @@ let datasetPrep: DatasetPrep | null = null;
     try { safeCkpt = await toBridgeExp(ckpt, basename(ckpt).replace(/\.(pt|pth)$/i, '')); } catch { /* 接不了就用原路径，让桥自己报错 */ }
     settings = normalize({ ...settings, voice: matched, paths: { ...settings.paths, svcCkpt: safeCkpt } });
     await save();
+    await studio!.ensureBridge(); // 2026-12-20：用户点「换上」换声模型时才拉起桥
     const base = studio!.svcBase();
     try {
       const r = await fetch(base + '/reload', {
@@ -1335,6 +1651,13 @@ let datasetPrep: DatasetPrep | null = null;
   route('/api/dsh-xiaoman-cover/recipe', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as RecipeChoice;
     if (typeof body.id !== 'string') return json({ ok: false, error: '要哪个配方？' }, 400);
+    if (!validRecipeChoice(body)) return json({ ok: false, error: body.id === 'custom' ? '自定义配方结构不对' : '没有这个配方' }, 400);
+    if (body.id !== 'custom' && !studio!.catalog.recipes.some((r) => r.id === body.id)) return json({ ok: false, error: '没有这个配方' }, 400);
+    if (body.id === 'custom' && body.custom) {
+      try { body.custom = normalizeUse(body.custom); } catch (err) {
+        return json({ ok: false, error: (err as Error).message || '自定义配方参数不对' }, 400);
+      }
+    }
     settings = normalize({ ...settings, recipe: body });
     await save();
     return json({ ok: true, recipe: studio!.recipe(), needs: await studio!.needs() });
@@ -1348,29 +1671,10 @@ let datasetPrep: DatasetPrep | null = null;
   });
 
   route('/api/dsh-xiaoman-cover/import', ['POST'], async (request) => {
-    const body = await request.json().catch(() => ({})) as { dirs?: string[] };
-    const dirs = (body.dirs ?? []).filter((d) => typeof d === 'string' && d.trim());
+    const body = await request.json().catch(() => ({})) as { dirs?: unknown };
+    const dirs = (Array.isArray(body.dirs) ? body.dirs : []).filter((d): d is string => typeof d === 'string' && !!d.trim());
     if (!dirs.length) return json({ ok: false, error: '要从哪个文件夹导入？' }, 400);
     return json({ ok: true, imported: await studio!.shelf.importFrom(dirs) });
-  });
-
-  route('/api/dsh-xiaoman-cover/voice', ['POST'], async (request) => {
-    const q = new URL(request.url).searchParams;
-    const kind = q.get('kind') === 'index' ? 'index' : 'model';
-    const name = (q.get('name') ?? 'voice').slice(0, 80);
-    const len = Number(request.headers.get('content-length') ?? 0);
-    if (len > 2_000_000_000) return json({ ok: false, error: '文件太大了（音色模型一般不到 1 GB）' }, 413);
-    const body = request.body;
-    if (!body) return json({ ok: false, error: '没收到文件' }, 400);
-    // 流式落盘：1 GB 的 .pth 不能先整个读进内存
-    let id: string;
-    try {
-      id = await studio!.voices.putStream(q.get('id'), name, kind, body);
-    } catch (e) {
-      return json({ ok: false, error: e instanceof Error ? e.message : '音色写入失败' }, 400);
-    }
-    if (kind === 'model' && !settings.voice) { settings = normalize({ ...settings, voice: id }); await save(); }
-    return json({ ok: true, id });
   });
 
 /** best-effort: guess the framework of a checkpoint so the UI can warn instead of silently misloading */
@@ -1402,8 +1706,13 @@ function inspectCkpt(file: string): Promise<string> {
     const body = await request.json().catch(() => ({})) as { path?: string; name?: string };
     if (!body.path) return json({ ok: false, error: '模型文件在哪？' }, 400);
     const id = await studio!.voices.importPath(body.path, body.name);
-    settings = normalize({ ...settings, voice: id });
+    // 导入后立刻把桥模型指向它（否则 plan 在 svcCkpt 为空时会回退到默认小满）
+    const v = (await studio!.voices.list()).find((x) => x.id === id);
+    let ckpt = settings.paths?.svcCkpt ?? '';
+    if (v?.model) { try { ckpt = await toBridgeExp(v.model, id); } catch { /* 桥目录不可写时留空，plan 会再试 */ } }
+    settings = normalize({ ...settings, voice: id, paths: { ...settings.paths, svcCkpt: ckpt } });
     await save();
+    if (ckpt) studio!.syncSvcModel(settings.paths);
     const kind = await inspectCkpt(String(body.path));
     return json({ ok: true, id, kind });
   });
@@ -1412,7 +1721,7 @@ function inspectCkpt(file: string): Promise<string> {
     const body = await request.json().catch(() => ({})) as { id?: string };
     // 选声音 = 换桥模型：顺便把 settings.paths.svcCkpt 指到这个声音的 model.pth，
     // 否则学歌时 syncSvcModel 看到的还是旧路径，桥一直用上一个模型（设置页和实际不一致）
-    let ckpt = settings.paths?.svcCkpt ?? '';
+    let ckpt = body.id ? (settings.paths?.svcCkpt ?? '') : '';
     if (body.id) {
       const v = (await studio!.voices.list()).find((x) => x.id === body.id);
       if (v?.model) {
@@ -1427,8 +1736,15 @@ function inspectCkpt(file: string): Promise<string> {
 
   route('/api/dsh-xiaoman-cover/voice-remove', ['POST'], async (request) => {
     const body = await request.json().catch(() => ({})) as { id?: string };
-    if (body.id) await studio!.voices.remove(body.id);
-    if (settings.voice === body.id) { settings = normalize({ ...settings, voice: null }); await save(); }
+    try {
+      if (body.id) await studio!.voices.remove(body.id);
+    } catch (e) {
+      return json({ ok: false, error: (e as Error).message }, 400);
+    }
+    if (settings.voice === body.id) {
+      settings = normalize({ ...settings, voice: null, paths: { ...settings.paths, svcCkpt: '' } });
+      await save();
+    }
     return json({ ok: true });
   });
 

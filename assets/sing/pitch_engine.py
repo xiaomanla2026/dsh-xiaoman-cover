@@ -1,0 +1,889 @@
+# -*- coding: utf-8 -*-
+"""独立修音引擎（pitch_engine）CLI。
+
+子命令：
+  params-schema  输出默认参数与结构
+  analyze        从 raw F0 (.npy) 或干声音频 (.flac/.wav) 得到 10ms raw F0
+  auto           raw F0 (+ 可选能量/CREPE hints) + 参数 -> 目标 F0 + JSON 报告
+  apply-ops      raw F0 + auto plan + 手动修音 ops -> 最终 F0
+
+设计约定：F0 为 10ms/帧（100fps），0 表示无声；核心算法不依赖换声桥；
+只有 analyze --audio 的测量 adapter 当前复用桥的 /f0（可用 --f0 完全离线）。
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import math
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import auto_pitch
+import auto_tune
+
+FPS = 100.0
+_DEFAULT_PARAMS = {
+    "version": 1,
+    "tuning": {
+        # 2026-12-20 默认链路调优：容差 10→20 音分、强度 0.85→0.6、最大修正 50→100（偏差 50–100 音分的走音也拉回 60%，不再直接跳过）
+        "toleranceCents": 20.0,
+        "maxCorrectionCents": 100.0,
+        "strength": 0.6,
+        "retuneMs": 40.0,
+        "transitionMs": 60.0,
+        "preserveVibrato": True,
+    },
+    "repairs": {
+        "glitchRepair": True,
+        "octaveDip": True,
+        "quietLow": True,
+        "extremeGlide": True,
+        "fastRebound": True,
+        "crepeFallback": True,
+        "keepRawHighNotes": True,
+    },
+    "key": {
+        "mode": "auto",
+        "root": None,
+        "scale": None,
+        "timeline": None,
+    },
+    # 2026-12-19: 自动音域处理（默认 65Hz–C6(1046.5Hz) 硬边界；保留已验证的 B5 高音不折叠；超范围个别音符局部八度折叠，整段超范围才整首移）
+    "range": {
+        "enabled": True,
+        "minHz": 65.0,
+        "maxHz": 1046.5,
+        "maxLocalNotes": 6,
+        "maxLocalShare": 0.15,
+    },
+    # 2026-12-19: 风险自检——改动过多/平均修正过大说明可能估错调，自动降级为只做八度/滑音等修复、不做调性拉音
+    "safety": {
+        "maxCorrectedShare": 0.85,
+        "maxMeanAbsCorrectionCents": 35.0,
+    },
+    # 2026-12-19: 保形轻度平滑——保留真实滑音走向与幅度，只去掉逐帧抖动/放缓最陡斜率，帮助换声模型自然发音
+    "contour": {
+        "enabled": True,
+        "strength": 0.8,
+        "sigmaFrames": 2.5,
+    },
+}
+
+
+def default_params() -> dict:
+    return copy.deepcopy(_DEFAULT_PARAMS)
+
+
+def _num(v, name: str, *, minimum: float | None = None, maximum: float | None = None) -> float:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise ValueError(f"{name} 必须是数字")
+    x = float(v)
+    if not math.isfinite(x):
+        raise ValueError(f"{name} 必须是有限数字")
+    if minimum is not None and x < minimum:
+        raise ValueError(f"{name} 不能小于 {minimum}")
+    if maximum is not None and x > maximum:
+        raise ValueError(f"{name} 不能大于 {maximum}")
+    return x
+
+
+def _bool(v, name: str) -> bool:
+    if not isinstance(v, bool):
+        raise ValueError(f"{name} 必须是 true/false")
+    return v
+
+
+def merge_params(overrides: dict | None) -> dict:
+    """深合并调用方参数到默认值并校验；不修改全局默认。"""
+    out = default_params()
+    if overrides is None:
+        return out
+    if not isinstance(overrides, dict):
+        raise ValueError("params 必须是 JSON 对象")
+    if "version" in overrides and overrides["version"] != 1:
+        raise ValueError("params.version 目前只支持 1")
+    t = overrides.get("tuning")
+    if t is not None:
+        if not isinstance(t, dict):
+            raise ValueError("params.tuning 必须是对象")
+        for k in ("toleranceCents", "maxCorrectionCents", "strength", "retuneMs", "transitionMs"):
+            if k in t:
+                if k == "strength":
+                    out["tuning"][k] = _num(t[k], "tuning." + k, minimum=0.0, maximum=1.0)
+                else:
+                    out["tuning"][k] = _num(t[k], "tuning." + k, minimum=0.0)
+        if "preserveVibrato" in t:
+            out["tuning"]["preserveVibrato"] = _bool(t["preserveVibrato"], "tuning.preserveVibrato")
+        if "outOfRange" in t:
+            if t["outOfRange"] not in ("keep", "snap"):
+                raise ValueError("tuning.outOfRange 只能是 keep/snap")
+            out["tuning"]["outOfRange"] = t["outOfRange"]
+    r = overrides.get("repairs")
+    if r is not None:
+        if not isinstance(r, dict):
+            raise ValueError("params.repairs 必须是对象")
+        for k in list(out["repairs"]):
+            if k in r:
+                out["repairs"][k] = _bool(r[k], "repairs." + k)
+    k = overrides.get("key")
+    if k is not None:
+        if not isinstance(k, dict):
+            raise ValueError("params.key 必须是对象")
+        if "mode" in k:
+            if k["mode"] not in ("auto", "manual"):
+                raise ValueError("key.mode 只能是 auto/manual")
+            out["key"]["mode"] = k["mode"]
+        if k.get("root") is not None:
+            root = int(_num(k["root"], "key.root", minimum=0, maximum=11))
+            out["key"]["root"] = root
+        if k.get("scale") is not None:
+            if k["scale"] not in auto_tune.SCALE_DEGREES:
+                raise ValueError("key.scale 只能是 " + "/".join(auto_tune.SCALE_DEGREES))
+            out["key"]["scale"] = k["scale"]
+        if k.get("timeline") is not None:
+            if not isinstance(k["timeline"], list):
+                raise ValueError("key.timeline 必须是数组")
+            out["key"]["timeline"] = k["timeline"]
+    rg = overrides.get("range")
+    if rg is not None:
+        if not isinstance(rg, dict):
+            raise ValueError("params.range 必须是对象")
+        if "enabled" in rg:
+            out["range"]["enabled"] = _bool(rg["enabled"], "range.enabled")
+        for kk in ("minHz", "maxHz"):
+            if kk in rg:
+                out["range"][kk] = _num(rg[kk], "range." + kk, minimum=1.0)
+        if out["range"]["minHz"] >= out["range"]["maxHz"]:
+            raise ValueError("range.minHz 必须小于 range.maxHz")
+        if "maxLocalNotes" in rg:
+            out["range"]["maxLocalNotes"] = int(_num(rg["maxLocalNotes"], "range.maxLocalNotes", minimum=0, maximum=1000))
+        if "maxLocalShare" in rg:
+            out["range"]["maxLocalShare"] = _num(rg["maxLocalShare"], "range.maxLocalShare", minimum=0.0, maximum=1.0)
+    sf = overrides.get("safety")
+    if sf is not None:
+        if not isinstance(sf, dict):
+            raise ValueError("params.safety 必须是对象")
+        if "maxCorrectedShare" in sf:
+            out["safety"]["maxCorrectedShare"] = _num(sf["maxCorrectedShare"], "safety.maxCorrectedShare", minimum=0.0, maximum=1.0)
+        if "maxMeanAbsCorrectionCents" in sf:
+            out["safety"]["maxMeanAbsCorrectionCents"] = _num(sf["maxMeanAbsCorrectionCents"], "safety.maxMeanAbsCorrectionCents", minimum=0.0)
+    ct = overrides.get("contour")
+    if ct is not None:
+        if not isinstance(ct, dict):
+            raise ValueError("params.contour 必须是对象")
+        if "enabled" in ct:
+            out["contour"]["enabled"] = _bool(ct["enabled"], "contour.enabled")
+        if "strength" in ct:
+            out["contour"]["strength"] = _num(ct["strength"], "contour.strength", minimum=0.0, maximum=1.0)
+        if "sigmaFrames" in ct:
+            out["contour"]["sigmaFrames"] = _num(ct["sigmaFrames"], "contour.sigmaFrames", minimum=0.1, maximum=10.0)
+    return out
+
+
+def _default(obj):
+    if isinstance(obj, np.generic):
+        return obj.item()
+    if isinstance(obj, np.ndarray):
+        return obj.tolist()
+    return str(obj)
+
+
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + f".tmp-{os.getpid()}")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    finally:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+
+
+def _atomic_save_npy(path: Path, arr: np.ndarray) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + f".tmp-{os.getpid()}.npy")
+    try:
+        np.save(tmp, arr)
+        os.replace(tmp, path)
+    finally:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+
+
+def _atomic_write_json(path: Path, obj) -> None:
+    _atomic_write_bytes(Path(path), (json.dumps(obj, ensure_ascii=False, indent=2, default=_default) + "\n").encode("utf-8"))
+
+
+def _load_f0(path: str | Path) -> np.ndarray:
+    p = Path(path)
+    if not p.exists():
+        raise FileNotFoundError(f"找不到 F0 文件：{p}")
+    a = np.load(p).astype(np.float64).reshape(-1)
+    if a.size == 0:
+        raise ValueError("F0 数组为空")
+    a = np.where(np.isfinite(a) & (a > 0), a, 0.0)
+    return a
+
+
+def _load_energy(path: str | Path, n: int) -> np.ndarray:
+    p = Path(path)
+    if not p.exists():
+        raise FileNotFoundError(f"找不到能量文件：{p}")
+    e = np.load(p).astype(np.float64).reshape(-1)
+    if e.size < n:
+        e = np.pad(e, (0, n - e.size), constant_values=-120.0)
+    return e[:n]
+
+
+def _energy_from_dry(dry: str | Path, n: int) -> np.ndarray:
+    import librosa
+    y, _ = librosa.load(str(dry), sr=16000, mono=True)
+    rms = librosa.feature.rms(y=y.astype(np.float32), frame_length=160, hop_length=160)[0]
+    db = 20.0 * np.log10(rms + 1e-9)
+    if db.size < n:
+        db = np.pad(db, (0, n - db.size), constant_values=-120.0)
+    return db[:n]
+
+
+def _crepe_hints(path: str | Path | None, n: int) -> np.ndarray | None:
+    if not path:
+        return None
+    p = Path(path)
+    if not p.exists():
+        raise FileNotFoundError(f"找不到 CREPE hints 文件：{p}")
+    c = np.load(p).astype(np.float64).reshape(-1)
+    if c.size < n:
+        c = np.pad(c, (0, n - c.size), constant_values=0.0)
+    return c[:n]
+
+
+def _timeline_from_params(raw: np.ndarray, params: dict) -> list[dict] | None:
+    key = params.get("key") or {}
+    if key.get("timeline"):
+        return key["timeline"]
+    if key.get("mode") == "manual":
+        if key.get("root") is None:
+            raise ValueError("key.mode=manual 时必须给 key.root")
+        scale = key.get("scale") or "chromatic"
+        return [{"a": 0, "b": int(len(raw)), "root": int(key["root"]), "scale": scale}]
+    return None
+
+
+def cmd_analyze(args) -> dict:
+    if args.f0:
+        raw = _load_f0(args.f0)
+    elif args.audio:
+        p = Path(args.audio)
+        if not p.exists():
+            raise FileNotFoundError(f"找不到干声音频：{p}")
+        import librosa
+        import f0_extract
+        y, _ = librosa.load(str(p), sr=16000, mono=True)
+        raw = np.asarray(f0_extract.bridge_f0(y.astype(np.float32)), dtype=np.float64).reshape(-1)
+        raw = np.where(np.isfinite(raw) & (raw > 0), raw, 0.0)
+    else:
+        raise ValueError("analyze 需要 --f0 或 --audio")
+    if raw.size == 0:
+        raise ValueError("测得的 F0 为空")
+    if args.out:
+        _atomic_save_npy(args.out, raw.astype(np.float32))
+    voiced = int((raw > 0).sum())
+    return {"ok": True, "frames": int(raw.size), "voiced": voiced,
+            "durationSec": round(raw.size / FPS, 3), "rawPath": str(args.out) if args.out else None}
+
+
+def keep_bubble_fry(raw: np.ndarray, target: np.ndarray) -> tuple[np.ndarray, int]:
+    """2026-12-20 V12 气泡音保护：原始 F0 < 160Hz（气泡音/下滑转音）且修音要把它拉到 > 200Hz 的帧，保留原始低 F0。
+
+    DDSP-SVC 换声模型对气泡音不擅长：干声谐波还是气泡音、F0 却被拉到正常音高，合成出来是嗡/滴的电子声；
+    保留原始低 F0 后换声按气泡音本来的音高处理（哥哥听 V12 评价「这版完美」）。返回 (处理后的 target, 保留帧数)。
+    """
+    r = raw.astype(np.float64).reshape(-1)
+    g = target.astype(np.float64).reshape(-1)
+    if r.size != g.size:
+        return target, 0
+    m = (r > 0) & (r < 160.0) & (g > 200.0)
+    kept = int(m.sum())
+    if kept:
+        g = g.copy()
+        g[m] = r[m]
+        return g.astype(np.float32), kept
+    return target, 0
+
+
+def cmd_auto(args) -> dict:
+    raw = _load_f0(args.raw)
+    n = raw.size
+    overrides = json.loads(Path(args.params).read_text(encoding="utf-8")) if args.params else None
+    params = merge_params(overrides)
+    energy = None
+    if args.energy:
+        energy = _load_energy(args.energy, n)
+    elif args.dry:
+        energy = _energy_from_dry(args.dry, n)
+    crepe = _crepe_hints(args.crepe_hints, n) if params["repairs"].get("crepeFallback") else None
+    timeline = _timeline_from_params(raw, params)
+    tuning = params["tuning"]
+    target, rep = auto_pitch.build_auto_target(
+        raw, timeline=timeline,
+        tolerance_cents=tuning["toleranceCents"],
+        max_correction_cents=tuning["maxCorrectionCents"],
+        strength=tuning["strength"],
+        retune_ms=tuning["retuneMs"],
+        transition_ms=tuning["transitionMs"],
+        preserve_vibrato=tuning["preserveVibrato"],
+        crepe_f0=crepe,
+        energy_db=energy,
+        repairs=params["repairs"],
+    )
+    if not params["repairs"].get("keepRawHighNotes", True):
+        t = target.astype(np.float64)
+        t = np.where(t > 880.0, t / 2.0, t)
+        target = t.astype(np.float32)
+        rep["highNoteFold"] = {"enabled": True, "aboveHz": 880.0}
+    # 风险自检：改动占比 / 平均修正过大 → 保守降级（只保留八度/低音/滑音/回弹修复，不做调性拉音）
+    safety = params["safety"]
+    summary = rep["summary"]
+    total = max(1, int(summary.get("notesTotal") or 0))
+    corrected_share = float(summary.get("notesCorrected") or 0) / total
+    mean_abs = float(summary.get("meanAbsCorrectionCents") or 0.0)
+    risk = {"triggered": False, "correctedShare": round(corrected_share, 3),
+            "meanAbsCorrectionCents": round(mean_abs, 2)}
+    if corrected_share > safety["maxCorrectedShare"] or mean_abs > safety["maxMeanAbsCorrectionCents"]:
+        risk.update({"triggered": True, "fallback": "repairs_only",
+                     "reasons": sorted(
+                         ([f"correctedShare>{safety['maxCorrectedShare']}"] if corrected_share > safety["maxCorrectedShare"] else [])
+                         + ([f"meanAbs>{safety['maxMeanAbsCorrectionCents']}"] if mean_abs > safety["maxMeanAbsCorrectionCents"] else [])
+                     )})
+        try:
+            target2, rep2 = auto_pitch.build_auto_target(
+                raw, timeline=timeline,
+                tolerance_cents=1e9, max_correction_cents=0.0, strength=0.0,
+                retune_ms=tuning["retuneMs"], transition_ms=tuning["transitionMs"],
+                preserve_vibrato=tuning["preserveVibrato"],
+                crepe_f0=crepe, energy_db=energy, repairs=params["repairs"],
+            )
+            target, rep = target2, rep2
+        except Exception as err:  # 降级失败就继续用原结果，但报告里记下
+            risk["fallback"] = "failed:" + str(err)[-120:]
+    # 自动音域处理：少量超范围音符局部八度折叠（伴奏不动）；大量超范围才整首八度/整首移调（移调量交给换声与混音）
+    target, range_info, auto_key_shift = _range_fix(target, params)
+    # 保形轻度平滑：保留滑音走向与幅度，只缓和逐帧抖动（不拉平）
+    target, contour_info = _smooth_contour(target, params)
+    # 2026-12-20 V12（哥哥确认「这版完美」）：气泡音保护。
+    # 原唱的气泡音/下滑转音（raw F0 掉到 160Hz 以下）会被修音硬拉到 200Hz 以上；干声的谐波仍是气泡音，
+    # 换声模型（DDSP-SVC）对不上，合成出嗡/滴的电子声。这些帧保留原始低 F0，让换声按气泡音本来的音高处理。
+    target, bubble_kept = keep_bubble_fry(raw, target)
+    if bubble_kept:
+        rep.setdefault("summary", {})["bubbleFryKeptFrames"] = bubble_kept
+    if args.out_plan:
+        _atomic_save_npy(args.out_plan, target.astype(np.float32))
+    report = {
+        "version": 1,
+        "engine": "pitch_engine",
+        "summary": rep["summary"],
+        "params": params,
+        "keyTimeline": rep.get("keyTimeline", []),
+        "fixes": {
+            "glitch": rep.get("glitchFixes", []),
+            "octaveDip": rep.get("octaveDipFixes", []),
+            "quietLow": rep.get("quietLowFixes", []),
+            "extremeGlide": rep.get("extremeGlideFixes", []),
+            "fastRebound": rep.get("fastReboundFixes", []),
+        },
+        "decisions": rep.get("decisions", []),
+        "engineParams": rep.get("params", {}),
+        "risk": risk,
+        "rangeFix": range_info,
+        "contourSmooth": contour_info,
+        "autoKeyShift": int(auto_key_shift),
+    }
+    if "highNoteFold" in rep:
+        report["highNoteFold"] = rep["highNoteFold"]
+    if args.out_report:
+        _atomic_write_json(args.out_report, report)
+    return {"ok": True, "engine": "pitch_engine", "frames": int(n),
+            "outPlan": str(args.out_plan) if args.out_plan else None,
+            "outReport": str(args.out_report) if args.out_report else None,
+            "summary": rep["summary"], "fixes": {k: len(v) for k, v in report["fixes"].items()}}
+
+
+def _range_fix(target: np.ndarray, params: dict) -> tuple[np.ndarray, dict, int]:
+    """音域自动处理：返回 (target, info, autoKeyShift)。局部八度折叠不改伴奏；整首移调才需要伴奏同步。"""
+    rng = params.get("range") or {}
+    info: dict = {"enabled": bool(rng.get("enabled", True)), "mode": "none", "notesTotal": 0,
+                  "outNotes": 0, "fixes": [], "shiftSemitones": 0}
+    if not info["enabled"]:
+        return target, info, 0
+    lo_midi = _midi_of(float(rng.get("minHz", 65.0)))
+    hi_midi = _midi_of(float(rng.get("maxHz", 1046.5)))
+    f = np.asarray(target, dtype=np.float64).copy()
+    if not (f > 0).any():
+        return target, info, 0
+    notes = _auto_notes(f)
+    info["notesTotal"] = len(notes)
+    if not notes:
+        return target, info, 0
+
+    def out_of_range(m: float) -> bool:
+        return m > hi_midi + 0.5 or m < lo_midi - 0.5
+
+    out_notes = [n for n in notes if out_of_range(float(n["midi"]))]
+    info["outNotes"] = len(out_notes)
+    if not out_notes:
+        return target, info, 0
+    share = len(out_notes) / len(notes)
+    max_local = int(rng.get("maxLocalNotes", 6))
+    max_share = float(rng.get("maxLocalShare", 0.15))
+    if len(out_notes) <= max_local and share <= max_share:
+        # 少量：只把超范围的整个音符移八度，音级不变、和声仍然正确
+        fixes = []
+        for n in out_notes:
+            a, b = int(n["a"]), int(n["b"])
+            m = float(n["midi"])
+            factor, nm = (0.5, m - 12.0) if m > hi_midi + 0.5 else (2.0, m + 12.0)
+            if out_of_range(nm):
+                continue
+            seg = f[a:b]
+            f[a:b] = np.where(seg > 0, seg * factor, seg)
+            fixes.append({"a": a, "b": b, "fromMidi": round(m, 2), "toMidi": round(nm, 2), "kind": "octave"})
+        info["mode"] = "local_octave" if fixes else "none"
+        info["fixes"] = fixes
+        return f.astype(np.float32), info, 0
+    # 大量：先试整首八度（不需要移伴奏），不行再试整首移 k 个半音（需要伴奏同步移）
+    hi_out = sum(1 for n in notes if float(n["midi"]) > hi_midi + 0.5)
+    lo_out = sum(1 for n in notes if float(n["midi"]) < lo_midi - 0.5)
+    for shift, label in ((-12.0, "whole_octave_down"), (12.0, "whole_octave_up")):
+        if shift < 0 and hi_out < lo_out:
+            continue
+        if shift > 0 and lo_out < hi_out:
+            continue
+        rest = sum(1 for n in notes if out_of_range(float(n["midi"]) + shift))
+        if rest <= max(1, int(0.05 * len(notes))):
+            f = np.where(f > 0, f * (2.0 ** (shift / 12.0)), f)
+            info["mode"] = label
+            info["shiftSemitones"] = shift
+            info["outNotesAfter"] = rest
+            return f.astype(np.float32), info, 0
+    best_k, best_rest = 0, len(out_notes)
+    for k in sorted(range(-6, 7), key=lambda x: (abs(x), x)):
+        if k == 0:
+            continue
+        rest = sum(1 for n in notes if out_of_range(float(n["midi"]) + k))
+        if rest < best_rest:
+            best_k, best_rest = k, rest
+    if best_k and best_rest <= max(1, int(0.05 * len(notes))) and best_rest < len(out_notes):
+        f = np.where(f > 0, f * (2.0 ** (best_k / 12.0)), f)
+        info["mode"] = "whole_transpose"
+        info["shiftSemitones"] = best_k
+        info["outNotesAfter"] = best_rest
+        return f.astype(np.float32), info, best_k
+    # 兜底：折不了整首（音域跨太宽），只对能靠八度进范围的超范围音符逐个局部折叠
+    fixes = []
+    for n in out_notes:
+        a, b = int(n["a"]), int(n["b"])
+        m = float(n["midi"])
+        factor, nm = (0.5, m - 12.0) if m > hi_midi + 0.5 else (2.0, m + 12.0)
+        if out_of_range(nm):
+            continue
+        seg = f[a:b]
+        f[a:b] = np.where(seg > 0, seg * factor, seg)
+        fixes.append({"a": a, "b": b, "fromMidi": round(m, 2), "toMidi": round(nm, 2), "kind": "octave"})
+    info["mode"] = "local_octave" if fixes else "none"
+    info["fixes"] = fixes
+    return f.astype(np.float32), info, 0
+
+
+def _smooth_contour(target: np.ndarray, params: dict) -> tuple[np.ndarray, dict]:
+    """高斯低通保形平滑（默认 sigma 2.5 帧=25ms，strength 0.8）与原始曲线混合。
+
+    零漂移：卷积平滑不会改变长音的平均音高；保留滑音峰谷走向与大部分幅度，
+    只去掉逐帧抖动/过度尖角（2026-12-19：斜率积分限速会累积漂移导致升调，已弃用）。
+    """
+    ct = params.get("contour") or {}
+    info = {"enabled": bool(ct.get("enabled", True)), "strength": float(ct.get("strength", 0.8)),
+            "sigmaFrames": float(ct.get("sigmaFrames", 2.5)), "runs": 0}
+    if not info["enabled"] or info["strength"] <= 0:
+        return target, info
+    sigma = max(0.1, info["sigmaFrames"])
+    r = max(1, int(round(4.0 * sigma)))
+    kx = np.arange(-r, r + 1, dtype=np.float64)
+    kern = np.exp(-0.5 * (kx / sigma) ** 2)
+    kern /= kern.sum()
+    f = np.asarray(target, dtype=np.float64).copy()
+    out = f.copy()
+    n = len(f)
+    i = 0
+    while i < n:
+        if not (f[i] > 0):
+            i += 1
+            continue
+        a = i
+        while i < n and f[i] > 0:
+            i += 1
+        b = i
+        m = 69.0 + 12.0 * np.log2(f[a:b] / 440.0)
+        if len(m) >= 3:
+            pad = np.pad(m, (r, r), mode="edge")
+            sm = np.convolve(pad, kern, mode="valid")
+            new_m = m + info["strength"] * (sm - m)
+        else:
+            new_m = m
+        out[a:b] = 440.0 * 2.0 ** ((new_m - 69.0) / 12.0)
+        info["runs"] += 1
+    return out.astype(np.float32), info
+
+
+# ---------- apply-ops: Python equivalent of src/pitch.ts compose ----------
+
+def _midi_of(hz: float) -> float:
+    return 69.0 + 12.0 * math.log2(hz / 440.0)
+
+
+def _hz_of(m: float) -> float:
+    return 440.0 * (2.0 ** ((m - 69.0) / 12.0))
+
+
+def _median_midi(f: np.ndarray, a: int, b: int) -> float:
+    ms = sorted(_midi_of(float(f[i])) for i in range(max(0, a), min(len(f), b)) if f[i] > 0)
+    return ms[len(ms) >> 1] if ms else 0.0
+
+
+def _marks_of(ops: list[dict]) -> list[dict]:
+    out = []
+    for o in ops:
+        k = o.get("kind")
+        if k == "cut":
+            out.append({"kind": "cut", "a": int(o.get("a", 0))})
+        elif k == "join":
+            out.append({"kind": "join", "a": int(o.get("a", 0)), "b": int(o.get("b", 0))})
+    return out
+
+
+def _auto_notes(f: np.ndarray, *, split_semitones: float = 0.8, min_frames: int = 8,
+                min_jump_frames: int = 2, max_gap_frames: int = 4) -> list[dict]:
+    split = max(0.05, split_semitones)
+    min_frames = max(1, min_frames)
+    min_jump = max(1, min_jump_frames)
+    max_gap = max(0, max_gap_frames)
+    raw_notes: list[dict] = []
+    i = 0
+    n = len(f)
+    while i < n:
+        if not (f[i] > 0):
+            i += 1
+            continue
+        run_start = i
+        while i < n and f[i] > 0:
+            i += 1
+        run_end = i
+        a = run_start
+        while a < run_end:
+            ref = _midi_of(float(f[a]))
+            if run_end - a >= 3:
+                s = sorted(_midi_of(float(f[a + k])) for k in range(3))
+                ref = s[1]
+            b = a + 1
+            while b < run_end:
+                m = _midi_of(float(f[b]))
+                if abs(m - ref) > split:
+                    sustained = b + min_jump <= run_end
+                    if sustained:
+                        for k in range(b, b + min_jump):
+                            if abs(_midi_of(float(f[k])) - ref) <= split:
+                                sustained = False
+                                break
+                    if sustained:
+                        break
+                b += 1
+            raw_notes.append({"a": a, "b": b, "midi": _median_midi(f, a, b)})
+            a = b
+    merged = [dict(x) for x in raw_notes]
+    idx = 0
+    while idx < len(merged):
+        note = merged[idx]
+        if note["b"] - note["a"] >= min_frames or len(merged) == 1:
+            idx += 1
+            continue
+        if idx > 0:
+            prev = merged[idx - 1]
+            prev["b"] = note["b"]
+            prev["midi"] = _median_midi(f, prev["a"], prev["b"])
+            merged.pop(idx)
+            if idx > 1:
+                idx -= 1
+        else:
+            q = merged[1]
+            q["a"] = note["a"]
+            q["midi"] = _median_midi(f, q["a"], q["b"])
+            merged.pop(0)
+    out: list[dict] = []
+    for note in merged:
+        if out:
+            prev = out[-1]
+            gap = note["a"] - prev["b"]
+            if 0 <= gap <= max_gap and abs(note["midi"] - prev["midi"]) < split:
+                prev["b"] = note["b"]
+                prev["midi"] = _median_midi(f, prev["a"], prev["b"])
+                continue
+        out.append(dict(note))
+    return out
+
+
+def _notes_of(f: np.ndarray, marks: list[dict] | None = None, offset: int = 0) -> list[dict]:
+    out = _auto_notes(f)
+    for m in marks or []:
+        if m["kind"] == "cut":
+            c = int(m["a"]) - offset
+            nxt = []
+            for note in out:
+                if c - note["a"] >= 2 and note["b"] - c >= 2:
+                    nxt.append({"a": note["a"], "b": c, "midi": _median_midi(f, note["a"], c)})
+                    nxt.append({"a": c, "b": note["b"], "midi": _median_midi(f, c, note["b"])})
+                else:
+                    nxt.append(note)
+            out = nxt
+        else:
+            a = int(m["a"]) - offset
+            b = int(m["b"]) - offset
+            hit = [note for note in out if note["a"] < b and note["b"] > a]
+            if len(hit) < 2:
+                continue
+            lo = min(x["a"] for x in hit)
+            hi = max(x["b"] for x in hit)
+            rest = [x for x in out if x not in hit]
+            rest.append({"a": lo, "b": hi, "midi": _median_midi(f, lo, hi)})
+            out = sorted(rest, key=lambda x: x["a"])
+    return out
+
+
+def _smooth_correction(base: np.ndarray, target: np.ndarray, retune_ms: float, transition_ms: float) -> np.ndarray:
+    out = target.copy()
+    dt = 1.0 / FPS
+    use_one_pole = retune_ms > 0
+    alpha = (1.0 - math.exp(-dt / max(0.001, retune_ms / 3.0 / 1000.0))) if use_one_pole else 1.0
+    use_spring = transition_ms > 0
+    omega = (4.5 / max(0.001, transition_ms / 1000.0)) if use_spring else 0.0
+    active = False
+    op_state = 0.0
+    x = 0.0
+    v = 0.0
+    for i in range(len(target)):
+        b = float(base[i])
+        t = float(target[i])
+        if not (b > 0) or not (t > 0):
+            out[i] = t
+            active = False
+            op_state = x = v = 0.0
+            continue
+        desired = 1200.0 * math.log2(t / b)
+        if not active:
+            active = True
+            op_state = x = v = 0.0
+        if use_one_pole:
+            op_state += alpha * (desired - op_state)
+        else:
+            op_state = desired
+        if use_spring:
+            steps = 4
+            h = dt / steps
+            for _ in range(steps):
+                acc = omega * omega * (op_state - x) - 2.0 * omega * v
+                v += acc * h
+                x += v * h
+            cents = x
+        else:
+            cents = op_state
+        out[i] = b * (2.0 ** (cents / 1200.0))
+    return out
+
+
+def compose_detailed(raw, plan, ops, options: dict | None = None) -> tuple[np.ndarray, dict]:
+    raw = np.asarray(raw, dtype=np.float64).reshape(-1)
+    base = raw if plan is None else np.asarray(plan, dtype=np.float64).reshape(-1)
+    if base.shape != raw.shape:
+        raise ValueError("raw 与 plan 长度不一致")
+    opt = {"retuneMs": 0.0, "transitionMs": 0.0, "toleranceCents": 0.0,
+           "maxCorrectionCents": 250.0, "outOfRange": "keep"}
+    if options:
+        for k in ("retuneMs", "transitionMs", "toleranceCents", "maxCorrectionCents"):
+            if k in options and options[k] is not None:
+                opt[k] = max(0.0, float(options[k]))
+        if options.get("outOfRange") in ("keep", "snap"):
+            opt["outOfRange"] = options["outOfRange"]
+    retune_ms, transition_ms = opt["retuneMs"], opt["transitionMs"]
+    tolerance, max_corr, out_of_range = opt["toleranceCents"], opt["maxCorrectionCents"], opt["outOfRange"]
+    f = base.copy()
+    decisions: list[dict] = []
+    if not isinstance(ops, list):
+        raise ValueError("ops 必须是数组")
+    for k, op in enumerate(ops):
+        if not isinstance(op, dict):
+            raise ValueError("每个 op 必须是对象")
+        kind = op.get("kind")
+        if kind in ("cut", "join", "key"):
+            continue
+        if kind not in ("shift", "source", "draw", "snap", "tune"):
+            raise ValueError(f"未知 op.kind: {kind}")
+        a = max(0, int(op.get("a", 0)))
+        b = min(len(f), int(op.get("b", len(f))))
+        if a > b:
+            a, b = b, a
+        if kind in ("snap", "tune"):
+            center = 1.0 if kind == "snap" else float(op.get("center", 0.0))
+            flatten = 0.0 if kind == "snap" else float(op.get("flatten", 0.0))
+            seg = f[a:b]
+            marks = _marks_of(ops[:k])
+            for note in _notes_of(seg, marks, a):
+                center_shift = (_js_round(note["midi"]) - note["midi"]) * center
+                cents = abs(center_shift) * 100.0
+                applied = center_shift
+                status = "corrected"
+                if cents <= tolerance:
+                    status = "within_tolerance"
+                    applied = 0.0
+                elif cents > max_corr and out_of_range == "keep":
+                    status = "out_of_range"
+                    applied = 0.0
+                target_midi = note["midi"] + applied
+                for i in range(a + note["a"], a + note["b"]):
+                    if f[i] > 0:
+                        if status == "out_of_range":
+                            continue
+                        f[i] = _hz_of(target_midi + (_midi_of(float(f[i])) - note["midi"]) * (1.0 - flatten))
+                decisions.append({
+                    "opIndex": k, "kind": kind, "a": a + note["a"], "b": a + note["b"],
+                    "sungMidi": note["midi"],
+                    "targetMidi": None if status == "out_of_range" else target_midi,
+                    "correctionCents": applied * 100.0, "status": status,
+                })
+            continue
+        for i in range(a, b):
+            if kind == "source":
+                src = op.get("source", "plan")
+                f[i] = raw[i] if src == "raw" else base[i]
+            elif kind == "draw":
+                hz_arr = op.get("hz") or []
+                idx = i - int(op.get("a", 0))
+                hz = float(hz_arr[idx]) if 0 <= idx < len(hz_arr) else 0.0
+                if f[i] > 0 and hz > 0:
+                    f[i] = hz
+            elif f[i] > 0:
+                f[i] *= 2.0 ** (float(op.get("semitones", 0.0)) / 12.0)
+    f0 = _smooth_correction(base, f, retune_ms, transition_ms) if (retune_ms > 0 or transition_ms > 0) else f
+    corrected = [d for d in decisions if d["status"] == "corrected"]
+    abs_cents = [abs(d["correctionCents"]) for d in corrected if abs(d["correctionCents"]) > 0]
+    report = {
+        "decisions": decisions,
+        "summary": {
+            "notesTotal": len(decisions),
+            "notesCorrected": len(corrected),
+            "notesWithinTolerance": sum(1 for d in decisions if d["status"] == "within_tolerance"),
+            "notesOutOfRange": sum(1 for d in decisions if d["status"] == "out_of_range"),
+            "meanAbsCorrectionCents": round(sum(abs_cents) / len(abs_cents), 2) if abs_cents else 0.0,
+            "maxAbsCorrectionCents": round(max(abs_cents), 2) if abs_cents else 0.0,
+        },
+    }
+    return f0.astype(np.float32), report
+
+
+def _js_round(x: float) -> float:
+    # JS Math.round: half toward +infinity (Python round is banker's rounding)
+    return math.floor(x + 0.5)
+
+
+def cmd_apply_ops(args) -> dict:
+    raw = _load_f0(args.raw)
+    plan = _load_f0(args.plan) if args.plan else None
+    if plan is not None and plan.shape != raw.shape:
+        raise ValueError("raw 与 plan 长度不一致")
+    p = Path(args.ops)
+    if not p.exists():
+        raise FileNotFoundError(f"找不到 ops 文件：{p}")
+    ops_obj = json.loads(p.read_text(encoding="utf-8"))
+    ops = ops_obj.get("ops") if isinstance(ops_obj, dict) else ops_obj
+    if not isinstance(ops, list):
+        raise ValueError("ops 文件必须是数组或含 ops 数组的对象")
+    options = None
+    if args.params:
+        params = merge_params(json.loads(Path(args.params).read_text(encoding="utf-8")))
+        t = params["tuning"]
+        options = {
+            "retuneMs": t["retuneMs"], "transitionMs": t["transitionMs"],
+            "toleranceCents": t["toleranceCents"], "maxCorrectionCents": t["maxCorrectionCents"],
+            "outOfRange": t.get("outOfRange", "keep"),
+        }
+    f0, report = compose_detailed(raw, plan, ops, options)
+    if args.out:
+        _atomic_save_npy(args.out, f0.astype(np.float32))
+    return {"ok": True, "frames": int(f0.size), "outPath": str(args.out) if args.out else None,
+            "summary": report["summary"]}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="pitch_engine.py", description="小满独立修音引擎")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("params-schema")
+    p.add_argument("--out", default=None)
+    p = sub.add_parser("analyze")
+    p.add_argument("--f0", default=None)
+    p.add_argument("--audio", default=None)
+    p.add_argument("--out", default=None)
+    p = sub.add_parser("auto")
+    p.add_argument("--raw", required=True)
+    p.add_argument("--dry", default=None)
+    p.add_argument("--energy", default=None)
+    p.add_argument("--crepe-hints", default=None)
+    p.add_argument("--params", default=None)
+    p.add_argument("--out-plan", default=None)
+    p.add_argument("--out-report", default=None)
+    p = sub.add_parser("apply-ops")
+    p.add_argument("--raw", required=True)
+    p.add_argument("--plan", default=None)
+    p.add_argument("--ops", required=True)
+    p.add_argument("--params", default=None)
+    p.add_argument("--out", default=None)
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = build_parser()
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "params-schema":
+            out = default_params()
+            if args.out:
+                _atomic_write_json(args.out, out)
+            print(json.dumps(out, ensure_ascii=False, default=_default))
+        elif args.cmd == "analyze":
+            print(json.dumps(cmd_analyze(args), ensure_ascii=False, default=_default))
+        elif args.cmd == "auto":
+            print(json.dumps(cmd_auto(args), ensure_ascii=False, default=_default))
+        elif args.cmd == "apply-ops":
+            print(json.dumps(cmd_apply_ops(args), ensure_ascii=False, default=_default))
+        else:
+            raise ValueError("未知命令")
+        return 0
+    except Exception as err:
+        print(json.dumps({"ok": False, "error": str(err)}, ensure_ascii=False))
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

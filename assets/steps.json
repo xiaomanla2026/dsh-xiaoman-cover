@@ -1,16 +1,35 @@
 {
-  "format": 1,
-  "note": "学歌链路步骤库。prepare.py 按链路的顺序执行；带 optional 的步骤可以在「自定义链路」里增删，必选步骤不能去掉（后面的步骤要它们的结果）。加新步骤要在 prepare.py 里写一个处理函数，再在这里登记。",
+  "format": 2,
+  "note": "学歌链路步骤库（与 assets/sing/pipeline.py 的 StageSpec manifest 同步）；带 optional 的步骤可在自定义链路里增删，必选步骤不能去掉。params 为工作流节点可调参数的唯一来源（前后端共用：白名单 + 类型 + 范围 clamp）。",
   "steps": [
     {
       "id": "load",
       "name": "取音频",
       "needs": [],
-      "out": [
-        "work/mix.wav"
+      "optional": false,
+      "inputs": [
+        "audio_path"
       ],
-      "required": true,
-      "desc": "把源音频转成 44.1k 立体声、截断到 maxSec，后面所有步骤都基于它"
+      "outputs": [
+        "orig",
+        "mix_wav"
+      ],
+      "backends": [],
+      "desc": "读取/裁切原曲为统一格式",
+      "group": "input",
+      "params": [
+        {
+          "key": "maxSec",
+          "label": "最长片段",
+          "type": "number",
+          "default": 600,
+          "min": 30,
+          "max": 1800,
+          "step": 10,
+          "unit": "秒",
+          "desc": "超过这个时长的歌只学前一段；默认 600 秒"
+        }
+      ]
     },
     {
       "id": "separate",
@@ -18,14 +37,22 @@
       "needs": [
         "load"
       ],
-      "out": [
-        "work/vocals.wav"
+      "optional": false,
+      "inputs": [
+        "orig"
       ],
-      "required": true,
-      "params": {
-        "separator": "分离模型（cfg.separator）"
-      },
-      "desc": "MSST 把人声和伴奏分开；走设置里的 MSST 路径，不走货架"
+      "outputs": [
+        "vocals",
+        "inst",
+        "sep"
+      ],
+      "backends": [
+        "msst",
+        "uvr6"
+      ],
+      "desc": "人声/伴奏分离；MSST 或 UVR6 内部后端",
+      "group": "split",
+      "params": []
     },
     {
       "id": "karaoke",
@@ -33,15 +60,21 @@
       "needs": [
         "separate"
       ],
-      "out": [
-        "work/lead.wav",
-        "work/back.wav"
+      "optional": true,
+      "inputs": [
+        "vocals"
       ],
-      "required": false,
-      "params": {
-        "karaoke": "拆主唱模型（cfg.karaoke）"
-      },
-      "desc": "把和声从人声里拆出去；没有和声的歌可以跳过"
+      "outputs": [
+        "lead",
+        "back"
+      ],
+      "backends": [
+        "msst",
+        "uvr6"
+      ],
+      "desc": "拆主唱/和声",
+      "group": "split",
+      "params": []
     },
     {
       "id": "dereverb",
@@ -49,14 +82,42 @@
       "needs": [
         "karaoke"
       ],
-      "out": [
-        "work/dry.wav"
+      "optional": true,
+      "inputs": [
+        "lead",
+        "vocals"
       ],
-      "required": false,
-      "params": {
-        "dereverb": "去混响模型（cfg.dereverb）"
-      },
-      "desc": "录音带混响时用；干声干净可以跳过"
+      "outputs": [
+        "dry"
+      ],
+      "backends": [
+        "msst",
+        "uvr6"
+      ],
+      "desc": "干声去混响",
+      "group": "split",
+      "params": []
+    },
+    {
+      "id": "opentune",
+      "name": "OpenTune 修音准",
+      "needs": [
+        "convert"
+      ],
+      "optional": true,
+      "inputs": [
+        "dry",
+        "cover"
+      ],
+      "outputs": [
+        "tuned_cover"
+      ],
+      "backends": [
+        "opentune"
+      ],
+      "desc": "可选 OpenTune 修音（换声后）",
+      "group": "voice",
+      "params": []
     },
     {
       "id": "lyrics",
@@ -64,26 +125,21 @@
       "needs": [
         "dereverb"
       ],
-      "out": [
-        "song.json 的 lyrics"
-      ],
-      "required": false,
-      "params": {
-        "whisperModel": "识词模型（cfg.whisperModel）"
-      },
-      "desc": "配歌词；默认放最后——混音出来成品就完整了，歌词只影响插件页面里的字 PV，不挡交付。"
-    },
-    {
-      "id": "opentune",
-      "name": "OpenTune 修音准",
-      "needs": [
-        "dereverb"
-      ],
-      "out": [
-        "work/tuned.wav"
-      ],
       "optional": true,
-      "desc": "对干声做自动修音准（OpenTune 本机控制接口，后台隐藏窗口跑），修完的干声往下换声"
+      "inputs": [
+        "dry",
+        "orig"
+      ],
+      "outputs": [
+        "lyrics"
+      ],
+      "backends": [
+        "whisper",
+        "qwen3-asr"
+      ],
+      "desc": "官方 LRC / ASR 对齐歌词",
+      "group": "lyrics",
+      "params": []
     },
     {
       "id": "pitch",
@@ -91,29 +147,61 @@
       "needs": [
         "dereverb"
       ],
-      "out": [
-        "work/pitch.npy"
+      "optional": false,
+      "inputs": [
+        "dry"
       ],
-      "required": false,
-      "params": {
-        "pitchFix": "开关（cfg.pitchFix）"
-      },
-      "desc": "测她唱每个音的音高、修走音；要和声判断第二声部，没拆主唱就不修"
-    },
-    {
-      "id": "key",
-      "name": "定调",
-      "needs": [
-        "pitch"
+      "outputs": [
+        "raw_f0",
+        "target_f0",
+        "pitch_report"
       ],
-      "out": [
-        "song.json 的 keyShift"
+      "backends": [
+        "pitch_engine"
       ],
-      "required": true,
-      "params": {
-        "--key": "手动指定调，不给就自动选"
-      },
-      "desc": "用修好的音高算她唱哪个调最舒服；手动给了就用给的"
+      "desc": "独立修音引擎（自动修音 F0 域，原调不移伴奏）+ 质量门禁",
+      "group": "voice",
+      "params": [
+        {
+          "key": "toleranceCents",
+          "label": "音准容差",
+          "type": "number",
+          "default": 20,
+          "min": 0,
+          "max": 50,
+          "step": 1,
+          "unit": "音分",
+          "desc": "偏差不超过这个范围就不动（默认 20）；调小更贴原调、但转音多时可能发紧"
+        },
+        {
+          "key": "strength",
+          "label": "修正强度",
+          "type": "number",
+          "default": 0.6,
+          "min": 0,
+          "max": 1,
+          "step": 0.05,
+          "desc": "走音拉回准星的比例（默认 0.6，自然一点）；1 = 完全拉回，0 = 不修"
+        },
+        {
+          "key": "maxCorrectionCents",
+          "label": "最大修正",
+          "type": "number",
+          "default": 100,
+          "min": 0,
+          "max": 200,
+          "step": 5,
+          "unit": "音分",
+          "desc": "单个音最多拉回多少音分（默认 100）：偏差再大的就当作换气/滑音不动；调大能把偏低较多的音也拉回来"
+        },
+        {
+          "key": "preserveVibrato",
+          "label": "保留颤音",
+          "type": "switch",
+          "default": true,
+          "desc": "开（默认）：只把音整体移调修正，保留原唱的音高颤动（颤音）；关：被修正的音直接压到准星上，颤音也拉平"
+        }
+      ]
     },
     {
       "id": "convert",
@@ -121,14 +209,46 @@
       "needs": [
         "dereverb"
       ],
-      "out": [
-        "work/cover.wav"
+      "optional": false,
+      "inputs": [
+        "dry",
+        "target_f0",
+        "key"
       ],
-      "required": true,
-      "params": {
-        "svcUrl": "换声桥地址（settings.paths.svcUrl，默认 http://127.0.0.1:9881）"
-      },
-      "desc": "把干声发到换声桥换成她的音色；桥不可达就报错不出声（不静默出原唱）"
+      "outputs": [
+        "cover"
+      ],
+      "backends": [
+        "ddsp63"
+      ],
+      "desc": "只接收最终 F0 的换声引擎",
+      "group": "voice",
+      "params": [
+        {
+          "key": "step",
+          "label": "推理步数",
+          "type": "number",
+          "default": 50,
+          "min": 10,
+          "max": 100,
+          "step": 1,
+          "unit": "步",
+          "inherit": true,
+          "desc": "越大音色细节越多、越慢；跟随配方时推荐 50、快速/轻量 25"
+        },
+        {
+          "key": "chunkSec",
+          "label": "分段时长",
+          "type": "number",
+          "default": 0,
+          "min": 0,
+          "max": 600,
+          "step": 5,
+          "unit": "秒",
+          "inherit": true,
+          "desc": "0 = 整首一次换声；显存小的卡会自动分段"
+        }
+      ]
     },
     {
       "id": "analyze",
@@ -136,11 +256,20 @@
       "needs": [
         "convert"
       ],
-      "out": [
-        "song.json 的 bpm/sections/mouth"
+      "optional": true,
+      "inputs": [
+        "mix",
+        "cover"
       ],
-      "required": false,
-      "desc": "算 BPM、段落、张嘴曲线，给舞台用；不影响出歌"
+      "outputs": [
+        "rhythm",
+        "sections",
+        "mouth"
+      ],
+      "backends": [],
+      "desc": "节拍、段落、口型分析",
+      "group": "output",
+      "params": []
     },
     {
       "id": "mix",
@@ -149,12 +278,40 @@
         "convert",
         "separate"
       ],
-      "out": [
-        "mix.mp3",
-        "edit/"
+      "optional": false,
+      "inputs": [
+        "cover",
+        "inst",
+        "back"
       ],
-      "required": true,
-      "desc": "换好的声 + 伴奏 + 和声混成一首；修音页要的文件也在这里留"
+      "outputs": [
+        "mix_audio"
+      ],
+      "backends": [],
+      "desc": "人声+伴奏+和声混音",
+      "group": "output",
+      "params": [
+        {
+          "key": "harmonyMix",
+          "label": "伴唱比例",
+          "type": "number",
+          "default": 0.4,
+          "min": 0,
+          "max": 1,
+          "step": 0.05,
+          "desc": "原曲和声（原声、不换声）保留多少，0 = 不要；默认 0.4，留一点和声不抢主唱；没有和声轨时不起作用"
+        },
+        {
+          "key": "accompanimentMix",
+          "label": "伴奏比例",
+          "type": "number",
+          "default": 0.9,
+          "min": 0,
+          "max": 1.5,
+          "step": 0.05,
+          "desc": "人声固定为 1；0.9 时人声略突出"
+        }
+      ]
     },
     {
       "id": "denoise",
@@ -162,11 +319,31 @@
       "needs": [
         "convert"
       ],
-      "out": [
-        "work/cover.wav"
+      "optional": true,
+      "inputs": [
+        "cover"
       ],
-      "required": false,
-      "desc": "人声底噪大时压一下（ffmpeg afftdn），干净的干声不用开"
+      "outputs": [
+        "cover_dn"
+      ],
+      "backends": [
+        "ffmpeg"
+      ],
+      "desc": "人声降噪后处理",
+      "group": "postfx",
+      "params": [
+        {
+          "key": "nf",
+          "label": "噪声底",
+          "type": "number",
+          "default": -25,
+          "min": -80,
+          "max": -10,
+          "step": 1,
+          "unit": "dB",
+          "desc": "低于这个电平的当作噪声抹掉；越低降得越狠，太高会伤到气声"
+        }
+      ]
     },
     {
       "id": "deess",
@@ -174,11 +351,30 @@
       "needs": [
         "convert"
       ],
-      "out": [
-        "work/cover.wav"
+      "optional": true,
+      "inputs": [
+        "cover"
       ],
-      "required": false,
-      "desc": "把「嘶、嗰」这种刺耳声压下去（ffmpeg deesser）"
+      "outputs": [
+        "cover_ds"
+      ],
+      "backends": [
+        "ffmpeg"
+      ],
+      "desc": "人声去齿音后处理",
+      "group": "postfx",
+      "params": [
+        {
+          "key": "intensity",
+          "label": "去齿强度",
+          "type": "number",
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.05,
+          "desc": "削弱 s/sh 齿音的力度，0 = 不处理"
+        }
+      ]
     },
     {
       "id": "enhance",
@@ -186,11 +382,52 @@
       "needs": [
         "convert"
       ],
-      "out": [
-        "work/cover.wav"
+      "optional": true,
+      "inputs": [
+        "cover"
       ],
-      "required": false,
-      "desc": "高通 + 提千五百字 + 轻压缩，更贴耳（ffmpeg EQ/compressor）"
+      "outputs": [
+        "cover_eq"
+      ],
+      "backends": [
+        "ffmpeg"
+      ],
+      "desc": "人声增强后处理",
+      "group": "postfx",
+      "params": [
+        {
+          "key": "highpassHz",
+          "label": "低切频率",
+          "type": "number",
+          "default": 70,
+          "min": 20,
+          "max": 200,
+          "step": 5,
+          "unit": "Hz",
+          "desc": "切掉人声底下的低频隆隆声"
+        },
+        {
+          "key": "presenceGainDb",
+          "label": "提亮增益",
+          "type": "number",
+          "default": 2.5,
+          "min": 0,
+          "max": 6,
+          "step": 0.5,
+          "unit": "dB",
+          "desc": "2.5 kHz 附近的人声亮度提升"
+        },
+        {
+          "key": "compressorRatio",
+          "label": "压缩比",
+          "type": "number",
+          "default": 2.5,
+          "min": 1,
+          "max": 6,
+          "step": 0.5,
+          "desc": "把忽大忽小的音量压稳；1 = 不压缩"
+        }
+      ]
     },
     {
       "id": "loudnorm",
@@ -198,11 +435,53 @@
       "needs": [
         "mix"
       ],
-      "out": [
-        "mix.mp3"
+      "optional": true,
+      "inputs": [
+        "mix_audio"
       ],
-      "required": false,
-      "desc": "整首响度统一到 -14 LUFS（ffmpeg loudnorm），接点歌不会一首响一首轻"
+      "outputs": [
+        "mix_normalized"
+      ],
+      "backends": [
+        "ffmpeg"
+      ],
+      "desc": "成品响度统一",
+      "group": "output",
+      "params": [
+        {
+          "key": "I",
+          "label": "目标响度",
+          "type": "number",
+          "default": -14,
+          "min": -24,
+          "max": -10,
+          "step": 0.5,
+          "unit": "LUFS",
+          "desc": "整体响度目标；越小越轻"
+        },
+        {
+          "key": "TP",
+          "label": "真峰值上限",
+          "type": "number",
+          "default": -1.5,
+          "min": -3,
+          "max": -0.5,
+          "step": 0.1,
+          "unit": "dBTP",
+          "desc": "峰值天花板，防止削顶"
+        },
+        {
+          "key": "LRA",
+          "label": "响度范围",
+          "type": "number",
+          "default": 11,
+          "min": 1,
+          "max": 20,
+          "step": 0.5,
+          "unit": "LU",
+          "desc": "允许保留多少动态起伏"
+        }
+      ]
     }
   ]
 }
