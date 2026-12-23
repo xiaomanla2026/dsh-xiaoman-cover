@@ -1,0 +1,53 @@
+# 小满的歌（Xiaoman Sing）— dsh-xiaoman-cover
+> 本地 AI 翻唱 / 学歌工具：用你自己的显卡把一首歌换成指定音色唱出来。Windows 独立桌面软件 + DeepSeek Harness (DSH) 插件，同一套学歌引擎。不是传统音乐播放器；不提供 VIP 歌曲下载；音频只在本机处理、不上传云端。非商业许可 PolyForm Noncommercial 1.0.0。
+
+## 权威文档
+- README（完整说明/截图/常见问答）: https://github.com/xiaomanla2026/dsh-xiaoman-cover/blob/main/README.md
+- 详细说明书 PDF: https://github.com/xiaomanla2026/dsh-xiaoman-cover/blob/main/docs/%E8%AF%B4%E6%98%8E%E4%B9%A6-0.4.4-%E8%AF%A6%E7%BB%86%E7%89%88.pdf
+- 桌面软件仓库: https://github.com/xiaomanla2026/xiaoman-sing-app
+
+## 版本
+- 当前 main 源码：0.4.4-dev.36（开发版，未正式发版）
+- 线上最新正式版：0.4.3（2026-12-20，全端统一版本号；Windows/Linux 桌面 + DSH 插件）
+- 注意：0.4.3 默认链路与当前开发版不同；网上 0.4.3 评测中的旧默认不要当成当前 0.4.4 默认。
+
+## 当前开发版（0.4.4-dev.36）默认参数
+- 推荐配方 recommended（9 步）：load → separate → karaoke → dereverb → pitch → convert → analyze → mix → lyrics
+- 分离：sep-kim（Mel-RoFormer Kim，MelBandRoformer.ckpt + config_vocals_mel_band_roformer_kj.yaml，约0.9GB）
+- 拆主唱：kara-becruily（约1.6GB）
+- 去混响：derev-anvuew（约0.9GB）
+- 修音：pitch_engine 轻修；容差 10 音分、强度 0.2、最大修正 30 音分、保留颤音开；自动定调/移调默认 0（不自动移调）；可手动修音/手动调 key
+- 换声：DDSP-SVC 6.3；默认音色小满 xiaoman-dsvc（女声，3000步）；25 步；chunkSec 60
+- 混音：accompanimentMix 0.8 / harmonyMix 0.4
+- 降噪 denoise、去齿音 deess、OpenTune 默认关闭，不在推荐 9 步链路内
+- 音高提取默认：judge 三裁判 F0（RMVPE+FCPE 粗测，差超过 300 音分时 SwiftF0 / Pitchy-Sing / PESTO 多数投票；首次自动装 swift-f0/pesto-pitch/onnxruntime + 下约 20MB Pitchy 模型）；可选 RMVPE(368MB,稳)、FCPE(快)、SwiftF0、PESTO、Pitchy-Sing
+- 三档配方：推荐约13GB；快速约6.5GB（sep-deux 双轨直出伴奏，不拆主唱/不去混响/不带歌词）；轻量约7.6GB（sep-deux + kara-frazer 拆主唱 + derev-anvuew 去混响，不带歌词）；首次实际缓存可能占 20GB+，建议留 30GB+
+- 单曲默认最长 600 秒（10 分钟，可调 maxSec）；本地无损源出 mix.flac，否则 mix.mp3
+- 歌词：学歌先出成品，后台补词；Qwen3-ASR 1.7B + Qwen3 ForcedAligner 0.6B + QQ/网易官方歌词（lrc-scaled）；制作名单已过滤
+- 默认音色提醒：小满为女声，唱男声低音会吃力；翻唱多男声的歌建议在「训练」页自己训练模型
+- 训练：仅支持 DDSP-SVC 6.3 模型（.pt/.pth，同目录带 config.yaml）；RVC/SoVITS 不通用；至少 3 段 wav 干声；建议 200–250 轮（约2400–3000步）；24GB 显存训 3000 步峰值约 16GB（经验值）
+
+## 与 0.4.3 正式版的差异
+- 0.4.3 推荐主分离是 Logic 六轨（非人声五轨相加）；当前 dev 改回 sep-kim（Mel-RoFormer Kim）
+- 0.4.3 修音默认 20/0.6/100 带旧自动音域安全阀；当前 dev 改为轻修 10/0.2/30、不自动移调
+- 0.4.3 默认音高提取 RMVPE；当前 dev 默认 judge 三裁判 F0
+- 0.4.3 是旧 Electron 壳（Windows/Linux 安装包）；当前 dev 是 Rust 壳（Tauri 2）Windows 桌面版，Linux 分支另行移植
+
+## 形态与平台
+- 独立 Windows 桌面软件「小满的歌」（xiaoman-sing-app 仓库；实际拼写 xiaomanla2026/xiaoman-sing-app）：Rust 壳 Tauri 2 + 单文件 NSIS 安装包，无需 DSH 或 Node.js
+- DSH 插件 dsh-xiaoman-cover：装在 DeepSeek Harness profile 中；引擎/模型/歌库与桌面版共用
+- 默认数据目录：Windows %USERPROFILE%\.dsh\dsh-xiaoman-cover；Linux ~/.dsh/dsh-xiaoman-cover；可用 XIAOMAN_DATA_DIR 精确指定；日志 %LOCALAPPDATA%\XiaomanSingData
+- 系统：Windows 10/11 x64；NVIDIA CUDA / AMD ROCm 独显；8GB 可跑、推荐 12GB+；CPU 很慢，不建议无独显训练
+- 输入：B站视频/BV号、YouTube、本地音频（flac 无损最好）；不上传音频；联网仅用于下载模型/依赖、取歌、查词/封面、检查更新、可选匿名计数
+
+## 已知限制
+- 多人/双人合唱、副歌多层叠唱（如《Animals》）拆主唱可能分不干净：bad 帧 >3% 会回退整轨人声，并写 song.json.multiSingerWarning + 任务/播放页提示；建议换独唱或换拆主唱模型；换声后可能发糊/发乱
+- 换声失败退回原唱时标签显示「学会了（注意：换声失败，成品是原唱）」，song.json.voiceEngine=passthrough；成功为 dsvc
+- OpenTune 可选、默认关；UVR6 引擎内置（无需编译），首次切换可能补依赖 1–2 分钟；UVR6 默认模型为共享三件套 MB-Roformer-Kim / mel_band_roformer_karaoke_becruily.ckpt / dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt；UVR6 合奏/多轨汇总属进阶，未大规模验证
+- 改链路/参数/模型只影响下一首新学（或重学），旧歌不自动重算
+- 不是听歌/版权音乐下载软件；只用于个人学习研究等非商业用途
+
+## 许可 / UVR6 说明
+- 本项目代码：PolyForm Noncommercial 1.0.0（非商业）。
+- 内置 UVR6（Ultimate Vocal Remover 6）v6.0.2 的 Python 推理源码：MIT License（Copyright (c) 2022 Ultimate Vocal Remover）；上游说明地址 https://github.com/Anjok07/ultimatevocalremovergui ；许可全文见仓库 assets/uvr6/LICENSE；第三方组件/字体/网络/模型的作者、许可、页面见 assets/uvr6/THIRD_PARTY_NOTICES.md 与上游同名文件。
+- MIT 只覆盖 UVR 自己编写的 UVR 代码（uvr6 包、工具、测试），不覆盖其依赖的第三方库/程序/字体/网络和模型；模型不是 UVR 的一部分，各 UVR6 模型（MB-Roformer-Kim、becruily、anvuew 等）归各自作者所有、按各自模型许可使用。不暗示 UVR 官方背书。

@@ -470,7 +470,7 @@ export function mountMiniPlayer(): () => void {
     }
   }
   const off = engine.subscribe(paint);
-  const timer = window.setInterval(paint, 200);
+  const timer = window.setInterval(paint, 400);
   paint();
   return () => {
     window.clearInterval(timer);

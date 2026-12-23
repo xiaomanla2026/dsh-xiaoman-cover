@@ -1,18 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { audioContentType, clampMaxSec, validRecipeChoice } from '../src/index';
 import { normalizeUvr6Ensemble } from '../src/recipe';
 import { readFileSync } from 'node:fs';
 import { CONTENTVEC_URLS, DDSP_SRC_URLS, NSF_URLS, RMVPE_URLS, RMVPE_ZIP_URLS, SEP_MODELS } from '../src/setup/constants';
 import { join } from 'node:path';
 
-describe('audioContentType：/audio 按扩展名给正确 MIME', () => {
-  it('flac / wav / mp3 三种都对（含大写扩展名）', () => {
-    expect(audioContentType('F:/songs/01/mix.flac')).toBe('audio/flac');
-    expect(audioContentType('F:\\songs\\01\\MIX.FLAC')).toBe('audio/flac');
-    expect(audioContentType('F:/songs/01/edit/dry.wav')).toBe('audio/wav');
-    expect(audioContentType('F:/songs/01/mix.mp3')).toBe('audio/mpeg');
-  });
-});
+// 2026-12-23 Batch 60：Batch32 薄插件化后，旧 full-TS 后端的 audioContentType / clampMaxSec / validRecipeChoice /
+// hostDenied 等导出已退役（对应的响应 Content-Type、maxSec 夹取、配方校验、宿主准入由 Rust 核心及宿主自己负责，
+// 有 cargo test 与 thin-e2e/实机覆盖）；本文件只保留新代码里仍存在、能直接跑的纯函数与货架常量断言。
 
 describe('normalizeUvr6Ensemble：合奏配置校验', () => {
   it('去重并保留合法标签与算法', () => {
@@ -32,40 +26,27 @@ describe('normalizeUvr6Ensemble：合奏配置校验', () => {
   });
 });
 
-
-describe('MSST 默认配方：不再用单输出模型走相减伴奏', () => {
-  const cat = JSON.parse(readFileSync(join(__dirname, '..', 'assets', 'catalog.json'), 'utf8')) as { recipes: Array<{ id: string; use: { separate: string } }> };
-  const use = (id: string) => cat.recipes.find((r) => r.id === id)!.use.separate;
-  it('推荐 = Logic 六轨；fast/light/custom = deux 直出双轨', () => {
-    expect(use('recommended')).toBe('logic-roformer');
-    expect(use('fast')).toBe('sep-deux');
-    expect(use('light')).toBe('sep-deux');
-    expect(use('custom')).toBe('sep-deux');
+describe('推荐配方当前默认（2026-12-23 定版）：推荐 = sep-kim；fast/light/custom = sep-deux', () => {
+  const cat = JSON.parse(readFileSync(join(__dirname, '..', 'assets', 'catalog.json'), 'utf8')) as {
+    recipes: Array<{ id: string; use: { separate: string; svc?: { step?: number; chunkSec?: number }; steps?: Array<{ id: string }> } }>;
+  };
+  const recipe = (id: string) => cat.recipes.find((r) => r.id === id)!;
+  it('推荐用 Kim Mel-RoFormer，其余用 deux 双轨直出伴奏', () => {
+    expect(recipe('recommended').use.separate).toBe('sep-kim');
+    expect(recipe('fast').use.separate).toBe('sep-deux');
+    expect(recipe('light').use.separate).toBe('sep-deux');
+    expect(recipe('custom').use.separate).toBe('sep-deux');
+  });
+  it('推荐配方 9 步、25 步换声 / chunkSec 60、不含 denoise/deess', () => {
+    const u = recipe('recommended').use;
+    expect(u.svc).toEqual({ chunkSec: 60, step: 25 });
+    const ids = (u.steps ?? []).map((s) => s.id);
+    expect(ids).toEqual(['load', 'separate', 'karaoke', 'dereverb', 'pitch', 'convert', 'analyze', 'mix', 'lyrics']);
+    expect(ids).not.toContain('denoise');
+    expect(ids).not.toContain('deess');
+    expect(ids).not.toContain('opentune');
   });
 });
-
-
-describe('配置白名单校验（maxSec / 配方）', () => {
-  it('maxSec 拒绝 Infinity/NaN/负数，并把过大值夹到 7200', () => {
-    expect(clampMaxSec(Infinity)).toBe(600);
-    expect(clampMaxSec(NaN)).toBe(600);
-    expect(clampMaxSec(-5)).toBe(600);
-    expect(clampMaxSec(1e309)).toBe(600);
-    expect(clampMaxSec(99999)).toBe(7200);
-    expect(clampMaxSec(300)).toBe(300);
-    expect(clampMaxSec(1)).toBe(10);
-  });
-  it('配方只允许 known id；custom 必须是对象', () => {
-    expect(validRecipeChoice({ id: 'recommended' })).toBe(true);
-    expect(validRecipeChoice({ id: 'light' })).toBe(true);
-    expect(validRecipeChoice({ id: 'custom', custom: { separate: 'sep-deux' } })).toBe(true);
-    expect(validRecipeChoice({ id: 'custom' })).toBe(false);
-    expect(validRecipeChoice({ id: 'custom', custom: [] })).toBe(false);
-    expect(validRecipeChoice({ id: 'nope' })).toBe(false);
-    expect(validRecipeChoice(null)).toBe(false);
-  });
-});
-
 
 describe('国内无代理下载源（首源必须国内可达）', () => {
   it('ContentVec / DDSP / NSF / RMVPE / Kim 配置首源不依赖被墙外站', () => {

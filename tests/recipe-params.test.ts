@@ -38,7 +38,7 @@ describe('步骤参数 schema（M0）', () => {
       }
     }
     const pitch = Object.fromEntries(STEP_SCHEMA_BY_ID.pitch.params.map((p) => [p.key, p.default]));
-    expect(pitch).toMatchObject({ toleranceCents: 20, strength: 0.6, maxCorrectionCents: 100, preserveVibrato: true });
+    expect(pitch).toMatchObject({ toleranceCents: 10, strength: 0.2, maxCorrectionCents: 30, preserveVibrato: true });
   });
 });
 

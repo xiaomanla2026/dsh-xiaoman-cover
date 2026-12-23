@@ -32,6 +32,12 @@ export interface JobNode {
 }
 
 export interface Job {
+  /** 2026-12-24：任务来源（QQ 群/私聊点歌时由点歌插件写入 job.origin）；普通学歌没有。桌面主页据此提示「哪个群递交的、要翻唱哪首歌」 */
+  origin?: { via?: string; groupId?: string; groupName?: string; userId?: string; nick?: string };
+  /** 2026-12-22：任务类型；缺省=学歌，'resing'=修音页的整首重唱（后台任务） */
+  kind?: string;
+  /** resing 任务（kind='resing'）：真正对应的歌曲 id（任务 id 是 resing::<歌曲id>） */
+  songId?: string;
   id: string;
   bvid: string;
   page: number;
@@ -49,6 +55,8 @@ export interface Job {
   /** 0..1 */
   progress: number;
   reason?: string;
+  /** 2026-12-23 Batch 52：多人/双人合唱提示（拆主唱没分干净）→ 任务卡显示完整建议 */
+  warning?: string;
   /** play it right away once learned */
   autoplay: boolean;
   /** which DSH session asked for it: when done (or failed), tell her in that session */
@@ -132,6 +140,13 @@ const STEPS: Array<{ step: string; label: string; weight: number }> = [
   { step: 'lyrics', label: '对歌词（成品已出来）', weight: 4 },
 ];
 const TOTAL = STEPS.reduce((s, x) => s + x.weight, 0);
+
+/** 取歌这一步按来源显示：本地文件 / YouTube / B 站（默认）。 */
+export function fetchStepLabel(job?: { file?: string; ytId?: string }): string {
+  if (job?.file) return '读取本地音源';
+  if (job?.ytId) return '去 YouTube 取这首歌';
+  return STEPS[0].label;
+}
 const LEARN_TIMEOUT_MS = 25 * 60_000;
 
 /** 2026-12-03: PolarFormer+PoPE once grew to 44 GB and froze Windows; never let a learn child do that again. Cap at 60% of physical RAM, clamped to 6-24 GB. */
@@ -172,20 +187,37 @@ function killTree(child: ChildProcess): void {
 const KEEP_FINISHED = 30;
 
 /** one line of prepare.py → overall progress and the next step's name; unknown lines return null */
-export function stepProgress(line: { step?: string; state?: string }): { progress: number; label: string } | null {
+export function stepProgress(line: { step?: string; state?: string }, job?: { file?: string; ytId?: string }): { progress: number; label: string } | null {
   const at = STEPS.findIndex((s) => s.step === line.step);
   if (at < 0 || !line.state) return null;
   const passed = STEPS.slice(0, at).reduce((sum, s) => sum + s.weight, 0);
   const finished = line.state === 'done' || line.state === 'cached' || line.state === 'skipped' || line.state === 'report';
   return {
     progress: (passed + (finished ? STEPS[at].weight : STEPS[at].weight * 0.15)) / TOTAL,
-    label: finished ? STEPS[at + 1]?.label ?? '收尾' : STEPS[at].label,
+    label: finished ? STEPS[at + 1]?.label ?? '收尾' : (at === 0 ? fetchStepLabel(job) : STEPS[at].label),
   };
 }
 
 /** 2026-12-20：学歌分步缓存（work/）默认保留策略：最近 3 首，总占用上限 5GB。 */
-export const WORK_CACHE_KEEP = 3;
+/** 2026-12-22（哥哥）：中间产物只保留最新 1 首的完整版（供不满意时修音/单节点重跑）；更早的歌只留成品、歌词、封面、伴奏、干声（见 slimOldSongs）。 */
+export const WORK_CACHE_KEEP = 1;
 export const WORK_CACHE_MAX_BYTES = 5 * 1024 ** 3;
+
+/** 单个文件或目录的字节数（不跟着 junction/符号链接跑，读不到算 0）。 */
+function pathBytes(p: string): number {
+  try {
+    const st = statSync(p);
+    return st.isFile() ? st.size : dirBytes(p);
+  } catch { return 0; }
+}
+
+/** 2026-12-22：“学成时间”用于排序最新一首——优先用成品 mix.* 的 mtime；补歌词只会改 song.json，不该因此把旧歌当成最新。 */
+function learnedAtMs(songsDir: string, id: string, workDir: string): number {
+  for (const name of ['mix.flac', 'mix.mp3', 'mix.wav', 'mix.m4a']) {
+    try { const st = statSync(join(songsDir, id, name)); if (st.isFile()) return st.mtimeMs; } catch { /* 没有这个格式 */ }
+  }
+  try { return statSync(join(songsDir, id, 'song.json')).mtimeMs; } catch { try { return statSync(workDir).mtimeMs; } catch { return 0; } }
+}
 
 function dirBytes(dir: string): number {
   let total = 0;
@@ -242,16 +274,21 @@ export function pruneWorkCache(songsDir: string, keep = WORK_CACHE_KEEP, protect
   try {
     names = readdirSync(songsDir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name);
   } catch { return removed; }
+  const guarded = new Set(protect);
   const withWork: Array<{ id: string; mtime: number; bytes: number }> = [];
   for (const id of names) {
     const work = join(songsDir, id, 'work');
     if (!existsSync(work)) continue;
-    let mtime = 0;
-    try { mtime = statSync(join(songsDir, id, 'song.json')).mtimeMs; } catch { try { mtime = statSync(work).mtimeMs; } catch { mtime = 0; } }
-    withWork.push({ id, mtime, bytes: dirBytes(work) });
+    const dir = join(songsDir, id);
+    // 2026-12-22：只有成品歌（有 song.json 或 mix.*）才参与“最新 keep 首”的保留；取消/失败留下的半成品目录的 work 直接清掉（否则会顶掉成品歌的名额）
+    const isSong = existsSync(join(dir, 'song.json')) || ['mix.flac', 'mix.mp3', 'mix.wav', 'mix.m4a'].some((n) => existsSync(join(dir, n)));
+    if (!isSong) {
+      if (!guarded.has(id)) { try { rmSync(work, { recursive: true, force: true }); removed.push(id); } catch { /* 删不掉就留着 */ } }
+      continue;
+    }
+    withWork.push({ id, mtime: learnedAtMs(songsDir, id, work), bytes: dirBytes(work) });
   }
   withWork.sort((a, b) => b.mtime - a.mtime);
-  const guarded = new Set(protect);
   let keptCount = 0;
   let keptBytes = 0;
   for (const item of withWork) {
@@ -263,6 +300,63 @@ export function pruneWorkCache(songsDir: string, keep = WORK_CACHE_KEEP, protect
     try { rmSync(join(songsDir, item.id, 'work'), { recursive: true, force: true }); removed.push(item.id); } catch { /* 清不掉就算了 */ }
   }
   return removed;
+}
+
+/** 2026-12-22（哥哥）：旧歌瘦身时 edit/ 里只留这两样：伴奏 inst.mp3、干声 dry.flac（原文件不转码：无损仍无损、MP3 仍 MP3）。 */
+export const EDIT_KEEP_WHEN_SLIMMED = ['inst.mp3', 'dry.flac'];
+
+export interface SlimOldSongsResult {
+  freedBytes: number;
+  slimmed: Array<{ id: string; freedBytes: number; removed: string[] }>;
+}
+
+/**
+ * 2026-12-22（哥哥）：中间产物只保留最新 keep(=1) 首的完整版（work/ + edit/ 全部，供修音和单节点重跑）；
+ * 更早的成品歌：删掉 work/ 和 edit/ 里除“伴奏 inst.mp3、干声 dry.flac”之外的文件（频谱 png、orig/vocals/lead/back mp3、plan/raw npy、edit.json 等）；
+ * 顶层只留原来的成品（mix.* 原格式）、歌词/元数据（song.json、recipe.json、workflow-run.json）、封面（cover.*）、原曲（original.*）——这些都是小文件，不动。
+ * 排序按成品 mix.* 的 mtime（learnedAtMs）降序；protect 里的歌（正在学/排队/正在重跑）一律不动；没有成品/元数据的半成品目录不动。
+ */
+export function slimOldSongs(songsDir: string, keep = WORK_CACHE_KEEP, protect: string[] = []): SlimOldSongsResult {
+  const out: SlimOldSongsResult = { freedBytes: 0, slimmed: [] };
+  const guarded = new Set(protect);
+  let names: string[] = [];
+  try { names = readdirSync(songsDir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name); } catch { return out; }
+  const songs: Array<{ id: string; mtime: number }> = [];
+  for (const id of names) {
+    const dir = join(songsDir, id);
+    const hasSong = existsSync(join(dir, 'song.json'));
+    const hasMix = ['mix.flac', 'mix.mp3', 'mix.wav', 'mix.m4a'].some((n) => existsSync(join(dir, n)));
+    if (!hasSong && !hasMix) continue;
+    songs.push({ id, mtime: learnedAtMs(songsDir, id, join(dir, 'work')) });
+  }
+  songs.sort((a, b) => b.mtime - a.mtime);
+  const keepEdit = new Set(EDIT_KEEP_WHEN_SLIMMED);
+  let kept = 0;
+  for (const item of songs) {
+    if (guarded.has(item.id)) continue; // 正在学/排队/重跑的歌不动
+    if (kept < keep) { kept++; continue; } // 最新的 keep 首保持完整
+    const dir = join(songsDir, item.id);
+    const removed: string[] = [];
+    let freed = 0;
+    const edit = join(dir, 'edit');
+    if (existsSync(edit)) {
+      let entries: Array<{ name: string; isFile(): boolean }> = [];
+      try { entries = readdirSync(edit, { withFileTypes: true }); } catch { entries = []; }
+      for (const e of entries) {
+        if (e.isFile() && keepEdit.has(e.name)) continue; // 只留伴奏和干声
+        const target = join(edit, e.name);
+        const bytes = pathBytes(target);
+        try { rmSync(target, { recursive: true, force: true }); removed.push('edit/' + e.name); freed += bytes; } catch { /* 删不掉就留着 */ }
+      }
+    }
+    const work = join(dir, 'work');
+    if (existsSync(work)) {
+      const bytes = dirBytes(work);
+      try { rmSync(work, { recursive: true, force: true }); removed.push('work/'); freed += bytes; } catch { /* 删不掉就留着 */ }
+    }
+    if (removed.length) { out.slimmed.push({ id: item.id, freedBytes: freed, removed }); out.freedBytes += freed; }
+  }
+  return out;
 }
 
 type JobLine = { step?: string; state?: string; reason?: string; sec?: number; steps?: unknown };
@@ -454,7 +548,7 @@ export class Learner {
     const job = this.jobs.find((j) => j.state === 'queued');
     if (!job) return;
     this.busy = true;
-    this.patch(job, { state: 'running', startedAt: Date.now(), label: job.rerun ? `重跑「${job.rerun.step}」…` : STEPS[0].label, progress: 0, reason: undefined });
+    this.patch(job, { state: 'running', startedAt: Date.now(), label: job.rerun ? `重跑「${job.rerun.step}」…` : fetchStepLabel(job), progress: 0, reason: undefined });
     try {
       await this.work(job);
       // 2026-12-20：成品如果是原唱（换声失败退化 passthrough / 没带引擎），别只报「学会了」——把提示写进进度标签，用户一眼能看到
@@ -516,7 +610,8 @@ export class Learner {
       '--max-sec', '99999', ...(rr.step === 'lyrics' ? [] : ['--no-lyrics']), '--out-format', outFormat, '--key', String(Number(song.keyShift ?? 0) || 0), '--from', rr.step];
     await this.runPrepare(job, rt.python, args, rt.env);
     if (!existsSync(songFile) || (!existsSync(join(dir, 'mix.mp3')) && !existsSync(join(dir, 'mix.flac')))) throw new Error('重跑完了却没有生成歌曲文件');
-    try { pruneWorkCache(this.options.songsDir, 3, this.rerunProtected()); } catch { /* 清缓存失败不影响结果 */ }
+    try { pruneWorkCache(this.options.songsDir, WORK_CACHE_KEEP, this.rerunProtected()); } catch { /* 清缓存失败不影响结果 */ }
+    try { slimOldSongs(this.options.songsDir, WORK_CACHE_KEEP, this.rerunProtected()); } catch { /* 旧歌瘦身失败不影响结果 */ }
   }
 
   private async work(job: Job): Promise<void> {
@@ -613,8 +708,9 @@ export class Learner {
       lyr.on('exit', (code) => { try { appendFileSync(logPath, new Date().toISOString() + ' exit ' + String(code) + '\n'); } catch { /* 同上 */ } });
       lyr.unref();
     } catch (e) { try { appendFileSync(join(this.options.songsDir, '..', 'lyrics-spawn.log'), new Date().toISOString() + ' spawn threw ' + String(e) + ' script=' + this.options.script + '\n'); } catch { /* 同上 */ } }
-    // M4-2：学完保留 work 分步缓存供单节点重跑，只留最近 3 首
-    try { pruneWorkCache(this.options.songsDir, 3, this.rerunProtected()); } catch { /* 清缓存失败不影响学歌 */ }
+    // M4-2 / 2026-12-22：学完只留最新 1 首的完整中间产物（work/ + edit/ 全，供修音/单节点重跑）；更早的歌只留成品、歌词、封面、伴奏、干声
+    try { pruneWorkCache(this.options.songsDir, WORK_CACHE_KEEP, this.rerunProtected()); } catch { /* 清缓存失败不影响学歌 */ }
+    try { slimOldSongs(this.options.songsDir, WORK_CACHE_KEEP, this.rerunProtected()); } catch { /* 旧歌瘦身失败不影响学歌 */ }
   }
 
   /** 打开一首歌发现没有歌词：后台补一次（独立步骤，不算学歌完成；已经在补就不重复） */
@@ -689,7 +785,7 @@ export class Learner {
             // M4-1：节点运行态（chain 初始化、start/done/cached/skipped/failed、error 归因）
             const nextNodes = applyJobEvent(job.nodes, line);
             if (nextNodes !== job.nodes) this.patch(job, { nodes: nextNodes });
-            const p = stepProgress(line);
+            const p = stepProgress(line, job);
             if (p) this.patch(job, p);
             // once the result (mix) is out, lyrics no longer matter: give out the "learned" perception first; lyrics only fill in the word PV
             if (line.step === 'mix' && line.state === 'done') this.patch(job, { label: '成品出来了，正在补歌词', progress: 0.99 });

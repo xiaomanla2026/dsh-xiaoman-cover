@@ -53,7 +53,9 @@ def run(ctx, spec=None) -> dict:
         if len(y) < n:
             y = np.pad(y, ((0, n - len(y)), (0, 0)))
         sf.write(str(inst_path), y[:n], p.SR, subtype="PCM_16")
-    elif len(stems) >= 2:
+    elif stems:
+        # 2026-12-23 Batch 48：只要有直出的非人声轨（哪怕只有 1 条 Instrumental/other）就优先用它作伴奏；
+        # 之前要求 >=2（只有六轨那种多伴奏轨才用），双轨直出模型的单条伴奏被丢掉、退回 mix−vocals 相减。
         acc = None
         for path in stems:
             y, _ = sf.read(str(path), dtype="float32")
@@ -68,7 +70,7 @@ def run(ctx, spec=None) -> dict:
         sf.write(str(inst_path), mix[:n] - voc[:n], p.SR, subtype="PCM_16")
     ctx.state["inst_path"] = inst_path
     if cfg.get("keepEdit", True):
-        p.keep_edit(work, out, key, scores)
+        p.keep_edit(work, out, key, scores, f0_transposed=bool(ctx.state.get("f0_transposed")))
     if p.backing_shift(key):
         p.shift_backing(inst_path, p.backing_shift(key))
     if back_path.exists():
@@ -78,7 +80,7 @@ def run(ctx, spec=None) -> dict:
     # 2026-12-20 工作流：mix 节点自己的参数优先，其次旧 cfg 扁平键，最后原默认值
     mp = step_params(ctx, "mix")
     harmony = float(mp["harmonyMix"]) if "harmonyMix" in mp else float(cfg.get("harmonyMix", 0.4 if back_path.exists() else 0.0))
-    accomp = float(mp["accompanimentMix"]) if "accompanimentMix" in mp else float(cfg.get("accompanimentMix", 0.9))
+    accomp = float(mp["accompanimentMix"]) if "accompanimentMix" in mp else float(cfg.get("accompanimentMix", 0.8))
     out_format = "flac" if getattr(a, "out_format", "mp3") == "flac" else "mp3"
     mix_name = f"mix.{out_format}"
     p.mix_song(cv_path, inst_path, back_path, out / mix_name, harmony, out_format, accomp)

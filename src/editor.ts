@@ -134,7 +134,10 @@ export type EditOp =
 export const editDir = (songDir: string) => join(songDir, 'edit');
 
 export async function hasEdit(songDir: string): Promise<boolean> {
-  return stat(join(editDir(songDir), 'dry.flac')).then((s) => s.isFile(), () => false);
+  // 2026-12-22：完整修音要 dry.flac + edit.json；旧歌瘦身后 edit/ 里只剩 dry.flac、inst.mp3，不算可修音（提示重学）
+  const dry = await stat(join(editDir(songDir), 'dry.flac')).then((s) => s.isFile(), () => false);
+  if (!dry) return false;
+  return stat(join(editDir(songDir), 'edit.json')).then((s) => s.isFile(), () => false);
 }
 
 export async function readEditState(songDir: string): Promise<EditState> {

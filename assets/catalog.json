@@ -32,7 +32,7 @@
       "license": "UVR 社区模型（TRvlvr/model_repo）",
       "note": "UVR6",
       "uvrDir": "MDX_Net_Models",
-      "desc": "UVR6 拆主唱 · MDX-Net · 默认方法 mdx。这个模型把主唱放在 Instrumental、伴唱放在 Vocals，插件已按此映射。",
+      "desc": "UVR6 拆主唱 · MDX-Net · 默认方法 mdx。输出 Vocals=主唱、Instrumental=伴唱（与 UVR-MDX-NET Karaoke 1/2 等实测一致，插件按此映射）。",
       "files": [
         {
           "name": "UVR_MDXNET_KARA.onnx",
@@ -78,7 +78,7 @@
       "license": "裁判各按原许可（MIT / LGPL-3.0 / CC BY-NC 4.0）",
       "note": "pitch",
       "files": [],
-      "desc": "默认 RMVPE；只有 RMVPE 与 FCPE 差 >300 音分时才让三位裁判（SwiftF0、Pitchy-Sing、PESTO）投票，多数选谁就用谁；裁判自己的音高不进结果。首次选用会自动装依赖并下约 20MB 模型。"
+      "desc": "【默认】三裁判 F0：先 RMVPE + FCPE 粗测，差 >300 音分时才让 SwiftF0、Pitchy-Sing、PESTO 三位裁判投票，多数选谁就用谁；裁判自己的音高不进结果。首次用自动装依赖并下约 20MB 模型。"
     },
     {
       "id": "rmvpe",
@@ -87,7 +87,7 @@
       "license": "MIT（RVC 权重带研究用途条款）",
       "note": "pitch",
       "files": [],
-      "desc": "【推荐默认】换声时读她唱的音高。整体最稳、八度错少；已修复部分歌的高音破音。一键准备会下 368MB 模型。"
+      "desc": "【可选 · 稳】RMVPE 换声时读她唱的音高。整体最稳、八度错少；已修复部分歌的高音破音。一键准备会下 368MB 模型。"
     },
     {
       "id": "fcpe",
@@ -270,7 +270,7 @@
         {
           "name": "dereverb_mel_band_roformer_anvuew.yaml",
           "size": 1846,
-          "sha256": "efcff19522db5bbd9c9bab78ea336cc4adeb766743f7b80ef1f6baf4232f24ee",
+          "sha256": "66963a9d60756076506a230b4e503c553a3beb7b4e9a10e6bcc73dee9dbd4866",
           "sources": [
             "{mirror}/derev-anvuew/dereverb_mel_band_roformer_anvuew.yaml",
             "https://hf-mirror.com/anvuew/dereverb_mel_band_roformer/resolve/main/dereverb_mel_band_roformer_anvuew.yaml",
@@ -3062,9 +3062,9 @@
     {
       "id": "recommended",
       "name": "推荐",
-      "note": "质量最好，推荐：Logic 六轨分离（非人声各轨相加成伴奏，不靠相减）+ becruily 拆主唱 + anvuew 去混响。",
+      "note": "质量最好，推荐：Kim 人声分离（Mel-RoFormer）+ becruily 拆主唱 + anvuew 去混响 + 听词；默认轻修（容差10/强度0.2/最大修正30）、不自动移调；换声 25 步；降噪/去齿音默认关；音高提取默认三裁判 F0。",
       "use": {
-        "separate": "logic-roformer",
+        "separate": "sep-kim",
         "karaoke": "kara-becruily",
         "dereverb": "derev-anvuew",
         "lyrics": "whisper-large-v3",
@@ -3072,7 +3072,7 @@
         "opentune": false,
         "svc": {
           "chunkSec": 60,
-          "step": 50
+          "step": 25
         },
         "steps": [
           {
@@ -3092,12 +3092,6 @@
           },
           {
             "id": "convert"
-          },
-          {
-            "id": "denoise"
-          },
-          {
-            "id": "deess"
           },
           {
             "id": "analyze"

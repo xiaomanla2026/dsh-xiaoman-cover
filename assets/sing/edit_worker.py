@@ -37,6 +37,24 @@ import soundfile as sf
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import prepare as P  # noqa: E402  SR, backing_shift, shift_backing, mix_song, mouth_of
+import song_store  # noqa: E402
+
+
+# 2026-12-22 Batch 14：ffmpeg 绝对路径兜底——某些启动路径下 worker 进程的 PATH 没带 <home>/engine/bin，
+# save 在换声完成后的混音一步调用 ffmpeg 子进程会抛 FileNotFoundError: [WinError 2] 系统找不到指定的文件（成品没写盘）。
+def _ffmpeg_exe() -> str:
+    home = os.environ.get("XIAOMAN_SING_HOME") or ""
+    cand = os.path.join(home, "engine", "bin", "ffmpeg.exe") if home else ""
+    if cand and os.path.isfile(cand):
+        try:
+            os.environ["PATH"] = os.path.dirname(cand) + os.pathsep + os.environ.get("PATH", "")
+        except Exception:
+            pass
+        return cand
+    return shutil.which("ffmpeg") or "ffmpeg"
+
+
+FFMPEG = _ffmpeg_exe()
 
 SR16 = 16000
 HOP = 160            # 10 ms
@@ -55,7 +73,30 @@ def log(*a) -> None:
 
 
 def f0_of(b64: str) -> np.ndarray:
-    return np.frombuffer(base64.b64decode(b64), dtype=np.float32).astype(np.float64)
+    """2026-12-22 Batch 25：兼容两种传法——裸 float32 数组的 base64（前端 encode(Float32Array)，正常路径），
+    或整个 .npy 文件（\np.save）的 base64（以前会把 128 字节头当成 32 个垃圾帧 → 音高整体错位 0.32 s）。"""
+    raw = base64.b64decode(b64)
+    if raw[:6] == b"\x93NUMPY":
+        import io as _io
+        arr = np.load(_io.BytesIO(raw), allow_pickle=False)
+        if getattr(arr, "ndim", 1) != 1:
+            raise ValueError("f0 计划必须是一维数组")
+        return arr.astype(np.float64)
+    return np.frombuffer(raw, dtype=np.float32).astype(np.float64)
+
+
+def checked_f0(d: Path, b64: str) -> np.ndarray:
+    """解码 f0 并校验帧数 == edit/raw.npy 的帧数（帧不对 → 拒绝，不让人声音高错位后还继续重唱）。"""
+    f0 = f0_of(b64)
+    rp = d / "raw.npy"
+    if rp.exists():
+        try:
+            n_exp = int(np.load(rp, mmap_mode="r").size)
+        except Exception:
+            n_exp = 0
+        if n_exp > 0 and int(f0.size) != n_exp:
+            raise ValueError(f"f0 帧数不对：应为 {n_exp} 帧，收到 {int(f0.size)} 帧（人声音高会错位，已拒绝）")
+    return f0
 
 
 def wav_bytes(y: np.ndarray, sr: int) -> bytes:
@@ -188,15 +229,30 @@ def load44(path: Path) -> np.ndarray:
     return y
 
 
+def _acc_sig(d: Path, hm: float, am: float) -> str:
+    # 2026-12-23 Batch 46：缓存签名包含比例 + inst.mp3/back.mp3 的 mtime/size（重混/重学/删除和声后素材变了要重算，之前 accomp*.mp3 一直用旧的）。
+    parts = []
+    for n in ("inst.mp3", "back.mp3"):
+        p = d / n
+        try:
+            st = p.stat()
+            parts.append(f"{n}:{st.st_size}:{st.st_mtime_ns}")
+        except OSError:
+            parts.append(f"{n}:missing")
+    raw = f"{hm:.3f}|{am:.3f}|" + "|".join(parts)
+    import hashlib
+    return hashlib.md5(raw.encode("utf-8")).hexdigest()[:10]
+
+
 def _get_acc(d: Path, bs: int, key: int) -> np.ndarray:
-    # same mix levels as prepare.mix_song (recipe.json harmonyMix/accompanimentMix)
-    hm, am = 0.6, 0.9
+    # same mix levels as prepare.mix_song (recipe.json harmonyMix/accompanimentMix; 2026-12-23 默认与学歌一致 0.4 / 0.8)
+    hm, am = 0.4, 0.8
     try:
         rc = json.loads((d.parent / "recipe.json").read_text(encoding="utf-8"))
-        hm, am = float(rc.get("harmonyMix", 0.6)), float(rc.get("accompanimentMix", 0.9))
+        hm, am = float(rc.get("harmonyMix", 0.4)), float(rc.get("accompanimentMix", 0.8))
     except Exception:
         pass
-    k = ("acc", str(d), bs, round(hm, 3), round(am, 3))
+    k = ("acc", str(d), bs, round(hm, 3), round(am, 3), _acc_sig(d, hm, am))
     if k not in _cache:
         inst = load44(d / "inst.mp3") * am
         if (d / "back.mp3").exists() and hm > 0.02:
@@ -214,13 +270,25 @@ def _get_acc(d: Path, bs: int, key: int) -> np.ndarray:
 
 def accomp(d: Path, key: int) -> dict:
     bs = P.backing_shift(int(key))
-    out = d / f"accomp{bs:+d}.mp3"
+    try:
+        rc = json.loads((d.parent / "recipe.json").read_text(encoding="utf-8"))
+        hm, am = float(rc.get("harmonyMix", 0.4)), float(rc.get("accompanimentMix", 0.8))
+    except Exception:
+        hm, am = 0.4, 0.8
+    sig = _acc_sig(d, hm, am)
+    out = d / f"accomp{bs:+d}-{sig}.mp3"
     if not out.exists():
         y = _get_acc(d, bs, key)
-        tmp = d / f"accomp{bs:+d}.tmp.wav"
+        tmp = d / f"accomp{bs:+d}-{sig}.tmp.wav"
         sf.write(tmp, np.clip(y, -1, 1), P.SR, subtype="PCM_16")
-        P.run(["ffmpeg", "-v", "error", "-y", "-i", str(tmp), "-c:a", "libmp3lame", "-q:a", "3", str(out)])
+        P.run([FFMPEG, "-v", "error", "-y", "-i", str(tmp), "-c:a", "libmp3lame", "-q:a", "3", str(out)])
         tmp.unlink(missing_ok=True)
+        for old in d.glob(f"accomp{bs:+d}*.mp3"):
+            if old != out:
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
     return {"file": str(out), "shift": bs}
 
 
@@ -236,6 +304,18 @@ def phrase(d: Path, cfg_path: str, start: float, end: float, f0: np.ndarray, key
     t = time.time()
     voc, sr = render(cfg, y[int(a * SR16):int(b * SR16)], f0[int(a * 100):int(b * 100)], key)
     voc = to44(voc, sr)
+    # 2026-12-22 Batch 25：试听片段也走学歌/保存重唱同一套 postfx（afftdn 降噪 / deesser 去齿音 / 可选 enhance），音色一致
+    try:
+        _pw = Path(tempfile.mkdtemp(prefix="singinglab-phrase-"))
+        try:
+            _pc = _pw / "cover.wav"
+            sf.write(_pc, voc, P.SR, subtype="PCM_16")
+            _postfx(_pc, cfg, _pw)
+            voc, _ = sf.read(_pc, dtype="float32", always_2d=False)
+        finally:
+            shutil.rmtree(_pw, ignore_errors=True)
+    except Exception as _err:  # noqa: BLE001
+        log("[phrase] postfx 跳过：" + str(_err)[:160])
     took = time.time() - t
     active = voc[np.abs(voc) > 0.01]
     if len(active):
@@ -267,6 +347,29 @@ def warm(d: Path, cfg_path: str, key: int) -> dict:
     return {}
 
 
+def _postfx(cover: Path, cfg: dict, work: Path) -> None:
+    """2026-12-22 Batch 17：与学歌 stages/postfx 相同的换声后处理（按 recipe.steps 里启用的 denoise / deess / enhance 顺序过 ffmpeg 滤镜，原地改写）。
+    学歌成品是换声直出 → afftdn 降噪(nf=-25) → deesser 去齿音(i=0.5) → 再混音；修音页 save 之前没有这一步，直出齿音毛、听着飘/像跑调。参数默认值与 stages/postfx.py 一致。"""
+    steps = [x for x in (cfg.get("steps") or []) if isinstance(x, dict)]
+    for st in steps:
+        sid = st.get("id")
+        sp = st.get("params") or {}
+        if sid == "denoise":
+            nf = float(sp.get("nf", cfg.get("denoiseNf", -25)))
+            af, name = f"afftdn=nf={nf:g}", "cv.dn.wav"
+        elif sid == "deess":
+            it = float(sp.get("intensity", cfg.get("deessIntensity", 0.5)))
+            af, name = f"deesser=i={it:g}", "cv.ds.wav"
+        elif sid == "enhance":
+            hp = float(sp.get("highpassHz", 70)); pg = float(sp.get("presenceGainDb", 2.5)); cr = float(sp.get("compressorRatio", 2.5))
+            af, name = f"highpass=f={hp:g},equalizer=f=2500:t=q:w=1.2:g={pg:g},acompressor=threshold=-20dB:ratio={cr:g}:attack=15:release=120:makeup=2", "cv.eq.wav"
+        else:
+            continue
+        tmp = work / name
+        P.run([FFMPEG, "-v", "error", "-y", "-i", str(cover), "-af", af, str(tmp)])
+        tmp.replace(cover)
+
+
 def save(d: Path, cfg_path: str, f0: np.ndarray, key: int) -> dict:
     """Re-convert the whole song and mix it with the same accompaniment used for previews (already transposed, harmony mixed at learning volume).
     Intermediate files go to the local temp dir: song libraries often live on Windows drives (slow inside WSL)"""
@@ -279,6 +382,7 @@ def save(d: Path, cfg_path: str, f0: np.ndarray, key: int) -> dict:
     try:
         cover = work / "cover.wav"
         sf.write(cover, voc, sr, subtype="PCM_16")
+        _postfx(cover, cfg, work)  # Batch 17：降噪/去齿音/增强（同学歌成品），再混音
         acc = work / "acc.wav"
         sf.write(acc, np.clip(_get_acc(d, P.backing_shift(int(key)), key), -1, 1), P.SR, subtype="PCM_16")
         song_p = song_dir / "song.json"
@@ -289,7 +393,13 @@ def save(d: Path, cfg_path: str, f0: np.ndarray, key: int) -> dict:
         graph = ("[0:a]aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo[v];"
                  "[v][1:a]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]")  # same loudness/limiter as prepare.mix_song; accomp track already has recipe levels
         codec = (["-c:a", "flac", "-ar", "44100", "-sample_fmt", "s16"] if fmt == "flac" else ["-c:a", "libmp3lame", "-q:a", "2"])
-        P.run(["ffmpeg", "-v", "error", "-y", "-i", str(cover), "-i", str(acc), "-filter_complex", graph, "-map", "[m]", *codec, str(tmp)])
+        # 2026-12-22 Batch 25：与学歌 mix_song 一样裁尾（原曲结尾常带几秒留白/淡出；只保留真实结尾 + 0.35 s）
+        try:
+            _tail = float(P._last_sound_sec([cover, acc])) + 0.35
+        except Exception:
+            _tail = 0.0
+        _tail_args = ["-t", f"{_tail:.3f}"] if _tail > 1.0 else []
+        P.run([FFMPEG, "-v", "error", "-y", "-i", str(cover), "-i", str(acc), "-filter_complex", graph, "-map", "[m]", *_tail_args, *codec, str(tmp)])
         target = song_dir / mix_name
         staged = song_dir / (mix_name + ".new")
         shutil.copy(tmp, staged)
@@ -306,12 +416,15 @@ def save(d: Path, cfg_path: str, f0: np.ndarray, key: int) -> dict:
     finally:
         shutil.rmtree(work, ignore_errors=True)
     song_file = song_dir / "song.json"
-    song = json.loads(song_file.read_text(encoding="utf-8"))
-    song["keyShift"] = int(key)
-    song["mouth"] = P.mouth_of(to44(voc, sr))
-    song["editedAt"] = int(time.time() * 1000)
-    song_file.write_text(json.dumps(song, ensure_ascii=False), encoding="utf-8")
-    return {"sec": round(time.time() - t, 1), "editedAt": song["editedAt"]}
+    # 2026-12-23 Batch 46：加锁重读最新 song.json、只改自己负责的 keyShift/mouth/editedAt，原子写回（以前直接 write_text 非原子、与补歌词/主流程互相覆盖）。
+    _mouth = P.mouth_of(to44(voc, sr))
+    _now_ms = int(time.time() * 1000)
+    def _apply_save(sg):
+        sg["keyShift"] = int(key)
+        sg["mouth"] = _mouth
+        sg["editedAt"] = _now_ms
+    song_store.update_song(song_file, _apply_save)
+    return {"sec": round(time.time() - t, 1), "editedAt": _now_ms}
 
 
 def handle(msg: dict) -> dict:
@@ -328,9 +441,9 @@ def handle(msg: dict) -> dict:
     if cmd == "accomp":
         return accomp(d, int(msg.get("key", 0)))
     if cmd == "phrase":
-        return phrase(d, msg["cfg"], float(msg["start"]), float(msg["end"]), f0_of(msg["f0"]), int(msg.get("key", 0)))
+        return phrase(d, msg["cfg"], float(msg["start"]), float(msg["end"]), checked_f0(d, msg["f0"]), int(msg.get("key", 0)))
     if cmd == "save":
-        return save(d, msg["cfg"], f0_of(msg["f0"]), int(msg.get("key", 0)))
+        return save(d, msg["cfg"], checked_f0(d, msg["f0"]), int(msg.get("key", 0)))
     raise RuntimeError(f"不认识的命令 {cmd}")
 
 

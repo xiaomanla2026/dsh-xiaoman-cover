@@ -17,7 +17,10 @@ def run(ctx, spec=None) -> dict:
             _rp = ctx.work / "pitch_engine_report.json"
             if _rp.exists():
                 _r = _json.loads(_rp.read_text(encoding="utf-8"))
-                ctx.state["key"] = int(_r.get("autoKeyShift") or 0)
+                # 2026-12-23 Batch 46（P1-8）：pitch 命中缓存时，key 只有在没有显式指定（--key / 旧歌 keyShift）时才恢复 autoKeyShift。
+                # 之前无条件覆盖 → 手动改过 key 的歌重跑任一节点伴奏/换声会被拉回自动定调，song.json 元数据与实际文件错位。
+                if "key" not in ctx.state:
+                    ctx.state["key"] = int(_r.get("autoKeyShift") or 0)
                 # 2026-12-20 #3：整首移调时 pitch.npy 已经移了 k，记下来让换声不要再传一遍 key
                 ctx.state["f0_transposed"] = (((_r.get("rangeFix") or {}).get("mode")) == "whole_transpose")
         except Exception:

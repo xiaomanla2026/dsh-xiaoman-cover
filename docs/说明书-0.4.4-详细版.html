@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>小满的歌 0.4.4 详细版说明书</title><style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif; max-width: 940px; margin: 0 auto; padding: 36px 44px 80px; color: #1c2430; line-height: 1.82; font-size: 15.5px; background:#fff; }
+h1 { font-size: 30px; color: #12386b; border-bottom: 3px solid #3f7fe0; padding-bottom: 12px; margin-top: 0; }
+h2 { font-size: 23px; color: #173f7a; margin-top: 42px; padding-top: 8px; border-bottom: 1px solid #d7e2f3; padding-bottom: 6px; page-break-after: avoid; }
+h3 { font-size: 18px; color: #1f4f8f; margin-top: 26px; page-break-after: avoid; }
+h4 { font-size: 16px; color: #264f83; }
+p { margin: 9px 0; }
+a { color: #2b68d9; text-decoration: none; }
+code { font-family: Consolas, "Cascadia Mono", monospace; background: #f1f5fb; padding: 1.5px 5px; border-radius: 4px; font-size: 0.92em; color: #184085; }
+pre { background: #f5f8fd; border: 1px solid #dce6f5; border-radius: 8px; padding: 12px 14px; overflow-x: auto; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 12px 0; padding: 8px 16px; border-left: 4px solid #6f9be8; background: #f5f9ff; color: #33455f; border-radius: 0 8px 8px 0; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+th, td { border: 1px solid #cfdcee; padding: 6px 9px; text-align: left; vertical-align: top; }
+th { background: #eef4fc; }
+li { margin: 4px 0; }
+hr { border: none; border-top: 1px solid #dce4f0; margin: 26px 0; }
+h1, h2, h3, h4 { font-weight: 700; }
+@page { size: A4; margin: 16mm 14mm 16mm 14mm; }
+@media print {
+  body { max-width: none; padding: 0; font-size: 10.6pt; line-height: 1.68; }
+  h1 { font-size: 22pt; } h2 { font-size: 15pt; margin-top: 20pt; } h3 { font-size: 12pt; } h4 { font-size: 11pt; }
+  a { color: #1d4fa8; }
+  pre, table, blockquote { page-break-inside: avoid; }
+  tr { page-break-inside: avoid; }
+}
+
+figure { margin: 18px 0 22px; text-align: center; page-break-inside: avoid; }
+figure img { max-width: 100%; height: auto; border-radius: 12px; border: 1px solid #d7e2f3; box-shadow: 0 2px 10px rgba(20,60,120,.08); }
+figcaption { margin-top: 8px; font-size: 13px; color: #5a6b85; line-height: 1.6; }
+img { max-width: 100%; height: auto; }
+.toc ul { padding-left: 1.2em; }
+@media print { figure { break-inside: avoid; } figcaption { font-size: 9.5pt; } }
+
+figure { margin: 18px 0 22px; text-align: center; page-break-inside: avoid; }
+figure img { max-width: 100%; height: auto; border-radius: 12px; border: 1px solid #d7e2f3; box-shadow: 0 2px 10px rgba(20,60,120,.08); }
+figcaption { margin-top: 8px; font-size: 13px; color: #5a6b85; line-height: 1.6; }
+img { max-width: 100%; height: auto; }
+.toc ul { padding-left: 1.2em; }
+@media print { figure { break-inside: avoid; } figcaption { font-size: 9.5pt; } }
+
+figure { margin: 18px 0 22px; text-align: center; page-break-inside: avoid; }
+figure img { max-width: 100%; height: auto; border-radius: 12px; border: 1px solid #d7e2f3; box-shadow: 0 2px 10px rgba(20,60,120,.08); }
+figcaption { margin-top: 8px; font-size: 13px; color: #5a6b85; line-height: 1.6; }
+img { max-width: 100%; height: auto; }
+.toc ul { padding-left: 1.2em; }
+@media print { figure { break-inside: avoid; } figcaption { font-size: 9.5pt; } }
+
+figure { margin: 18px 0 22px; text-align: center; page-break-inside: avoid; }
+figure img { max-width: 100%; height: auto; border-radius: 12px; border: 1px solid #d7e2f3; box-shadow: 0 2px 10px rgba(20,60,120,.08); }
+figcaption { margin-top: 8px; font-size: 13px; color: #5a6b85; line-height: 1.6; }
+img { max-width: 100%; height: auto; }
+.toc ul { padding-left: 1.2em; }
+@media print { figure { break-inside: avoid; } figcaption { font-size: 9.5pt; } }
+
+figure { margin: 18px 0 22px; text-align: center; page-break-inside: avoid; }
+figure img { max-width: 100%; height: auto; border-radius: 12px; border: 1px solid #d7e2f3; box-shadow: 0 2px 10px rgba(20,60,120,.08); }
+figcaption { margin-top: 8px; font-size: 13px; color: #5a6b85; line-height: 1.6; }
+img { max-width: 100%; height: auto; }
+.toc ul { padding-left: 1.2em; }
+@media print { figure { break-inside: avoid; } figcaption { font-size: 9.5pt; } }
+</style></head><body>
+<h1 id="小满的歌-044-详细版说明书windows-桌面版-linux-版-点歌插件">小满的歌 0.4.4 详细版说明书（Windows 桌面版 · Linux 版 · 点歌插件）</h1>
+<blockquote>
+<p>适用版本：<strong>0.4.4 正式版（2026-12-24 发布；Windows 桌面版与 DSH 主插件共用 0.4.4，点歌插件线 0.4.5）</strong>，Rust 壳 + 内嵌插件。
+本手册按 2026-12-24 的当前默认配置与界面整理；配图均为实际界面截图（在 <code>docs/screenshots/</code> 下，文件名 <code>guide-*.jpg</code>）。
+版本号与更新说明以「更多 → 关于」页为准；个别界面细节以实际显示为准。
+安装包里自带本说明书：安装完成页第二个选项「查看详细说明书」就能直接打开。</p>
+</blockquote>
+<h2 id="目录">目录</h2>
+<ul>
+<li><a href="#写在前面结论先行">写在前面：结论先行</a></li>
+<li><a href="#一软件是什么能做什么">一、软件是什么、能做什么</a></li>
+<li><a href="#二安装与第一次启动windows-与-linux">二、安装与第一次启动（Windows 与 Linux）</a></li>
+<li><a href="#22-下载与安装windows">2.2 下载与安装（Windows）</a></li>
+<li><a href="#25-linux-安装appimage-deb">2.5 Linux 安装（AppImage / deb）</a></li>
+<li><a href="#三从零到第一首歌">三、从零到第一首歌</a></li>
+<li><a href="#四当前默认链路与参数">四、当前默认链路与参数</a></li>
+<li><a href="#五模型页与模型管理">五、模型页与模型管理</a></li>
+<li><a href="#六歌库播放页与迷你条">六、歌库、播放页与迷你条</a></li>
+<li><a href="#七修音页">七、修音页</a></li>
+<li><a href="#八训练自己的音色">八、训练自己的音色</a></li>
+<li><a href="#九设置与常用设置">九、设置与常用设置</a></li>
+<li><a href="#十接入审核与接入记录">十、接入审核与接入记录</a></li>
+<li><a href="#十一点歌插件qq-点歌-astrbot-coopanion-dsh">十一、点歌插件：QQ 点歌 / AstrBot / Coopanion / DSH</a></li>
+<li><a href="#十二常见问题与排错">十二、常见问题与排错</a></li>
+<li><a href="#十三隐私许可与开源组件">十三、隐私、许可与开源组件</a></li>
+<li><a href="#十四当前版本与更新说明">十四、当前版本与更新说明</a></li>
+<li><a href="#附录-a-名词速查">附录 A 名词速查</a></li>
+</ul>
+<hr />
+<h2 id="写在前面结论先行">写在前面：结论先行</h2>
+<ul>
+<li><strong>第一次用只做三件事</strong>：「更多 → 设置（学歌配置）」选好链路点「一键准备」；装完去「学歌」挑一首；学会在「歌库」点开听。先按预设跑通，再折腾参数。</li>
+<li><strong>当前默认是「推荐」</strong>：Kim 人声分离（Mel-RoFormer，<code>MelBandRoformer.ckpt</code>）→ becruily 拆主唱 → anvuew 去混响 → <code>pitch_engine</code> 轻修 → DDSP-SVC 6.3 换声 25 步 → 分析 → 混音 → 对歌词。全新约 <strong>13.0GB</strong>；快速约 <strong>6.5GB</strong>；轻量约 <strong>7.6GB</strong>。</li>
+<li><strong>定版默认值</strong>：修音容差 <strong>10 音分</strong>、强度 <strong>0.2</strong>、最大修正 <strong>30 音分</strong>、保留颤音开；不自动移调（上下限 0）；换声 25 步、chunkSec 60；不开降噪/去齿音/OpenTune；音高提取默认三裁判 F0（judge）。旧资料里的 KIM bleedless、50 步、开降噪去齿音、默认 RMVPE、自动升 3、Logic 六轨、修音 20/0.6/100 等均不要用（4.4）。</li>
+<li><strong>默认音色是小满女声</strong>：一键准备已装好并选中；唱男声低音会吃力，多男声歌建议去「训练」页训练自己的模型。</li>
+<li><strong>外部点歌先批准</strong>：QQ 点歌 / AstrBot / Coopanion / DSH 插件要调软件，先在「更多 → 接入记录」里点「允许」；谁点了什么、成没成也在那里看（第十章）。三个点歌插件各自怎么设置见第十一章。</li>
+<li><strong>高频坑</strong>：学歌时关 ComfyUI/生图等占显存程序；别中途重启（显示「上次没跑完」点重学）；改链路/换模型只对下一首新学有效；数据目录默认 <code>%USERPROFILE%\.dsh\dsh-xiaoman-cover</code>，卸载/换机前整个备份；删歌只删歌库副本不动原文件。许可为非商业的 PolyForm Noncommercial 1.0.0。</li>
+</ul>
+<hr />
+<h2 id="一软件是什么能做什么">一、软件是什么、能做什么</h2>
+<p><strong>一句话</strong>：「小满的歌」是本地翻唱软件（Windows / Linux）。给它一首歌（B 站、YouTube 或本地音频），它在<strong>你的电脑上</strong>拆人声/伴奏、修音高、换成指定音色并混音放进歌库，点开能听、看歌词、修音。</p>
+<p>当前 0.4.4 是 <strong>Rust 外壳（Tauri 2）+ 内嵌插件</strong>，不用先装 DSH 或 Node.js；Python/PyTorch、模型和换声引擎由「一键准备」自动装进数据目录，不碰别的 Python 环境。<strong>音频处理全在本机完成、不上传音频</strong>；仅下载模型/依赖、B 站/YouTube 取歌、查歌词/封面、检查更新等需要联网。</p>
+<p><strong>能做什么</strong>：<strong>歌库</strong>（搜索、按最近学会/歌名排序、点封面就听）；<strong>学新歌</strong>（B 站 / YouTube / 本地音频 flac 最好）；<strong>播放与歌词</strong>（当前句高亮、进度、音量/静音、上下首、停止；主题切换；无词提示「这首没有歌词」并尝试补写）；<strong>修音</strong>（逐句音高、拖动/画线/擦除、一键自动修音、试听、保存并重唱、撤销/重做；早期歌要先重学）；<strong>训练音色</strong>（从歌曲拆干声/录音去混响/只切段，本机训练 DDSP-SVC 6.3，训好自动接入）；<strong>模型管理</strong>（四环节更换、货架下载、MSST/UVR6 切换）；<strong>接入审核与接入记录</strong>（哪些外部入口能点歌、谁点了什么、成没成，见第十章）；<strong>桌面体验</strong>（Dock 播放条、迷你播放条/歌词卡片、托盘、单实例、开机自启、自动更新检查）。缺模型/依赖或换声失败会明说或退回原唱并在标签提示，不静默装成功。</p>
+<p><strong>三种用法</strong>：① <strong>本体软件</strong>（Windows / Linux 桌面版，是同一套界面源码，本文主述）；② <strong>DSH 里的「小满的歌」插件版</strong>（界面与桌面版是同一套，共用同一后端与数据）；③ <strong>点歌插件</strong>（DSH 的 QQ 点歌插件、AstrBot 点歌插件、Coopanion 的「小满的歌」World 扩展）——它们只是调用软件的配套入口，见第十一章。</p>
+<p><strong>界面地图</strong>：<strong>首页</strong>有问候、「今天想听什么？」、继续听/听一首/去学第一首、学首新歌、最近学会（最多 5 首）+ 全部 N 首，右上打开播放页/切换主题；未就绪显示「学歌环境还没准备好 · 去一键准备 →」；<strong>学歌进行中（含 QQ / AstrBot / Coopanion 递交的任务）主文字下方会显示来源提示 + 只读工作流</strong>（见第六章）。<strong>底部 Dock</strong> 有歌时显示播放条 + <strong>歌库 / 学歌 / 更多</strong>（只在首页、全部歌曲、学歌、更多、播放页出现；模型、训练、设置、关于、修音、接入记录是子页）。<strong>更多</strong>含模型、训练我的声音、接入记录、设置、关于。<strong>播放页</strong>顶栏有「← 首页」「修音」、歌名/原唱；<strong>修音页</strong>从播放页「修音」或歌库/首页封面右键进。</p>
+<figure><img src="screenshots/guide-home.jpg" alt="图 1-1 首页（本地歌库 3 首：听一首、学首新歌、最近学会、底部 Dock）" loading="lazy"><figcaption>图 1-1 首页（本地歌库 3 首：听一首、学首新歌、最近学会、底部 Dock）</figcaption></figure>
+<hr />
+<h2 id="二安装与第一次启动windows-与-linux">二、安装与第一次启动（Windows 与 Linux）</h2>
+<h3 id="21-安装要求">2.1 安装要求</h3>
+<ul>
+<li><strong>系统与硬件</strong>：Windows 10/11 x64；有独显最好。NVIDIA（CUDA）和 AMD（ROCm）均支持，显存 <strong>8GB 起可跑、推荐 12GB+</strong>；无独显（核显/纯 CPU）也能学但很慢（一首可能几十分钟到几小时），不建议无独显训练。AMD RX 6000 系（RDNA2）在 Windows 上走 ROCm 属实验性，可能驱动崩溃或重启（软件会警告），稳定建议 RDNA3 或 NVIDIA；虚拟机需 GPU 直通。内存建议 32GB+。</li>
+<li><strong>磁盘空间</strong>：至少留 <strong>20GB 以上空余</strong>；推荐链路全新约 13.0GB，模型目录最多约 15GB，加歌库/缓存/训练语料建议留 30GB+ 更宽裕；空间紧可选快速（约 6.5GB）或轻量（约 7.6GB）。</li>
+<li><strong>WebView2</strong>：界面基于系统 WebView2；Win11 和多数更新过的 Win10 自带，安装包不内置。若启动提示需要 WebView2/窗口初始化失败，安装微软官方 Microsoft Edge WebView2 Runtime（Evergreen）后重开，以界面提示为准。</li>
+<li><strong>不用自己装</strong>：Python、PyTorch、FFmpeg、各引擎和默认音色都由一键准备自动装进数据目录，不碰你别的 Python 环境。</li>
+</ul>
+<h3 id="22-下载与安装windows">2.2 下载与安装（Windows）</h3>
+<p>Windows 安装包是<strong>单个 <code>.exe</code></strong>（大小以实际文件为准，随包附带本说明书）。来源（以发布页/关于页最新文件为准）：ModelScope 国内 <code>https://www.modelscope.cn/models/xiaomanla2026/xiaoman-sing-app</code>；国际站 <code>https://www.modelscope.ai/models/xiaomanla2026/xiaoman-sing-app</code>；Hugging Face <code>https://huggingface.co/datasets/mmsljy/xiaoman-sing-app</code>；GitHub Releases <code>https://github.com/xiaomanla2026/xiaoman-sing-app/releases</code>。</p>
+<p><strong>安装完成页有两个选项</strong>：
+- <strong>运行 XiaomanSing（打开软件）</strong>：勾上后点「完成」直接启动软件；
+- <strong>查看详细说明书</strong>：勾上后点「完成」，会直接用浏览器打开安装包自带的详细说明书（本手册的网页版，安装目录下 <code>bundle-runtime\docs\manual.html</code>）；同一目录还放有 <code>manual.pdf</code> 和 Markdown 源文件 <code>manual.md</code>（图片在 <code>docs\screenshots\</code>）。</p>
+<p>安装步骤：① 双击安装包，当前是 NSIS 当前用户（currentUser）安装，一般无需管理员权限；② 按向导下一步，默认装到 <code>%LOCALAPPDATA%\XiaomanSing</code>（以向导显示为准），保持默认最省事；③ 装完开始菜单有快捷方式，桌面也会创建快捷方式（形如 <code>XiaomanSing.lnk</code>，显示名以桌面为准）；④ 完成页按需勾「打开软件」或「查看详细说明书」，再点完成；新版不再需要旧版 <code>启动.vbs</code>、<code>小满的歌.bat</code> 等脚本；首次启动稍慢，等本地服务拉起。安装向导文字、安装目录、快捷方式名以实际安装包为准。</p>
+<h3 id="23-第一次启动的新用户弹窗">2.3 第一次启动的新用户弹窗</h3>
+<p>第一次打开弹「<strong>第一次用，先看这几条</strong>」，只出现一次：</p>
+<ul>
+<li><strong>三步跑起来</strong>：①「<strong>更多 → 设置（学歌配置）</strong>」选链路（推荐/快速/轻量）→ 点「一键准备」一次装齐（后台慢下）；②「<strong>学歌</strong>」给歌名、B 站链接或本地音频，等学完（推荐通常几分钟到十来分钟，看显卡）；③「<strong>歌库</strong>」点开听，修音在播放页右上角「修音」。</li>
+<li><strong>先按预设跑通</strong>：写明推荐（质量最好，约 13GB）、快速（deux 双轨，不拆主唱/去混响/不带歌词，约 6.5GB）、轻量（deux + frazer 拆主唱 + 去混响，不带歌词，约 7.6GB）；提醒<strong>链路/参数改了只对下一首新学的歌生效，已学会的要重学才变</strong>，第一次别乱动。</li>
+<li><strong>默认音色</strong>：小满是女声，<strong>唱男声低音吃力；翻唱多男声的歌请自己在「训练」页训练模型</strong>。</li>
+<li><strong>能干什么</strong>：歌库、学新歌、修音、训练声音；并提醒从别人歌曲拆出的声音版权和人格权归原演唱者，插件只提供工具，怎么用自己负责。</li>
+<li><strong>最容易踩的坑</strong>：显存（先关 ComfyUI/生图，抢不过会变慢或退回原唱）；别中途重启（显示「上次没跑完」点「重学」，歌不会坏）；数据目录默认 <code>~/.dsh/dsh-xiaoman-cover</code>（环境/模型/歌库都在这，可用环境变量指别处；卸载前想留就整个备份，换目录不会自动搬）；换声桥自动拉起，报「桥不可用」就整个退出重开再学；删歌只删歌库副本，不动原文件。</li>
+<li><strong>许可</strong>：PolyForm Noncommercial 1.0.0（非商业），个人学习研究等可免费使用/修改/分发，不得商业牟利；二次分发保留许可并标明项目地址；开源组件各按自己的许可。</li>
+<li><strong>匿名安装计数（可选，只发一次）</strong>：只发一个「+1」，不带机器码、路径、账号、版本，不记 IP；不发完全没影响，以后不再问。三按钮：「<strong>好，发这一次</strong>」发送一次 +1 并记住不再问；「<strong>不用了</strong>」不发、不再问；「<strong>先不管，开始用</strong>」只关弹窗、不发（默认仍关）、之后也不会自动再问；以后可在设置里手动打开。</li>
+</ul>
+<p>弹窗关闭后若环境未就绪会自动进设置页；也可随时从「更多 → 设置」进入。</p>
+<h3 id="24-关闭窗口托盘与迷你播放条">2.4 关闭窗口、托盘与迷你播放条</h3>
+<ul>
+<li>首次点窗口 ×：询问「<strong>全部退出，还是最小化到托盘</strong>」并记住；最小化后后台继续运行。托盘右键有「打开小满的歌 / 关闭窗口时重新询问 / 开机自启 / 退出」等（以托盘菜单为准）；托盘左键/双击或再次双击快捷方式可唤回主窗口（单实例，不多开）。开机自启在托盘菜单勾选，自启时最小化驻留托盘。</li>
+<li><strong>迷你播放条（Windows）</strong>：关闭主窗口到托盘时，桌面右下角出现无边框圆角条（逻辑约 660×72，适配高 DPI），可横向拖动、贴边、跟随深浅主题；有封面/歌名、上下首、播放暂停、可拖进度条+时间、音量/静音、停止、歌单、↑歌词等；点歌词按钮在条上方展开同宽歌词卡片（当前句居中高亮，再点收起），歌单页可切歌、添加本地歌曲、自动匹配歌词。具体按钮与功能范围以当前 Rust 壳界面为准。</li>
+</ul>
+<h3 id="25-linux-安装appimage-deb">2.5 Linux 安装（AppImage / deb）</h3>
+<p>Linux 版（Ubuntu 24.04 实测）与 Windows 版共用同一套界面与后端，功能一致（接入审核与接入记录、封面、点歌等），数据目录默认 <code>~/.dsh/dsh-xiaoman-cover</code>。</p>
+<ul>
+<li><strong>AppImage</strong>（<code>XiaomanSing_0.4.4_amd64.AppImage</code>）：下载后给它可执行权限（文件属性勾「允许作为程序执行」，或命令行 <code>chmod +x XiaomanSing_0.4.4_amd64.AppImage</code>），双击或在终端 <code>./XiaomanSing_0.4.4_amd64.AppImage</code> 运行，不用安装。</li>
+<li><strong>deb</strong>（<code>XiaomanSing_0.4.4_amd64.deb</code>）：用「软件安装」双击安装，或 <code>sudo apt install ./XiaomanSing_0.4.4_amd64.deb</code>（用 <code>sudo dpkg -i</code> 后缺依赖再 <code>sudo apt -f install</code>）。装完在应用菜单里找「小满的歌 / XiaomanSing」。</li>
+<li>两种包都自带界面、Rust 核心与运行库；Python/模型/音色同样由「一键准备」装进数据目录。日志、备份、迁移、卸载见 9.5（把 Windows 的 <code>%LOCALAPPDATA%</code> 之类路径换成你的用户目录；别误删数据目录）。</li>
+<li>首次在 Linux 用 DSH 的「小满的歌」插件或外部点歌，同样先到「更多 → 接入记录」点允许。</li>
+</ul>
+<hr />
+<h2 id="三从零到第一首歌">三、从零到第一首歌</h2>
+<h3 id="31-最短路径">3.1 最短路径</h3>
+<ol>
+<li>启动软件，处理第一次的新用户弹窗。</li>
+<li>底部「更多 → 设置」→「学歌配置」。</li>
+<li>在未就绪大卡或「常用设置 → 安装与准备」里选中「<strong>推荐</strong>」（有独显、想要歌词与最好分离质量时），点「<strong>一键准备</strong>」。</li>
+<li>等准备完成：可留在页面看进度，也可切走页面，后台继续；完成会跳回首页，底部 Dock「学歌」高亮并提示「<strong>已经可以开始学歌了</strong>」（约 15 秒或点「学歌」消失）。</li>
+<li>点底部「学歌」→「B 站找」输入歌名/歌手或粘贴 BV 号/视频链接 → 搜索 → 点「学这首」→ 确认歌名、填歌手（可不填）→「<strong>开始学（学会了就唱给你听）</strong>」。</li>
+<li>在「学歌进度」看节点进度；学完去「歌库」点封面听。歌词可能比成品晚几十秒到几分钟，属正常。</li>
+</ol>
+<h3 id="32-三档预设怎么选各自组成与空间">3.2 三档预设怎么选、各自组成与空间</h3>
+<p>三档在设置页「一键准备」卡、学歌页右侧「学歌配方 → 调整」和「常用设置」里选，切换后缺失清单与大小实时变化；准备中禁止切换。下列为全新安装约数，<strong>以准备页显示为准</strong>。</p>
+<ul>
+<li><strong>推荐（默认，质量最好，约 13.0GB，常见补 6 项）</strong>：学歌环境（Python+PyTorch，约 5GB；N 卡 CUDA、A 卡 ROCm）＋ Kim 分离（<code>MelBandRoformer.ckpt</code>，约 0.9GB）＋ becruily 拆主唱（约 1.6GB）＋ anvuew 去混响（约 0.9GB）＋ 听词组件 Qwen3-ASR 1.7B + ForcedAligner 0.6B（约 3.6GB）＋ 默认音色小满（约 1.0GB）＋ 换声/训练底模/FFmpeg/修音等共用部分及 OpenTune（约 200MB，默认不启用）。分离最干净、带歌词；每首最慢、显存要求最高，适合 12GB+ 显存独显。</li>
+<li><strong>快速（最快最省，约 6.5GB）</strong>：<code>sep-deux</code> 双轨（<code>becruily_deux.ckpt</code>，约 0.4GB）直接分出人声与伴奏＋学歌环境/小满/换声修音混音共用部分；<strong>不拆主唱、不去混响、不带歌词</strong>。准备快、学得快、显存低，但伴奏可能略残留、成品略糊，适合快速试听或显存/空间紧张。</li>
+<li><strong>轻量（低配友好，约 7.6GB）</strong>：<code>sep-deux</code> 双轨＋ <code>kara-frazer</code> 小模型拆主唱（约 0.2GB）＋ <code>derev-anvuew</code> 去混响＋小满/共用部分；<strong>不带歌词</strong>；换声 25 步、75 秒一段，8GB 显卡也能整首换。省显存，比快速多拆主唱和去混响，音质比推荐降一档，适合小显存（4GB 起可尝试，低显存时软件也会建议轻量）。</li>
+<li><strong>自定义</strong>：在常用设置/工作流增删步骤；必选步骤（取音频、分离、修音高、换声、混音等）不能关，新手先别自定义。</li>
+</ul>
+<p>一句话：<strong>有独显、想省心听最好的成品就选推荐；要快或空间紧再选快速/轻量。</strong></p>
+<h3 id="33-一键准备怎么做怎么等失败怎么办">3.3 一键准备：怎么做、怎么等、失败怎么办</h3>
+<p>未就绪时首页有「学歌环境还没准备好 · 去一键准备 →」；进入「更多 → 设置」会看到「第一次使用 · 还差一步」大卡（也可从「常用设置 → 安装与准备 → 查看/补装」操作）。选链路 → 点「一键准备 · 推荐（补 N 项 · 约 X GB）」→ 后台自动建独立 Python 环境、装依赖、下载并校验模型、部署换声引擎/桥、自检，无需手动点模型或配 Python。进度区显示步骤状态、下载 MB / MB、进度条与耗时；可切走页面或关掉设置页，<strong>后台继续</strong>，支持 <code>.part</code> 断点续传、多镜像与单连接兜底。首次约 25–50 分钟量级（看网速/显卡）。<strong>完成</strong>后自动跳回首页，Dock「学歌」高亮并提示「已经可以开始学歌了」（约 15 秒或点「学歌」消失）；失败不跳转并显示原因。</p>
+<p><strong>失败重试</strong>：提示「上次没装成／没装成：……，网络不好时再点一次会接着装」就再点一次，已装/已下的会跳过或续传；关键文件强校验<strong>大小 + SHA-256 完全一致</strong>，不对会删除换源，全失败会显示哪个文件、实际/期望大小或哈希，换网络/代理或稍后再试；磁盘不够改「安装与准备 → 装到」到空间充足分区并保存（只填目录会自动建「DSH-唱歌」）。准备中别切链路（按钮禁用）、别重启软件；点准备无反应时看是否提示已有准备在进行或接口不可用，稍等刷新/重开软件。</p>
+<p><strong>重新执行一键准备</strong>：界面只在有缺项/失败时显示一键准备按钮；就绪后「安装与准备」显示「该有的都有，可以学歌了」。缺模型直接去模型页下载；缺组件/环境按缺项提示补装；若全齐但怀疑环境损坏，可备份数据目录后清理损坏项再让软件重新检测（具体修复入口<strong>以界面为准</strong>）。</p>
+<h3 id="34-怎么判断已就绪">3.4 怎么判断「已就绪」</h3>
+<ul>
+<li><strong>首页</strong>：不再显示「学歌环境还没准备好 · 去一键准备 →」；空库时显示「还不会唱呢 · 点『学首新歌』教我第一首」。</li>
+<li><strong>学歌页右卡「学歌配方」</strong>：状态胶囊显示「<strong>已就绪</strong>」（否则显示「缺 N 项」及「需要补：……」）。</li>
+<li><strong>设置页副标题</strong>：显示「<strong>一切就绪，可以学歌了</strong>」，大卡消失，显示三张摘要卡（我的声音 / 常用设置 / 模型与存放位置）。</li>
+<li><strong>常用设置 → 安装与准备</strong>：摘要「都装好了」，展开显示「该有的都有，可以学歌了」；「我的声音」里能看到「小满」并标「正在用」。</li>
+<li>判断基于<strong>当前选中的链路</strong>；切到另一条没装过的链路会重新显示缺项，切回已装链路恢复就绪。</li>
+</ul>
+<h3 id="35-学第一首歌学歌页完整操作">3.5 学第一首歌：学歌页完整操作</h3>
+<p>点底部「学歌」进「学一首」：左主区，右卡「学歌配方」「歌库」。主区四个标签：</p>
+<ul>
+<li><strong>B 站找</strong>：输入歌名/歌手或粘贴 <strong>BV 号/视频链接</strong>，点「去 B 站找」或回车。结果有封面、时长、播放量、标题、UP 主；挑有人声唱整首的原唱/完整版（别选纯音乐、教学、合集、试听）。已学会显示「我会唱，听听」，正在学显示「正在学…」，其余显示「<strong>学这首</strong>」。点后弹「<strong>让我学这首</strong>」：歌名（对歌词要用，写准一点）、歌手（可不填），点「<strong>开始学（学会了就唱给你听）</strong>」或「算了」。</li>
+<li><strong>YouTube 找</strong>：输入歌名点「去 YT 找」挑原唱版本「学这首」；依赖 yt-dlp 等，缺时界面直说，可用性以界面为准；优先用 B 站或本地。</li>
+<li><strong>本地文件</strong>：点「浏览电脑选歌…」选音频（wav/mp3/flac/m4a/aac/ogg/opus），确认歌名歌手后开始。<strong>能拿到无损 flac 最好</strong>（明显更干净），其次 wav/ape/aiff；本地文件可断网学（模型已装时）。</li>
+<li><strong>学歌进度</strong>：开始后自动切来。任务卡有封面/歌名、状态（排队中 / 正在学·步骤名+百分比+进度条 / 学会了 / 没学成：原因 / 上次没跑完）。正在学、排队及最近学会的那首显示只读迷你工作流（节点+连接，含状态与耗时）；更早历史只留封面/标题/状态/「听听」。默认最近 5 首，可展开/收起。完成任务有「<strong>听听</strong>」；排队/正在学的学歌任务可「<strong>取消</strong>」（修音重唱任务不能取消）。任务卡右键（重唱任务除外）：「<strong>重新学</strong>」「<strong>删除记录</strong>」；对已完成任务点重新学会确认「重新学《……》会用新版本覆盖现在这版。」；删除记录只清任务记录不删成品。失败卡显示「卡在『某步骤』：……」及警告。</li>
+<li><strong>右卡「学歌配方」</strong>：当前配方、说明、「约 X 分钟/首」（最近实测平均，无则「耗时还没实测」）、「已就绪 / 缺 N 项」。点「<strong>调整</strong>」：选配方（标「正在用」「默认」与各自代价）；「自定义…」跳常用设置；「单独调一项：音高提取」可选三裁判 F0（默认）、RMVPE（稳）、FCPE（快）、SwiftF0、PESTO、Pitchy-Sing；底部「用这个配方」。保存后下一首生效。下方「歌库」显示已学会/正在学数量与「看学歌进度」。</li>
+</ul>
+<p><strong>从点歌插件学新歌</strong>（QQ 群/私聊、AstrBot、Coopanion 递交的任务）：和手动学的歌一起排队，任务卡同样显示步骤、进度与「本地音源」标签；学新歌时先找本地无损音源（找不到才去 B 站找）。主页在任务进行中显示来源提示和只读工作流（见 6.1）。本地同名有多首时，点歌的人会先收到候选列表，选好（或直接点名歌手）才学（见第十一章）。</p>
+<figure><img src="screenshots/guide-learn.jpg" alt="图 3-1 学歌页：B 站找 / YouTube 找 / 本地文件 / 学歌进度，右侧学歌配方与歌库" loading="lazy"><figcaption>图 3-1 学歌页：B 站找 / YouTube 找 / 本地文件 / 学歌进度，右侧学歌配方与歌库</figcaption></figure>
+<h3 id="36-等待与完成学一首歌发生什么">3.6 等待与完成：学一首歌发生什么</h3>
+<p>推荐链路节点（学歌进度可见）：<strong>取音频 → 分离人声 → 拆主唱 → 去混响 → 修音高 → 换声 → 节拍/段落/口型分析 → 混音 → 对歌词</strong>。取音频默认最长 600 秒（10 分钟，可在参数里调），B 站视频太长会直接报错；分离/拆主唱/去混响见 4.1–4.3；修音高用 <code>pitch_engine</code> 轻修真改目标音高；换声 DDSP-SVC 6.3（默认小满、25 步/60 秒一段，最耗时吃显存）；分析/混音后写入歌库；歌词主流程不等，后台补写（3.7）。</p>
+<p>用时看显卡与长度，推荐通常几分钟到十来分钟。学完进歌库和首页「最近学会」，正在放别的歌时会排到下一首。学歌中别中途重启：中断后任务显示「<strong>上次没跑完</strong>」（原因：上次学歌被中断，没有自动续跑；点「重学」再来一次），到学歌进度右键「重新学」或歌库 ↻ 重学即可，歌不会坏。失败排查见第十二章。</p>
+<h3 id="37-歌词后台补写与成品格式">3.7 歌词后台补写与成品格式</h3>
+<ul>
+<li><strong>歌词</strong>：推荐链路带听词——取公开歌词服务的官方词，再用听词模型对齐时间。主流程不等歌词：学完时可能还没词，后台补写通常几十秒到一两分钟，补完自动刷新；打开播放页发现没歌词会先重拉详情、仍没有就触发一次后台补写（每首歌本次一次），每 5 秒刷新最多约 6 分钟，仍无显示「<strong>这首没有歌词</strong>」。快速/轻量默认不带歌词；生僻歌、小众翻唱、歌名/歌手不准可能没词或不准。</li>
+<li><strong>成品</strong>：在 <code>数据目录\songs\&lt;歌曲目录&gt;\</code> 下，成品为 <code>mix.mp3</code> 或 <code>mix.flac</code>，伴随 <code>song.json</code>（标题、歌手、来源、<code>voiceEngine</code>、调性/移调、歌词等）。<strong>格式</strong>：本地源无损（flac/wav/ape/aiff）→ <strong>FLAC（44.1kHz/16bit）</strong>；其余（B 站/YouTube/mp3/m4a 等）→ <strong>MP3</strong>。混音默认人声 1、伴奏 0.8、和声 0.4，限幅防削顶，尾音约 0.35 秒。目录里还有 <code>edit/</code> 修音分轨（原唱 <code>orig.mp3</code>、伴奏 <code>inst.mp3</code>、主唱/和声/人声分轨、无损干声 <code>dry.flac</code> 等）和 <code>work/</code> 中间缓存（清理见 9.6）。封面搜不到会生成标题占位图或默认封面，不影响听歌。</li>
+</ul>
+<hr />
+<h2 id="四当前默认链路与参数">四、当前默认链路与参数</h2>
+<blockquote>
+<p><strong>这一章是 0.4.4-dev.34 定版的链路与默认值（现行 0.4.4 版未改链路与默认值）。</strong> 旧教程、网上帖子和 0.4.3 公告里都有已过时的说法，以本章与软件「模型 → 当前配置 / 常用设置 / 工作流」实际显示为准。</p>
+</blockquote>
+<h3 id="41-推荐配方每一步">4.1 推荐配方：每一步</h3>
+<ol>
+<li><strong>取音频（load）</strong>：B 站/YouTube 下载或本地复制，最长 600 秒，裁剪并统一格式。</li>
+<li><strong>分离人声（separate）</strong>：<code>sep-kim</code>——<strong>Kim 人声分离（Mel-RoFormer）</strong>，权重 <code>MelBandRoformer.ckpt</code>（配 <code>config_vocals_mel_band_roformer_kj.yaml</code>），人声/伴奏质量好、速度较快。</li>
+<li><strong>拆主唱（karaoke）</strong>：<code>kara-becruily</code>——becruily 的 Mel-RoFormer 拆主唱，权重 <code>mel_band_roformer_karaoke_becruily.ckpt</code>，把主唱从和声/伴唱里分出来。</li>
+<li><strong>去混响（dereverb）</strong>：<code>derev-anvuew</code>——anvuew 的 Mel-RoFormer 去混响，权重 <code>dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt</code>，使干声更干净。</li>
+<li><strong>修音高（pitch）</strong>：<strong>新修音引擎 <code>pitch_engine</code> 轻修</strong>，默认：容差 <strong>10 音分</strong>、强度 <strong>0.2</strong>、最大修正 <strong>30 音分</strong>、保留颤音<strong>开</strong>；自动定调/移调默认上下限 <strong>0（不自动移调）</strong>；仍可手动修音、手动调 key。真正改目标音高，不是只记报告。</li>
+<li><strong>换声（convert）</strong>：<strong>DDSP-SVC 6.3</strong>，默认音色「小满」，<strong>25 步</strong>、<strong>chunkSec 60 秒</strong>（显存较小的卡自动分段或整首失败时退回分段；实际以运行/界面为准）。换声桥按需启停。</li>
+<li><strong>节拍/段落/口型分析（analyze）</strong>。</li>
+<li><strong>混音（mix）</strong>：人声固定 1、伴奏 <code>accompanimentMix</code> 默认 <strong>0.8</strong>、原曲和声 <code>harmonyMix</code> 默认 <strong>0.4</strong>（和声保留原声、不换声）；限幅防削顶输出成品。</li>
+<li><strong>对歌词（lyrics）</strong>：听词线路默认 <code>auto</code>——<strong>Qwen3-ASR 1.7B + Qwen3-ForcedAligner 0.6B</strong> 优先（缺件/不可用时回退 Whisper）；推荐一键准备已包含听词组件；歌词后台补写。</li>
+</ol>
+<p><strong>默认不跑的步骤</strong>：<code>denoise</code> 降噪、<code>deess</code> 去齿音、<code>opentune</code>（OpenTune 修音准）、<code>enhance</code> 人声增强、<code>loudnorm</code> 响度统一等可选步骤默认都不在推荐链路里；推荐一键准备虽会装上 OpenTune（约 200MB），但它默认关闭，需要时在常用设置/工作流手动加入启用。</p>
+<p><strong>音高提取（默认三裁判 F0，<code>judge</code>）</strong>：先 <strong>RMVPE + FCPE</strong> 粗测，两条结果差异 <strong>&gt;300 音分</strong>时才让 <strong>SwiftF0、Pitchy-Sing、PESTO</strong> 三位裁判投票，多数选谁用谁的结果；裁判自己的音高不进结果。首次使用自动装依赖并下约 20MB 模型。可选：RMVPE（稳，一键准备会下约 368MB）、FCPE（快）、SwiftF0（实验）、PESTO（实验）、Pitchy-Sing（实验，歌声专用）；在学歌页「调整 → 音高提取」或「常用设置 → 音高提取」切换，下一首生效。</p>
+<p><strong>默认音色</strong>：小满（女声，3000 步训练；干净舒适音域约 A#3–E5，F5 起明显沙、G5 以上易破，低于 A#3 的低音也更沙）。<strong>她唱男声低音会吃力；翻唱多男声歌，请去「训练」页训练自己的模型</strong>（训好自动接入）。</p>
+<h3 id="42-默认参数速查">4.2 默认参数速查</h3>
+<p>配方 <code>recommended</code>；分离引擎 MSST；分离链 <code>sep-kim → kara-becruily → derev-anvuew</code>；修音 <code>pitch_engine</code>：容差 10 / 强度 0.2 / 最大修正 30 / 保留颤音开 / 自动移调上下限 0 / 不自动移调；换声 DDSP-SVC 6.3：25 步、chunkSec 60；降噪/去齿音/OpenTune/增强/响度统一等可选步骤关；音高提取 <code>judge</code>；歌词线路 <code>auto</code>（Qwen3-ASR 优先，Whisper 兜底）；混音 <code>harmonyMix</code> 0.4、<code>accompanimentMix</code> 0.8；最长 600 秒；默认音色小满；默认训练底模 <code>ddsp6.3_6x512_10x2048</code>。</p>
+<blockquote>
+<p>如果你以前改过设置会沿用改后的值，可在各参数面板「重置默认」。<strong>实际默认以模型页「当前配置」、常用设置各步骤参数与提示为准</strong>。</p>
+</blockquote>
+<h3 id="43-三条链路差异与取舍">4.3 三条链路差异与取舍</h3>
+<ul>
+<li><strong>推荐</strong>：Kim 分离（<code>MelBandRoformer.ckpt</code>）→ becruily → anvuew → 轻修 → 换声 25 步/60 秒 → 分析/混音/歌词；约 <strong>13GB</strong>。分离最干净、带歌词、质量最好；下载最多、每首最慢、显存要求最高，适合 12GB+ 显存独显。</li>
+<li><strong>快速</strong>：<code>sep-deux</code> 双轨直出人声与伴奏（不靠 mix−vocals 相减），<strong>不拆主唱、不去混响、不带歌词</strong>，仍修音高/换声/混音（换声默认 25 步，以界面为准）；约 <strong>6.5GB</strong>。最快最省、显存低；伴奏可能略残留、成品略糊、默认无歌词，适合快速试听或空间紧。</li>
+<li><strong>轻量</strong>：<code>sep-deux</code> 双轨 + <code>kara-frazer</code> 小模型拆主唱 + <code>derev-anvuew</code> 去混响，<strong>不带歌词</strong>；换声 <strong>25 步、75 秒一段</strong>，8GB 显卡也能整首换；约 <strong>7.6GB</strong>。省显存，音质比推荐降一档，适合小显存（4GB 起可尝试）。</li>
+</ul>
+<h3 id="44-这些旧说法已过时不要照做">4.4 这些旧说法已过时，不要照做</h3>
+<ul>
+<li>❌「推荐是 Logic 六轨分离」→ 当前推荐是 Kim Mel-RoFormer（<code>MelBandRoformer.ckpt</code>）；Logic 六轨仍是货架可选模型，不在推荐默认链路。</li>
+<li>❌「推荐 KIM bleedless / kimmel bleedless」→ 当前推荐是 <code>sep-kim</code>（Kim 人声分离）；去串音 bleedless / kimmel bleedless 是货架另外的模型，不是默认。</li>
+<li>❌「推荐换声 50 步」→ 当前默认 <strong>25 步、chunkSec 60</strong>；旧自定义配方设过 50 步才会沿用。</li>
+<li>❌「默认开降噪、去齿音」→ 当前默认 <strong>denoise、deess 都关</strong>，属可选后处理。</li>
+<li>❌「修音默认容差 20、强度 0.6、最大修正 100」→ 0.4.3 时期默认；当前 <strong>10 / 0.2 / 30 轻修</strong>。</li>
+<li>❌「默认音高提取 RMVPE」→ 当前默认 <strong>judge 三裁判 F0</strong>；RMVPE 是可选手动项。</li>
+<li>❌「自动升 3 / 自动定调最多升 3 不降」→ 当前默认 <strong>不自动移调</strong>（上下限 0）；手动调 key 仍可用。</li>
+<li>❌「默认开 OpenTune 修音准」→ 当前默认 <strong>关</strong>，推荐链路的修音走 <code>pitch_engine</code>。</li>
+<li>❌「小满女声唱男声低音歌也没问题」→ 会吃力，多男声歌建议训练自己音色。</li>
+</ul>
+<hr />
+<h2 id="五模型页与模型管理">五、模型页与模型管理</h2>
+<h3 id="51-模型页结构">5.1 模型页结构</h3>
+<p>入口「更多 → 模型」，标题「模型」。右上：返回「← 更多」、已装 N 个 · X GB、MSST / UVR6 切换、刷新。左侧「<strong>当前配置</strong>」四环节：<strong>人声/伴奏分离、拆主唱/和声、去混响、音高提取</strong>，每个显示当前模型、说明、引擎/大小、「当前使用 / 未选定」；下方「全部模型与下载（N）」。右侧「更换模型 · 环节」标明当前引擎（MSST/UVR6；音高提取两套共用）与「只列这一步能用的模型」，可搜索；「<strong>已装好可用 · N</strong>」里当前在用的标「当前使用」，其余有「<strong>选用</strong>」；折叠区「<strong>还没装的（可下载 N 个）</strong>」展开点「<strong>下载</strong>」，显示进度条；底部「选完对下一首新学的歌生效；已学会的不变」。浏览页「全部模型」：全部/MSST/UVR6 标签；按用途筛选（分离常规/特殊、拆主唱、去混响常规/特殊、音高提取、听词、其他/训练底模）；可用模型/可下模型切换；按名搜索；模型行带「推荐」「仅 MSST」「仅 UVR6」「共用」标签；点「← 回到当前配置」返回。</p>
+<figure><img src="screenshots/guide-models.jpg" alt="图 5-1 模型页：左侧当前配置四个环节，右侧更换模型 / 可下载模型" loading="lazy"><figcaption>图 5-1 模型页：左侧当前配置四个环节，右侧更换模型 / 可下载模型</figcaption></figure>
+<h3 id="52-当前默认配置">5.2 当前默认配置</h3>
+<ul>
+<li><strong>MSST（默认）推荐</strong>：分离 Kim Mel-RoFormer（<code>MelBandRoformer.ckpt</code>，约 0.9GB）；拆主唱 becruily（<code>mel_band_roformer_karaoke_becruily.ckpt</code>，约 1.6GB）；去混响 anvuew（<code>dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt</code>，约 0.9GB）；音高提取三裁判 F0（<code>judge</code>）。</li>
+<li><strong>UVR6 默认 = 推荐同一套共享三件套</strong>：主分离 <strong><code>MB-Roformer-Kim</code></strong>；拆主唱 <strong><code>mel_band_roformer_karaoke_becruily.ckpt</code></strong>；去混响 <strong><code>dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt</code></strong>。</li>
+</ul>
+<h3 id="53-msst-与-uvr6共用与专用">5.3 MSST 与 UVR6、共用与专用</h3>
+<ul>
+<li><strong>MSST（默认）</strong>：负责分离、拆主唱、去混响；货架多数「仅 MSST」模型属这类。</li>
+<li><strong>UVR6（内置）</strong>：内置约 21.5MB 纯 Python 推理源码（不用另装 7–8GB 的 UVR6 软件），复用学歌环境；能跑 UVR6 模型（Mel-Band 三件套、拆主唱标签选择、合奏等）；<strong>只接管分离/拆主唱/去混响</strong>，听词、修音高、换声仍共用。</li>
+<li><strong>共用 / 专用</strong>：同时具备 MSST 与 UVR6 名字/目录的标「共用」——推荐 Kim/becruily/anvuew 就是共用权重，MSST 已下载的推荐三件套 UVR6 可直接用，不必重下；其他可能「仅 MSST」或「仅 UVR6」，候选与模型行会标注。</li>
+<li>切换引擎后<strong>下一首新学的歌</strong>生效；切到 UVR6 时若当前不是推荐，软件自动把配方切回推荐并提示。</li>
+</ul>
+<h3 id="54-更换-下载-校验-安装">5.4 更换 / 下载 / 校验 / 安装</h3>
+<ul>
+<li>换模型：左侧点环节 → 右侧「已装好可用」点「<strong>选用</strong>」→ 提示「已选『…』下一首学歌生效」；未装的先展开「还没装的」点「下载」，装好再「选用」；当前引擎不可用的不会列出。音高提取也可在学歌页「调整」或常用设置换。</li>
+<li>下载与校验：模型下到模型目录（旧式分离模型在 <code>pretrain</code>、配置在 <code>configs</code>，UVR6 按其模型目录；以路径设置为准）；镜像优先国内源、失败回退；支持分片、多连接、断点续传。下载完成前校验大小与摘要（带 SHA-256 的边下边校验，不对会删除重下/换源）；一键准备文件统一要求<strong>大小完全一致 + SHA-256 一致</strong>，个别早期模型只按大小校验，以实际提示为准。全失败保留可读错误可重试，不把坏文件当可用。</li>
+<li>生效：下一首新学/重学/重唱生效，不用重启软件；改模型目录/UVR6 外部路径等全局项按提示可能要重启。失败先查网络/代理/磁盘空间。</li>
+</ul>
+<h3 id="55-uvr6-引擎怎么用可选进阶">5.5 UVR6 引擎怎么用（可选，进阶）</h3>
+<ul>
+<li>切换：模型页右上或设置「常用设置 / 学歌与引擎方案」的「MSST（默认）/ UVR6（内置）」；切到 UVR6 后常用设置显示 UVR6 面板。</li>
+<li>首次切换：后台自动补小依赖（<code>natsort</code>、<code>samplerate</code>、<code>onnx</code>、<code>onnx2pytorch</code>、<code>torchvision</code> 等，走国内/官方源）并按需补权重，可能等<strong>一两分钟或更久</strong>（看网速/显卡，以界面提示为准）；提示缺共用组件时可切回 MSST 页点一键准备补装。</li>
+<li>默认模型：共享三件套 <code>MB-Roformer-Kim</code> / <code>mel_band_roformer_karaoke_becruily.ckpt</code> / <code>dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt</code>；推荐链路下过的不需再下。</li>
+<li>换模型：仍在模型页各环节或「全部模型与下载（仅 UVR6/共用）」里挑，也可在常用设置「模型选择」选 UVR6 的主分离/拆主唱/去混响模型；方法/架构由条目自动匹配；路径里的 UVR6 CLI/模型目录属进阶项，一般留空。</li>
+<li><strong>合奏（Ensemble）——进阶自折腾</strong>：可启用「主分离合奏」，勾选<strong>两个以上主分离模型</strong>同时跑并合成同一条人声/伴奏，<strong>只作用于主分离</strong>，拆主唱/去混响仍单模型。算法：<code>Max Spec/Min Spec</code>（推荐·人声更清楚，默认）、<code>Average/Average</code>（平均·更自然柔和）、<code>Max Spec/Max Spec</code>（保留最多细节，可能带点杂音）、<code>Min Spec/Min Spec</code>（最保守·更干净，可能偏闷）。只装一个可合奏模型时会提示去模型页再下一个（可能举例 <code>xlance_vox_mss</code>、<code>voc_fv7</code> 等，以实际为准）。合奏更慢、吃显存、可能需额外下模型，<strong>新手不建议开</strong>；关闭点「关闭合奏」并保存。</li>
+<li>切回 MSST 后按当前配方跑，下一首新学歌生效。</li>
+</ul>
+<h3 id="56-换声音-导入音色模型">5.6 换声音 / 导入音色模型</h3>
+<p>默认「小满」一键准备已装好并自动选中，不用导入。想换：</p>
+<ol>
+<li>「更多 → 设置 → 我的声音 → 换声音 / 导入」打开抽屉；顶部显示桥当前声音（「正在用：……」；与设置不一致会提示点下面那个同步）。</li>
+<li>「我的声音」列表：点一项即切换；点 × 删除该声音（会确认模型文件约 1GB 一起删，删了要重训/重导）。</li>
+<li>导入：「换声音 / 导入新声音」点「浏览」选 <code>.pt</code> 或 <code>.pth</code>，再点「确定」；桥后台重载，提示「桥换好了，下一首学歌就用这个音色」。<strong>只支持 DDSP-SVC 6.3 的 <code>.pt</code></strong>（通常同目录带 <code>config.yaml</code>）；RVC 的 <code>.pth</code>、SoVITS 等不通用，会提示「像 RVC/SoVITS 的模型，DDSP 换声引擎加载不了，要用它得拿干声重训一版 DDSP-SVC」；读不出结构也会提示可能不能用，别硬塞别的格式。</li>
+<li>换回：列表点「小满」，或在常用设置换声处选「我的声音」保存；下一首生效。</li>
+</ol>
+<blockquote>
+<p>导入/删除声音、训练完成都会让桥重新加载/切换模型，期间别并行另一首需要换声的歌。声音版权/人格权见 8.7 与第十三章。</p>
+</blockquote>
+<hr />
+<h2 id="六歌库播放页与迷你条">六、歌库、播放页与迷你条</h2>
+<h3 id="61-首页与歌库">6.1 首页与歌库</h3>
+<p><strong>首页</strong>：问候语 +「今天想听什么？」；主按钮「继续听 / 听一首 / 去学第一首」「学首新歌」；未就绪显示「学歌环境还没准备好 · 去一键准备 →」；统计「已经会唱 N 首」，空库提示「还不会唱呢 · 点『学首新歌』教我第一首」，读库失败有重试。「最近学会」最多 5 张封面 +「全部 N 首 →」；点封面播放进播放页；封面右键可修音/播放/去歌库，空白右键有打开播放页、全部歌曲、学首新歌、切换主题。右上角圆形按钮打开播放页、切换主题（跟随系统/白天/雨夜循环）。</p>
+<p><strong>学歌进行中的来源提示与只读工作流（2026-12-24 新增）</strong>：只要当前有学歌任务在跑或排队——不管是本机手动学的，还是 QQ 群、QQ 私聊、AstrBot、Coopanion 递交的——首页主文字下方会显示一张只读工作流：上方一行来源（QQ 群显示「QQ 群「群名」递交的任务」，私聊显示「QQ 私聊递交的任务」，以及「· 要翻唱《歌名》」），下面是步骤节点与进度。完成或失败后自动消失。工作流节点文案按来源变化：本地音源 →「读取本地音源」；YouTube →「去 YouTube 取这首歌」；其他 →「去 B 站取这首歌」。工作流只读，不能点。</p>
+<figure><img src="screenshots/guide-home.jpg" alt="图 6-1 首页（歌库里有 3 首：听一首、学首新歌、最近学会）" loading="lazy"><figcaption>图 6-1 首页（歌库里有 3 首：听一首、学首新歌、最近学会）</figcaption></figure>
+<figure><img src="screenshots/guide-qq-home2.jpg" alt="图 6-2 首页显示 QQ 群递交的学歌任务与只读工作流（进行中显示，完成/失败自动消失）" loading="lazy"><figcaption>图 6-2 首页显示 QQ 群递交的学歌任务与只读工作流（进行中显示，完成/失败自动消失）</figcaption></figure>
+<p><strong>歌库</strong>：顶部「← 首页」；有任务时显示可点进度横幅（正在学《…》·步骤·进度% / N 首在排队）。空库提示 +「去学一首」。标题「全部歌曲 · N 首」；工具：搜索「找歌：我会唱的」、排序「最近学会 / 按歌名」、「＋ 学一首」。卡片有封面、歌名、歌手（本地显示「本地」；标「原唱」的副标题「原曲」，是库里的原曲，不能修音），卡片小按钮：<strong>↻ 重新学一遍</strong>（正在学/重学时禁用）、<strong>× 删掉这首</strong>（就地确认）。</p>
+<p><strong>右键菜单</strong>：</p>
+<ul>
+<li>「修音」：进修音页（原唱条目没有）；</li>
+<li>「重唱一遍」：按原来源与当前设置重学，先确认「重唱《…》会用新版本覆盖现在这版。」；</li>
+<li>「删除整首歌曲」：确认「删除《…》会把整首歌的成品、分轨和中间文件都删掉，删了找不回来。」；删的是歌库副本（整个歌曲目录），<strong>不动你的原文件</strong>、不删别的歌；</li>
+<li>「只保留歌曲/歌词/封面」（瘦身）：确认删掉修音用的 <code>edit</code> 分轨；成品/歌词/封面保留，原曲不动；瘦身后不能直接修音，要修得重学；</li>
+<li>「去歌曲目录」：打开资源管理器看这首歌的数据目录（排查/备份用）。</li>
+</ul>
+<p>读库失败显示错误条+重试，不伪装空库。重学/重唱成功后旧版被新版本替换；失败写原因并保留原记录。</p>
+<figure><img src="screenshots/guide-library.jpg" alt="图 6-3 全部歌曲（歌库）：搜索、排序、学一首、封面小按钮重学/删除，右键可修音等" loading="lazy"><figcaption>图 6-3 全部歌曲（歌库）：搜索、排序、学一首、封面小按钮重学/删除，右键可修音等</figcaption></figure>
+<h3 id="62-播放页与歌词">6.2 播放页与歌词</h3>
+<ul>
+<li>顶栏：「← 首页」、有歌时「修音」、歌名/原唱（本地显示「本地」）；无歌显示「还没在放歌 / 点一首歌开始」。</li>
+<li>歌词区：当前句高亮并按时间滚动，前后显示几行；无词显示「<strong>这首没有歌词</strong>」，无歌显示「从歌库选一首吧」；有合唱警告时上方持久提示条（6.4）。</li>
+<li>底部控制条：上一首、播放/暂停、下一首、当前时间、可拖进度条、总时长、音量图标（点击静音/取消静音，恢复约 0.7）、音量滑块（0–1）、停止。进度条可拖，聚焦后 ←/→ 每次 5 秒、Home/End 到首尾。空格播放/暂停（焦点在输入框、按钮、下拉、滑块或弹窗时不抢）；播放页 ←/→ 快退/快进 5 秒，Esc 回首页；支持系统媒体键（以系统/版本为准）。上下首按歌库顺序；停止后再播从头（以播放器实际为准）。主题切换在首页右上角或右键，背景随主题变化。</li>
+<li>歌词补写见 3.7：打开无歌词的歌先重拉详情，仍没有就触发一次后台补写，每 5 秒刷新最多约 6 分钟；补好自动出现，补不到保持无歌词，下次再试。</li>
+</ul>
+<figure><img src="screenshots/guide-now.jpg" alt="图 6-4 播放页与歌词（当前句高亮，底部为控制条与 Dock）" loading="lazy"><figcaption>图 6-4 播放页与歌词（当前句高亮，底部为控制条与 Dock）</figcaption></figure>
+<h3 id="63-底部播放条与桌面迷你条">6.3 底部播放条与桌面迷你条</h3>
+<p><strong>Dock 播放条</strong>：有歌时左半展开：封面、歌名/歌手、上一首、播放/暂停、下一首、可拖进度条+时间、音量/静音、停止、收起 ×；收起后只留小胶囊，点左端 ‹ 再展开；每次开始播放（换歌、停止/收起后再点歌、暂停→播放）自动再展开。点封面/歌名开播放页。右侧始终「歌库 / 学歌 / 更多」。</p>
+<p><strong>桌面迷你条（Windows）</strong>：选最小化到托盘后点主窗口 ×，主窗口隐藏，桌面右下角出现无边框圆角条（逻辑约 660×72，适配高 DPI；可横向拖动、贴边；主题跟随深浅色）。条上有封面/歌名、上下首、播放暂停、可拖进度条+时间、音量/静音、停止、歌单、↑歌词等；点歌词按钮在条上方弹出同宽零间隙歌词卡片（默认收起，当前句居中高亮，再点收起，随条移动）；歌单页可切歌、添加本地歌曲、自动匹配歌词，返回回播放条。具体按钮/子页面以当前 Rust 壳界面为准。托盘双击/菜单「打开小满的歌」或再双击快捷方式唤回主窗口（迷你条自动收起）；托盘「退出」彻底退出。</p>
+<h3 id="64-合唱-多人警告条含义与建议">6.4 合唱 / 多人警告条：含义与建议</h3>
+<p>播放页/学歌任务卡可能出现提示：</p>
+<blockquote>
+<p>「检测到这首歌可能是多人/双人合唱或副歌叠唱较多（拆主唱没有分干净，回退成了整轨人声），换声后可能发糊、发乱。建议换一首独唱歌曲；或去『模型』页下载其他的拆主唱模型自己试。」</p>
+</blockquote>
+<p>含义：拆主唱后质检，若主唱被分到伴唱/伴奏轨的时间比例太高（合唱、副歌叠唱多、和声太响），判定没分干净，退回整轨人声当干声，避免主唱被误删丢失；后果是换声后可能发糊、像两个人。任务卡也会带短提示（「注意：可能多人/双人合唱，拆主唱没分干净……」）。建议：① 换独唱歌曲学；② 去「模型」页「拆主唱/和声」环节换其他拆主唱模型再重学；③ 常用设置 → 更多设置 → 混音比例，把伴唱/和声调低或设 0；④ 换干净独唱为主的无损音源。警告存进 <code>song.json</code>（<code>multiSingerWarning</code>），以后每次播放都提示，不是播放器故障。快速配方不拆主唱（不触发但本来不分离和声）；轻量小模型在合唱场景也可能分不干净。</p>
+<hr />
+<h2 id="七修音页">七、修音页</h2>
+<h3 id="71-进入与首次加载">7.1 进入与首次加载</h3>
+<p>播放页顶栏「修音」，或歌库/首页封面右键「修音」（原唱条目除外）。首次打开等修音进程启动（「正在读音高…几十秒」）；超约 45 秒提示「修音进程太久没回话……点重试」并给重试。老歌以前没留音高会现场测一次（一两分钟，每 4 秒自动重拉）。报错含「重学」说明早期歌没留修音分轨，回歌库重学再修（此时无重试按钮）。没歌词也能修（按句/选区/整首）。</p>
+<h3 id="72-界面与工具">7.2 界面与工具</h3>
+<ul>
+<li>标题：修音 · 歌名，歌手 / 时长，「拖动音符或选区上下移调」，× 关闭。</li>
+<li>顶栏（整首）：「整首」<code>−</code> / <code>＋</code> 整首降/升半音（±24，伴奏和声同步移、不累积）；当前 key 显示（如 +0）；自动定调非 0 时显示「原调（+N）」一键回该值，默认 0 显示「原调」；「<strong>一键自动修音</strong>」（修音中…）；「参数 ▾/▴」；「<strong>撤销</strong>」「<strong>重做</strong>」（Ctrl+Z / Ctrl+Shift+Z）；「<strong>试听</strong>」（渲染中…）；「<strong>保存并重唱</strong>」（在存…）。</li>
+<li>提示条：自动修音摘要、试听/保存进度、错误与提醒；底部提醒「改完点『保存并重唱』整首重唱（约 2–3 分钟）；不保存离开不会动原曲」。</li>
+<li><strong>音高画布（钢琴卷帘）</strong>：钢琴键盘 + 半音网格；淡色带是她的舒适音域；灰线 = 原唱实测、蓝线 = 当前目标音高；音符块标音名、悬停看时间/偏差，颜色分在音准 / 偏差 / 跑调出音域；图例：在音准、偏差、跑调/出音域、原唱实测。</li>
+<li>工具：<strong>选择</strong>（拖音符/选区上下移调；空白处拖出选区；双击音符对准半音）、<strong>画线</strong>（按住画出新的目标音高线）、<strong>擦除</strong>（拖过一段恢复自动修音结果）。<strong>频谱</strong>下拉：背景显示人声 / 伴奏 / 干声 / 原唱频谱或关闭。</li>
+<li>拖动时显示「+N 半音」，音符块与曲线实时动；松手才记入待保存操作；同一选区连续拖合并为一条（只留最终偏移）；不写盘不重唱，点「保存并重唱」才生效。画布键盘：↑/↓ 移调、Shift+↑/↓ 移八度、Delete 恢复自动、空格试听（以实际为准）。</li>
+<li><strong>选区操作条</strong>：显示「整句 m:ss–m:ss」或「选区 m:ss–m:ss」；<code>−半音</code>、<code>＋半音</code>、<code>−八度</code>、<code>＋八度</code>、<code>对准半音</code>、<code>拉直</code>（往中心收、压平起伏 0.3）、<code>恢复自动</code>、<code>清除选区</code>。</li>
+<li><strong>歌词句列表</strong>：序号、起始时间、歌词、主要音名跨度；大部分音超出她能唱的音域时标「<strong>出音域</strong>」并变红；右侧迷你音高图（带内正常、出带显红）。点一行选中该句；没有歌词时提示按句/选区改音高。</li>
+</ul>
+<figure><img src="screenshots/guide-pitch.jpg" alt="图 7-1 修音页：钢琴卷帘、选区操作条、歌词句列表（截图歌为《光芒》）" loading="lazy"><figcaption>图 7-1 修音页：钢琴卷帘、选区操作条、歌词句列表（截图歌为《光芒》）</figcaption></figure>
+<h3 id="73-修音报告指标">7.3 修音报告指标</h3>
+<p>报告（如 <code>pitch-report.json</code> 及摘要）核心字段：</p>
+<ul>
+<li><strong>音符总数（notesTotal）</strong>：本次评估的音符数。</li>
+<li><strong>修正数（notesCorrected）</strong>：被自动拉回的音符数。</li>
+<li><strong>容差内（notesWithinTolerance）</strong>：偏差不超过容差、保持不动的音符数。</li>
+<li><strong>超范围 / 保留（notesOutOfRange）</strong>：偏差超过最大修正或落在安全范围外而保持原样的音符数；界面摘要叫「<strong>保留 N 个</strong>」。</li>
+<li><strong>平均修正（meanAbsCorrectionCents）</strong>：被修正音符的绝对修正量平均，单位音分。</li>
+<li><strong>最大修正（maxAbsCorrectionCents）</strong>：被修正音符里的最大绝对修正量，单位音分（通常不超过设置的「最大修正」，八度/滑音修复等单独逻辑除外）。</li>
+<li><strong>沙哑率与音域</strong>：来自当前声音档案（默认小满）。小满干净音域约 <strong>A#3–E5</strong>（实测沙哑率约 ≤10%）；<strong>F5 起明显沙</strong>（约 28%），<strong>G5 以上容易破</strong>（83%+），低于 A#3 更低更沙。用途：修音页给句子标「出音域」、画舒适带、把出音域音符标红；自动定调评估原调能不能唱（默认上下限 0，实际不自动移）；对话工具音高体检的逐句沙哑/出音域提示（桌面版以页面为准）。</li>
+</ul>
+<p><strong>界面实际摘要</strong>：一键自动修音完成后提示条显示，例如：「自动修音好了：修正 X 个音，容差内 Y 个，保留 Z 个；修复 八度掉落N / 静音低音N / 极端滑落N / 快速回弹N / 硬跳刺N；保持原调（能唱就不自动移调）；点『保存并重唱』生效」。修复项只在有数量时出现；默认显示保持原调。若手动允许并实际移调，显示「自动定调 +N 半音（实在唱不了才移调，伴奏跟着移）」。完整字段在报告里，页面摘要目前只显示三项计数 + 修复项，完整指标以界面/报告为准。改动占比或平均修正过大时安全阀会降级为只修补、不做音准拉回，属正常保护。</p>
+<h3 id="74-默认轻修与参数怎么调">7.4 默认轻修与参数怎么调</h3>
+<ul>
+<li><strong>容差（toleranceCents）</strong>：默认 <strong>10 音分</strong>，范围 0–50；偏差 ≤ 容差不动。调小更贴原调但转音多可能发紧，调大动更少。</li>
+<li><strong>最大修正（maxCorrectionCents）</strong>：默认 <strong>30 音分</strong>，范围 10–200（参数定义 0–200）；单音最多拉回这么多，更大的当换气/滑音不动。</li>
+<li><strong>强度（strength）</strong>：默认 <strong>0.2</strong>，0–1；拉回准星的比例：0.2 轻拉保音色，1 完全拉回，0 不修。</li>
+<li><strong>保留颤音（preserveVibrato）</strong>：默认<strong>开</strong>；开 = 整体平移保留颤音滑音，关 = 压到准星并拉平颤音。注意：当前修音页参数面板只有容差、最大修正、强度、自动移调最多升/最多降和重置默认；<strong>保留颤音在「常用设置 / 工作流 → 修音高」检查器里</strong>（提示：容差 10 · 强度 0.2 · 最大修正 30 · 保留颤音开（默认不移调）），以界面位置为准。</li>
+<li><strong>自动移调最多升 / 最多降</strong>：默认 <strong>0 / 0（不自动移调）</strong>；可在修音页手动调到 0–6 半音，再点自动修音，才会按当前声音档案评估并在允许范围整首移调（伴奏/和声跟着移）。</li>
+<li><strong>重置默认</strong>：容差 / 最大修正 / 强度 / 自动移调上下限恢复 10 / 30 / 0.2 / 0 / 0（不影响保留颤音）。</li>
+<li><strong>生效</strong>：改参数不会立刻动画布；点「一键自动修音」重算自动计划并显示摘要，再点「保存并重唱」写盘重生成。顶部「整首 −/＋」是手动移调，与自动移调不同：保存/试听只施加一次，伴奏同步，不重复叠加。</li>
+</ul>
+<h3 id="75-手动修音">7.5 手动修音</h3>
+<ol>
+<li>在歌词列表点一句，或画布空白处拖出选区；「清除选区」恢复整句。</li>
+<li><strong>拖动移调</strong>：选择工具拖音符/选区上下，或选区条 ±半音 / ±八度；松手记一次。</li>
+<li><strong>画曲线</strong>：切「画线」按住拖动画新音高线（有声帧、按原音高八度位置），松手记一次。</li>
+<li><strong>擦除</strong>：切「擦除」拖过一段，恢复自动修音结果。</li>
+<li><strong>双击对准</strong>：选择工具双击音符对准最近半音（提示「已对准半音：A → A#」）。</li>
+<li><strong>拉直 / 恢复自动</strong>：选区后点「拉直」或「恢复自动」。</li>
+<li><strong>撤销 / 重做</strong>：按钮或 Ctrl+Z / Ctrl+Shift+Z；只改待保存操作，不自动重唱。</li>
+<li><strong>整首调 key</strong>：顶栏 <code>−</code>/<code>＋</code>（±24）；自动定调非 0 时「原调（+N）」一键回自动值。</li>
+<li>所有操作先记内存，<strong>不点保存并重唱就离开，不会改原曲/原成品</strong>。</li>
+</ol>
+<h3 id="76-试听">7.6 试听</h3>
+<p>点「试听」按当前范围渲染一小段：优先画布选区，否则当前整句；最长约 <strong>60 秒</strong>。渲染时「渲染中…」，提示「正在渲染试听…（第一次要等换声模型加载，约 20–30 秒；之后通常 1 秒内）」；完成后页内播放、画布播放头跟随。试听是当前待保存改动 + 当前音色 + 片段，不是最终成品；满意再保存。失败显示「试听失败：……」，多为桥/显存/首次加载超时，按第十章排查。</p>
+<h3 id="77-保存并重唱">7.7 保存并重唱</h3>
+<p>点「保存并重唱」保存音高计划、手动操作与整首 key，并在后台重新生成整首成品（重新换声、伴奏/和声移调、混音）。页面显示「正在重唱整首… 已用 N 秒（通常 2–3 分钟）」，按钮「在存…」；通常需 <strong>2–3 分钟</strong>（看显卡与长度）。随后回首页见只读工作流（「正在翻唱《…》…只读工作流·完成自动消失」），别的页面也能看到全局重唱状态条/完成提示。期间别关软件；重唱任务界面无取消按钮。完成后播放器/歌库换成新成品，可点「听听」确认（提示以界面为准）。保存请求超时上限约 900 秒。重唱不重下原曲、不重新拆分或识别歌词，保留分轨与歌词；多次保存不累积移调（伴奏/和声保留未移调副本）。失败会显示原因，原曲与上一版成品仍在。</p>
+<h3 id="78-保留原曲与和声">7.8 保留原曲与和声</h3>
+<ul>
+<li><strong>原曲不会被改坏</strong>：修音改的是她要唱的目标音高；原唱、伴奏、干声等原分轨保留在 <code>edit/</code>（<code>orig.mp3</code> 原唱、<code>inst.mp3</code> 伴奏、主唱/和声/人声分轨、无损干声 <code>dry.flac</code>）。画布灰线「原唱实测」和频谱图层「原唱/伴奏/干声」供对比，试听/重唱只重新生成她的声音并混音。</li>
+<li><strong>和声不换声</strong>：推荐链路拆出的和声（back）保留原声、不走换声；<code>harmonyMix</code> 默认 <strong>0.4</strong>，可在「常用设置 → 更多设置 → 混音比例」调（0–1），设 0 或很小就不混入。男声歌和声很响时，原声和声与她女声叠着可能像两个人，可调低/关闭或换音色。</li>
+<li><strong>伴奏</strong>按 <code>accompanimentMix</code> 0.8 混入（人声固定 1）；伴奏/和声随整首 key 同步移调，有未移调副本，多次重唱/切回原调不累积偏移。</li>
+<li>修音/重唱生成她的版本，原唱素材保留用于对比；「原唱」标签的原曲条目本身不能修音。</li>
+</ul>
+<h3 id="79-小提醒">7.9 小提醒</h3>
+<p>没歌词也能修；若你在 DSH 对话里用工具改过同一首歌音高，已打开的修音页会提示「在对话里改过这首歌的音高，已重新载入」防旧画布覆盖。默认与按钮可能随小版本微调，以当前界面为准（默认应为 10 / 0.2 / 30、不自动移调）。</p>
+<hr />
+<h2 id="八训练自己的音色">八、训练自己的音色</h2>
+<h3 id="81-什么时候需要训练">8.1 什么时候需要训练</h3>
+<p>默认小满女声唱男声低音歌会吃力；翻唱多男声歌建议训练自己的音色；想更接近本人或某种音色风格也可训。训出的是 DDSP-SVC 6.3 模型（<code>.pt</code>），只供本机换声用。训练吃显卡和时间，无独显不建议（慢到按天算）；只想听好成品可先用小满+推荐链路。</p>
+<h3 id="82-入口与页面">8.2 入口与页面</h3>
+<p>「更多 → 训练我的声音」。标题「训练我的声音」，副标题「给我一段干净的干声，训出更像我的声音。」，右上「← 更多」。左主卡：状态（还没开始 / 排队 / 准备数据 / 训练中 / 完成 / 失败；完成显示「可以学歌了」「去学歌 →」）、步骤①「准备干声」、步骤②「选干声目录和底模」、底部进度/日志（开始训练自动展开，可收起并记住；显示 N% · 第 done/total 步 · 已跑多久 · 还剩多久；训练中可「取消训练」）。右参数卡「训练参数」：模型名（可选）、轮数、音高范围 Hz、「开始训练」。</p>
+<figure><img src="screenshots/guide-train.jpg" alt="图 8-1 训练我的声音：左侧准备干声/选目录与底模，右侧训练参数" loading="lazy"><figcaption>图 8-1 训练我的声音：左侧准备干声/选目录与底模，右侧训练参数</figcaption></figure>
+<h3 id="83-步骤①准备干声三种方式">8.3 步骤①：准备干声（三种方式）</h3>
+<ol>
+<li><strong>从歌曲拆</strong>（默认）：用现成的歌（最好无损 flac）拆干声。点「选歌」，勾选一首或多首（或选文件夹勾选，<strong>别把整个音乐库倒进来</strong>）。自动走「<strong>KIM 分离 → 拆主唱 → 去混响 → 切 2–12 秒小段</strong>」，一首约 3 分钟，显卡越好越快；输出存到输出目录并自动填进步骤②的干声目录。从歌拆出的语料练完可清掉省空间；版权/人格权归原演唱者。</li>
+<li><strong>去混响</strong>（录音去混响）：适合自录手机清唱/朗读 wav、mp3、flac 或整个文件夹，先去房间混响再切 2–12 秒小段，不拆歌；选文件/文件夹，自己放的原录音不会被删。</li>
+<li><strong>只切段</strong>（按钮「只切段」）：录音已够干净，只按 2–12 秒切开，不去混响不分离。</li>
+</ol>
+<p>选好源可先点「只拆干声」只切段不训练；直接点「开始训练」会自动先拆再训。处理中显示步骤、第几个文件、已切段数；失败显示「没成：……」和日志。界面提示语料<strong>至少 3 个 wav</strong>（或等价干声片段）；越多越干净越好，建议清唱/朗读、少伴奏噪声混响，从歌拆选独唱、音质好的歌。</p>
+<h3 id="84-步骤②干声目录与底模">8.4 步骤②：干声目录与底模</h3>
+<ul>
+<li>干声目录：拆/去混响/切段完成后自动填入；也可「选目录 / 换目录」直接选已处理好的干声目录（不必经步骤①，自己放进去的不会被删）；留空提示「用刚拆好的语料（不用选）」；没有最近语料时会要求先选/处理。</li>
+<li>保存到：显示训练结果保存目录（默认在数据目录训练目录下，以界面为准）。</li>
+<li>底模：训练从底模起步、结构自动对齐。默认 <code>ddsp6.3_6x512_10x2048</code>；点箭头展开底模列表可换其他结构包（共 7 个，每个显示大小与已装/未装，未装点「下载」自动接上）。不装底模从零训容易出杂音；不同结构显存不同，默认最省心。</li>
+</ul>
+<h3 id="85-训练参数">8.5 训练参数</h3>
+<ul>
+<li>模型名（可选）：建议英文/数字如 <code>voice-1</code>（界面提示中文名部分环境可能撞编码）；不起名自动 <code>voice-N</code>。</li>
+<li>轮数：默认 100，范围 20–2000。建议 <strong>200–250 轮（约 2400–3000 步）</strong>更清楚；100 轮约 20 分钟；每轮步数取决于段数/batch，段越多每轮越久，段少别调太大（易过拟合）。经验：1200 步左右声音发虚；<strong>2000 步以上才稳定，3000 步最好</strong>（更长）。</li>
+<li>音高范围 Hz：最低/最高，默认 <strong>65–800</strong>；普通女声 65–800 够用，语料有海豚音（&gt;1000Hz）再把上限调到 1300–1400。</li>
+<li>「开始训练」（提交中「提交中…」）全程后台，可离开页面听歌；期间别关软件/断电，中断后一般需重新开始（以界面为准）。</li>
+</ul>
+<h3 id="86-显存与时间提示">8.6 显存与时间提示</h3>
+<ul>
+<li>显卡：NVIDIA（CUDA）或 AMD（ROCm）独显均可；<strong>建议显存 12GB 及以上</strong>。官方说明 24GB 卡训 3000 步峰值约 <strong>16GB</strong>。8GB 等小显存可能很慢或失败：关闭 ComfyUI、生图、游戏等占显存程序；可试更少轮数/更小底模；仍不行换大显存机器；虚拟机需 GPU 直通。没有独显不建议训（纯 CPU 按天算）。</li>
+<li>时间：看显卡、段数、轮数、底模；进度区显示已跑与剩余估算（「还剩」仅估算，以日志为准）；100 轮主流独显约二十分钟量级，200–250 轮更久，小显存/CPU 慢很多。训练期间别并行学歌、修音重唱、生图等抢显存任务。</li>
+</ul>
+<h3 id="87-完成后如何设为声音版权提醒">8.7 完成后如何设为声音、版权提醒</h3>
+<ul>
+<li>状态到「完成」显示「可以学歌了」「去学歌 →」。完成后自动收进「<strong>我的声音</strong>」、<strong>自动选中</strong>、通知换声桥重新加载；下一首学的歌/重唱即用新音色，<strong>不用手动找目录点选用</strong>。</li>
+<li>手动切换：「设置 → 我的声音 → 换声音 / 导入」点目标模型（标「正在用」）；点「小满」换回。也可在常用设置换声处选「我的声音」保存。<strong>已学会的旧歌不会自动换音色</strong>，要重学/重唱那首。</li>
+<li>导入现成模型：同一抽屉「换声音 / 导入新声音」→「浏览」选 <code>.pt</code>（同目录带 <code>config.yaml</code> 最好）→「确定」；只认 DDSP-SVC 6.3，RVC/SoVITS 等会被拒绝说明。</li>
+<li>模型文件在数据目录 <code>voices/</code> 相关目录；声音列表 × 删除会连模型文件一起删（约 1GB，删了要重训/重导）。从歌拆出的训练语料练完可清；自己放的原录音不会被软件删。</li>
+<li>训练失败/很慢：展开日志看最后几行（多为显存不足、底模未装/下载失败、干声目录不对或片段少于 3 个 wav、磁盘不足），按 8.3–8.6 排查。</li>
+<li><strong>版权与人格权</strong>：软件只提供分离、去混响、训练、换声工具，怎么用由你负责。从别人歌曲拆出的声音、原唱录音、歌词、伴奏版权归原权利人；声音还可能涉及人格权/声音权益。未经授权不要商业发行、收费翻唱、冒充、虚假代言或违法使用，不要上传/传播他人未授权声音模型。仅用于个人学习、研究、爱好等合法非商业用途；公开翻唱前确认授权。默认小满为项目方自训、本人授权；自训/导入模型请确认你有权使用语料与声音。</li>
+</ul>
+<hr />
+<h2 id="九设置与常用设置">九、设置与常用设置</h2>
+<h3 id="91-学歌配置主页">9.1 「学歌配置」主页</h3>
+<p>「更多 → 设置」。标题「学歌配置」，副标题「v版本号 · 一切就绪，可以学歌了 / 还差 N 项…」；右上「← 更多」。未就绪/准备中显示「准备学歌环境」大卡（链路选择、缺失清单、一键准备按钮、失败原因、步骤进度，见 3.2–3.3）。就绪后显示三张摘要卡：</p>
+<ol>
+<li><strong>我的声音</strong>：正在用的声音与「正在用/未导入」，按钮「换声音 / 导入」（5.6）。</li>
+<li><strong>常用设置</strong>：MSST（默认）/ UVR6（内置）切换、当前「X 链路」摘要、按钮「常用设置 →」；下方提示改完对下一首新学的歌生效。</li>
+<li><strong>模型与存放位置</strong>：状态（都装好了/还差 N 项）、模型目录、按钮「工作流 →」。</li>
+</ol>
+<figure><img src="screenshots/guide-more.jpg" alt="图 9-1 「更多」页：模型 / 训练我的声音 / 接入记录 / 设置 / 关于" loading="lazy"><figcaption>图 9-1 「更多」页：模型 / 训练我的声音 / 接入记录 / 设置 / 关于</figcaption></figure>
+<figure><img src="screenshots/guide-settings.jpg" alt="图 9-2 学歌配置（设置）主页：一切就绪，可以学歌了" loading="lazy"><figcaption>图 9-2 学歌配置（设置）主页：一切就绪，可以学歌了</figcaption></figure>
+<h3 id="92-常用设置页链路步骤参数全局项">9.2 常用设置页（链路步骤、参数、全局项）</h3>
+<p>入口：摘要卡「常用设置 →」或学歌页「调整 → 自定义…」。顶部「← 学歌配置」「常用设置」「默认给结果；想精调，逐项展开」，右上「保存 / 保存改动（N）」。<strong>改动先进草稿，点保存才生效</strong>；不保存离开可放弃。</p>
+<ul>
+<li><strong>左栏「链路步骤」</strong>：显示「N 步 · M 可选」「已就绪·下一首生效 / N 项待保存」；四个预设：推荐 / 快速 / 轻量 / 自定义；提示「点一行看参数；右侧开关只改这一步，保存后对下一首新学的歌生效。」每步一行（开关、步骤名、当前模型/参数摘要）。必选步骤（取音频、修音高、换声、混音等）开关锁定，点了提示必选不能关；可选步骤（拆主唱、去混响、对歌词、OpenTune 修准、降噪、去齿音、人声增强、响度统一）按依赖开关（开去混响需先有拆主唱，关上游需先关下游；以页面提示为准）。</li>
+<li><strong>右栏检查器</strong>：</li>
+<li><strong>更多设置</strong>（全局）：路径、学歌中间产物缓存、匿名安装统计（9.4–9.6）。</li>
+<li><strong>修音高</strong>：容差、最大修正、强度、<strong>保留颤音开关</strong>；提示默认「容差 10 · 强度 0.2 · 最大修正 30 · 保留颤音开（默认不移调）」；影响下一首新学与修音页默认。</li>
+<li><strong>换声</strong>：全局「我的声音」「音高提取」（三裁判 F0 默认 / RMVPE / FCPE / SwiftF0 / PESTO / Pitchy-Sing）；步骤参数有推理步数（跟随配方 25，可选 50 等）与 chunkSec（跟随配方 60 秒；0=整首一次，小显存自动分段）。</li>
+<li><strong>混音</strong>：伴唱/原曲和声默认 0.4（0–1，0=不要，不换声）；伴奏默认 0.8（0–1.5；人声固定 1）；滑块+数字框，保存同步全局。</li>
+<li><strong>分离 / 拆主唱 / 去混响</strong>：引擎 MSST/UVR6；MSST 显示配方模型选择；UVR6 显示主模型/拆主唱/去混响模型与主分离合奏（≥2 主分离模型、算法与提示，5.5）。切 UVR6 时配方自动回推荐、自定义步骤/参数被清掉并提示。</li>
+<li><strong>对歌词</strong>：线路 自动（Qwen3-ASR 优先、Whisper 兜底，默认）/ Qwen3-ASR / Whisper；显示当前实际线路（Qwen3-ASR + 对齐器 / Whisper 兜底 / 还没装听词组件）。</li>
+<li><strong>其他步骤</strong>（启用并选中才显示参数）：降噪噪声底、去齿音强度、人声增强、响度统一、取音频最长片段等（具体字段以页面为准）；可「恢复此节点默认」。</li>
+<li><strong>底部</strong>：链路完整性（必选齐全、依赖顺序正确）、摘要（修音容差/强度、换声步数、混音比例、模型已装数）、有未保存改动时「放弃改动」。保存成功提示「已保存，下一首新学的歌生效」；失败保留草稿并显示错误。</li>
+</ul>
+<h3 id="93-工作流页节点式链路">9.3 工作流页（节点式链路）</h3>
+<p>「设置 → 模型与存放位置 → 工作流 →」。标题「工作流」，副标题「节点式学歌链路：滚轮缩放、拖空白平移；改动只影响下一首新学的歌。」画布上每个步骤是节点、按依赖连线，显示步骤名、当前模型/参数、开关与后端（MSST/UVR6、pitch_engine、DDSP-SVC 6.3、OpenTune、FFmpeg 等）；学歌时看节点运行态/耗时。可点节点看参数、开关可选步骤、「＋ 加一步……」「去掉这一步」、换模型/后端。规则同常用设置：必选不能关；不能去掉仍被依赖的步骤；不能移到依赖之前（提示「这一步要排在它依赖的步骤后面，反过来唱不了」）；改完点保存改动，提示「链路已保存：下次学歌按新链路，不用重启」。与常用设置读写同一份链路；手势与按钮以界面为准；不熟时用常用设置列表改更稳。</p>
+<h3 id="94-更多设置路径与安装目录">9.4 更多设置、路径与安装目录</h3>
+<ul>
+<li>常用设置「更多设置」：路径、学歌分步缓存（9.6）、匿名安装统计（默认关；打开只发一次 +1，不带机器码/路径/账号/版本；已发过显示「已经发过这一次。」）。</li>
+<li><strong>路径</strong>（一般留空用默认）：分离用 Python、MSST 目录、六轨/拆主唱/去混响的权重与配置、启动脚本（默认 <code>run_msst.py</code>）、换声桥地址（空=<code>http://127.0.0.1:9881</code>）、ASR 程序/模型/对时间模型、Whisper 程序/模型（兜底，可选）、模型目录（留空=数据目录 <code>models/</code>；改完重启）、UVR6 CLI（留空用内置）、UVR6 模型目录。页面显示默认位置（分离权重 <code>&lt;msstHome&gt;/pretrain</code>、配置 <code>&lt;msstHome&gt;/configs</code>、其他模型 <code>&lt;modelsDir&gt;</code>）和「打开分离权重目录 / 打开模型目录」；改完「保存路径」→「路径存好了，下一首学歌就用这些」。</li>
+<li><strong>安装与准备</strong>（3.3）：摘要（都装好了 / 还差 N 项）→「查看 / 补装」；展开有「装到」（安装/模型目录，留空=数据目录；只填目录自动建「DSH-唱歌」；模型目录最多约 15G）、链路选择（仅 MSST 显示；准备中禁用）、缺失清单、一键准备按钮、失败原因与进度；保存目录提示「存好了：模型装这里（重启生效）」。已就绪时无一键准备按钮（3.3 重新执行）。</li>
+</ul>
+<h3 id="95-数据目录日志备份迁移卸载">9.5 数据目录、日志、备份、迁移、卸载</h3>
+<ul>
+<li><strong>数据目录</strong>：默认 <code>%USERPROFILE%\.dsh\dsh-xiaoman-cover</code>（也写作 <code>~/.dsh/dsh-xiaoman-cover</code>）。含 <code>settings.json</code>、<code>songs/</code>（每首一目录：成品、<code>edit/</code> 分轨、<code>work/</code> 缓存、歌词/封面/<code>song.json</code>）、<code>voices/</code>、<code>models/</code>、<code>msst/</code>、<code>engine/</code>（Python 环境、ffmpeg）、<code>asr/</code>、<code>svc/</code>、<code>bridge/</code>、<code>opentune/</code>、<code>jobs.json</code>、<code>lyrics-spawn.log</code> 等。<strong>日志</strong>在 <code>%LOCALAPPDATA%\XiaomanSingData\rust-shell.log</code>（反馈优先附上；同目录 <code>close-pref.txt</code> 存关闭偏好）。<strong>程序目录</strong>通常在 <code>%LOCALAPPDATA%\XiaomanSing</code>（以安装向导为准），与数据目录分开。</li>
+<li><strong>环境变量 <code>XIAOMAN_DATA_DIR</code></strong>：启动软件前设为<strong>数据目录本身的绝对路径</strong>，软件直接用它（不再拼 <code>dsh-xiaoman-cover</code>）。兼容 <code>XIAOMAN_SING_HOME</code> / <code>DSH_SING_HOME</code>（同样精确目录）；弹窗提的 <code>XIAOMAN_HOME</code> 是上级根目录（会自动拼 <code>dsh-xiaoman-cover</code>），新手直接用 <code>XIAOMAN_DATA_DIR</code>。<strong>换目录不会自动搬数据</strong>：先退出软件，把旧数据目录整个复制/移动到新位置，再设变量启动，否则新目录会被当全新安装；启动后核对设置/歌库数量。环境变量改后需重开软件生效。</li>
+<li><strong>备份</strong>：完全退出软件后复制整个数据目录即完整备份（歌库、模型、环境、音色、设置、训练记录都在内）；只要成品就拷 <code>songs/</code>（以后想修音需带 <code>edit/</code>、<code>work/</code>）。恢复同理（先退出再覆盖；覆盖会替换当前数据，想清楚）。</li>
+<li><strong>卸载</strong>：先备份并退出软件；Windows「设置 → 应用 → 已安装的应用」找「小满的歌 / XiaomanSing」卸载（或开始菜单/安装目录卸载项，以实际为准）。卸载移除程序文件与快捷方式，<strong>默认不删用户目录的数据目录</strong>。彻底清干净：确认不要后手动删 <code>%USERPROFILE%\.dsh\dsh-xiaoman-cover</code>、日志目录 <code>%LOCALAPPDATA%\XiaomanSingData</code>、以及若残留的程序目录 <code>%LOCALAPPDATA%\XiaomanSing</code>；用了 <code>XIAOMAN_DATA_DIR</code> 就删自定义目录。删前核对路径，删除不可恢复。</li>
+</ul>
+<h3 id="96-空间占用缓存与瘦身">9.6 空间占用、缓存与瘦身</h3>
+<ul>
+<li>占用：推荐一键准备约 13.0GB（快速约 6.5GB、轻量约 7.6GB）；模型目录最多约 15GB；每首成品几十 MB 起，加 <code>edit/</code> 与 <code>work/</code> 更多；训练语料/额外模型另算。建议至少空 20GB。</li>
+<li><strong>自动清理（当前实际）</strong>：每学完一首自动整理——<strong>只保留最新 1 首</strong>的完整中间产物（<code>work/</code> + <code>edit/</code>，供继续修音/单节点重跑）；更早的歌只留<strong>成品、歌词、封面、recipe、伴奏 <code>inst.mp3</code>、干声 <code>dry.flac</code></strong>（原样不转码）；<code>work/</code> 缓存总上限约 <strong>5GB</strong>（最新一首即使超过也保留）；正在学/排队/重跑的歌受保护。0.4.3 公告的「最近 3 首」已过时，以卡片显示的 keep 数为准。</li>
+<li><strong>手动清理</strong>：常用设置 → 更多设置 →「<strong>学歌中间产物</strong>」卡（显示占用与首数）：「<strong>整理旧歌（立即释放）</strong>」把旧歌立即瘦身并提示释放量；「<strong>清空全部分步缓存</strong>」只删各歌 <code>work/</code>，不动成品与歌库、保护正在学/重跑。单曲瘦身：歌库右键「只保留歌曲/歌词/封面」（删 <code>edit/</code>，以后不能直接修音）。删歌：整首目录删，不可恢复但不动原文件。清理训练语料、不用的模型（删音色连模型文件约 1GB 一起删，有确认）。勿随意手删 <code>engine/</code>、<code>voices/</code>、<code>models/</code>。切换链路/换模型不会自动删旧模型。</li>
+</ul>
+<hr />
+<h2 id="十接入审核与接入记录">十、接入审核与接入记录</h2>
+<p>软件除了本机窗口自己用，还会被外部入口调用：DSH 的聊天/插件、QQ 群点歌、AstrBot、Coopanion。0.4.4 起，<strong>没被批准的接入调不动软件</strong>——谁能点歌、谁刚才点了什么，都在「接入记录」里看。</p>
+<figure><img src="screenshots/guide-access.jpg" alt="图 10-1 接入记录：上半是接入名单（允许 / 停用），下半是最近调用（新的在最上面，自动刷新）" loading="lazy"><figcaption>图 10-1 接入记录：上半是接入名单（允许 / 停用），下半是最近调用（新的在最上面，自动刷新）</figcaption></figure>
+<h3 id="101-五个接入是谁">10.1 五个接入是谁</h3>
+<table>
+<thead>
+<tr>
+<th>接入（页面上显示的名字）</th>
+<th>谁在用</th>
+<th>默认状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>小满的歌 · 桌面界面</td>
+<td>本机窗口、网页界面自己的操作</td>
+<td>始终允许</td>
+</tr>
+<tr>
+<td>QQ 点歌</td>
+<td>DSH 的 QQ 点歌插件（QQ 群/私聊里「唱 歌名」）</td>
+<td>待批准</td>
+</tr>
+<tr>
+<td>AstrBot 插件</td>
+<td>AstrBot 的点歌插件（自然语言点歌）</td>
+<td>待批准</td>
+</tr>
+<tr>
+<td>Coopanion 扩展</td>
+<td>Coopanion 的「小满的歌」World（对 Coo 说「唱 歌名」）</td>
+<td>待批准</td>
+</tr>
+<tr>
+<td>DSH「小满的歌」插件</td>
+<td>在 DSH 页面里学歌、或在 DSH 对话里让我点歌</td>
+<td>待批准</td>
+</tr>
+</tbody>
+</table>
+<p>每个接入有自己的随机凭据，存在数据目录的 <code>access.json</code>（Windows：<code>%USERPROFILE%\.dsh\dsh-xiaoman-cover\access.json</code>，Linux：<code>~/.dsh/dsh-xiaoman-cover/access.json</code>）。这个文件相当于钥匙，不要发给别人。</p>
+<h3 id="102-怎么允许-停用">10.2 怎么允许 / 停用</h3>
+<p>入口：底部 Dock「更多」→「接入记录」。</p>
+<ul>
+<li>「接入名单」卡：每个接入一行，显示名字、状态徽标（<strong>已批准 / 待批准 / 已停用</strong>）、说明和最近调用时间。</li>
+<li>待批准：右边有「<strong>允许</strong>」和「<strong>拒绝</strong>」；</li>
+<li>已批准：右边有「<strong>停用</strong>」；</li>
+<li>已停用：右边有「<strong>重新允许</strong>」。</li>
+<li>只有「已批准」的接入才能让软件学歌、请求直接播放成品。没批准（待批准）、被拒绝/停用、凭据不对或没带凭据的调用都会被拦下，<strong>不会开始学歌</strong>，并在「最近调用」里留一条拦截记录。</li>
+<li>用哪个就批哪个；其余保持待批准或拒绝即可。桌面界面始终允许，不需要批。</li>
+</ul>
+<h3 id="103-最近调用怎么看">10.3 最近调用怎么看</h3>
+<p>「最近调用」卡每 2.5 秒自动刷新，新的在最上面。每条记录：</p>
+<ul>
+<li><strong>歌名</strong>（本地音源学来的会带「本地音源」小标签）；</li>
+<li><strong>来源接入与来源</strong>：如「QQ 点歌 · QQ 群「满满的唱歌学习」」「QQ 点歌 · QQ 私聊」「AstrBot · 平台/用户名」「Coopanion · 昵称」「DSH「小满的歌」插件」。来源信息是调用方随任务带过来的，只作展示；<strong>接入身份以登记为准</strong>（自称是别的接入没用）；</li>
+<li><strong>结果徽标</strong>：已放行 · 直接播放成品 / 已放行 / 排队中 / 正在学·步骤名·百分比 / 学会了 / 没学成·原因 / 已拦截 · 未获批准 / 已拦截 · 接入已停用 / 已拦截 · 未带接入密钥 / 已拦截 · 密钥不对 / 已拦截 · 未登记的接入；</li>
+<li>时间（月-日 时:分）。</li>
+</ul>
+<p>记录最多保留最近 300 条，只记调用留痕，不存音频内容。</p>
+<h3 id="104-常见情况">10.4 常见情况</h3>
+<ul>
+<li><strong>第一次从 QQ / AstrBot / Coopanion / DSH 点歌被拦</strong>：到「更多 → 接入记录」找到对应接入，点「允许」，再点一次。</li>
+<li><strong>重装、换数据目录或换机器</strong>：<code>access.json</code> 是新生成的，各接入要重新批准。</li>
+<li><strong>只想本机用</strong>：外部接入一个都不批准即可，本机窗口照常用。</li>
+<li><strong>谁在用什么</strong>：接入记录里一眼能看到每个接入的最近一次调用时间；不想让某个接入再用就「停用」。</li>
+</ul>
+<hr />
+<h2 id="十一点歌插件qq-点歌-astrbot-coopanion-dsh">十一、点歌插件：QQ 点歌 / AstrBot / Coopanion / DSH</h2>
+<p>「点歌插件」是给外部聊天入口用的配套插件：它接住「唱 歌名」这类话，优先找本地无损音源（找不到再去 B 站找），然后<strong>调用小满的歌软件</strong>去学、去播放，或把成品发回聊天。三个点歌插件调的是同一套软件接口（<code>/api/dsh-xiaoman-cover/...</code>），软件本体始终按它自己当前生效的配方、音色、混音参数来跑；插件只是入口和搬运工。</p>
+<blockquote>
+<p>每个点歌插件都要先在软件「更多 → 接入记录」里<strong>允许</strong>对应接入，才调得动软件（见第十章）。没允许会被拦下并留痕。</p>
+</blockquote>
+<h3 id="111-dsh-的-qq-点歌插件dsh-xiaoman-cover-qq">11.1 DSH 的 QQ 点歌插件（<code>dsh-xiaoman-cover-qq</code>）</h3>
+<p><strong>做什么</strong>：在 QQ 群或私聊里接住点歌消息，优先用本地无损库（<code>localDirs</code>，默认如 <code>F:/张靓颖</code>、<code>F:/YINYUE</code>），找不到再去 B 站搜；学好后按设定发语音条或原文件回 QQ。</p>
+<p><strong>怎么点</strong>：在允许的群里发「唱 歌名」（前缀 <code>唱</code> / <code>点歌</code> / <code>翻唱</code> 可在 <code>settings.json</code> 的 <code>prefixes</code> 改）；私聊要该 QQ 号在白名单里。默认什么群都不接、私聊也不接。</p>
+<p><strong>设置页</strong>：DSH 左侧栏「点歌设置」（见图 11-1）。</p>
+<figure><img src="screenshots/guide-qq-settings.jpg" alt="图 11-1 DSH「点歌设置」：QQ 点歌插件" loading="lazy"><figcaption>图 11-1 DSH「点歌设置」：QQ 点歌插件</figcaption></figure>
+<ul>
+<li><strong>允许点歌的群</strong>：输入群号点「添加」变成标签，× 删除；留空 = 一个群都不接。</li>
+<li><strong>允许私聊点歌的 QQ 号</strong>：同上；留空 = 谁私聊都不接（防陌生人拿你的机器人点歌）。</li>
+<li><strong>连接 QQ 的方式（高级，一般不用改）</strong>：<code>ws-client</code> 我们去连它（默认 NapCat 的 <code>ws://127.0.0.1:12551</code>）/ <code>ws-server</code> 它来连我们 / <code>http</code> 它把事件 POST 过来，以及地址。</li>
+<li><strong>发出去的方式</strong>：</li>
+<li>自动（默认）：长歌切语音条，短歌直接语音；</li>
+<li>只要语音条：点一下就连播，QQ 会再压一遍码率，音质有压缩；</li>
+<li>只发文件：原 mp3，音质好，要下载或点开。</li>
+<li>点「<strong>保存</strong>」→ 提示「已保存。重启 DSH 后生效。」</li>
+<li>其它设置（冷却、切段、前缀、本地音源目录 <code>localDirs</code>、候选数量 <code>candidateCount</code>、选歌时限 <code>pickTimeoutMin</code> 等）仍在数据目录 <code>~/.dsh/dsh-xiaoman-sing-qq/settings.json</code>，改完同样重启 DSH 生效。</li>
+</ul>
+<p><strong>多版本怎么选</strong>：搜出多个候选时先列出来让点歌人挑编号（默认最多 4 个、限时 10 分钟），选好再学；本地同名多首（比如张靓颖和 F.I.R. 各有一首《光芒》）也会列候选。</p>
+<p><strong>更新（点歌插件 0.4.5）</strong>：
+- 调软件时带上 QQ 接入自己的凭据（<code>x-xiaoman-client</code> + <code>x-xiaoman-token</code>），任务里带来源 <code>origin</code>（QQ 群名、群号、点歌人昵称、QQ 号）；
+- 软件主页会显示「QQ 群「…」递交的任务 · 要翻唱《…》」和只读工作流，接入记录里能按 QQ 群来源看到每次点歌；
+- 原有能力保持：本地无损优先、多版本列候选、短歌语音条 / 长歌切段 / 只发文件。</p>
+<h3 id="112-astrbot-的点歌插件astrbot_plugin_xiaoman_cover-astrbot_plugin_xiaoman_sing">11.2 AstrBot 的点歌插件（<code>astrbot_plugin_xiaoman_cover</code> / <code>astrbot_plugin_xiaoman_sing</code>）</h3>
+<p>给 AstrBot 用；<code>repos/astrbot-plugin-xiaoman-cover</code> 与 <code>repos/astrbot-plugin-xiaoman-sing</code> 两个仓库代码相同，装其中一个即可。装好后目录在 AstrBot 的 <code>data/plugins/astrbot_plugin_xiaoman_cover/</code>。</p>
+<blockquote>
+<p>安装注意：AstrBot 4.30.3 对「插件目录是指向别处的链接（junction/软链）」发现不了插件页面（页面里页签为空）。要把插件文件<strong>实际复制</strong>到 <code>data/plugins/</code> 下，不要只放链接。</p>
+</blockquote>
+<p><strong>怎么点</strong>：群里 / 私聊直接说自然语言即可，<strong>不需要 AstrBot 自己的大模型配置</strong>：
+<code>唱 歌名</code>、<code>唱一首 X</code>、<code>唱首歌 X</code>、<code>来一首 X</code>、<code>点歌 X</code>、<code>翻唱 X</code>。
+只响应白名单里的群和 QQ 号；默认都不响应。</p>
+<p><strong>设置页</strong>：AstrBot WebUI 左侧「<strong>扩展功能 → 点歌设置</strong>」（地址形如 <code>http://127.0.0.1:6185/#/plugin-view/astrbot_plugin_xiaoman_sing/settings</code>，注意是 <code>#</code> 后面的路由）。</p>
+<figure><img src="screenshots/guide-astrbot-settings.jpg" alt="图 11-2 AstrBot「点歌设置」：界面与 DSH 的 QQ 点歌设置同一套样式" loading="lazy"><figcaption>图 11-2 AstrBot「点歌设置」：界面与 DSH 的 QQ 点歌设置同一套样式</figcaption></figure>
+<ul>
+<li><strong>允许点歌的群</strong>：输入群号添加成标签，× 删除；留空 = 一个群都不接。</li>
+<li><strong>允许私聊点歌的 QQ 号</strong>：同上；留空 = 谁私聊都不接。</li>
+<li><strong>小满的歌软件地址</strong>（折叠在「高级」里）：默认 <code>http://127.0.0.1:17890</code>。</li>
+<li><strong>发出去的方式</strong>：</li>
+<li>自动（默认）：短歌直接发语音条；超过 10 分钟或不是 mp3 的成品发原文件；</li>
+<li>只发文件：原音质，群里点开听。</li>
+<li>点「<strong>保存</strong>」：提示「已保存，立刻生效。」写入 AstrBot 插件配置的 <code>group_whitelist</code>、<code>private_whitelist</code>、<code>server_url</code>、<code>send_mode</code> 四项，和 AstrBot「插件 → 小满的歌 → 配置」里的旧表单是同一份配置，改哪边都生效。</li>
+</ul>
+<p><strong>流程</strong>：先查本地无损库（读 <code>~/.dsh/dsh-xiaoman-sing-qq/settings.json</code> 的 <code>localDirs</code>，如 <code>F:/张靓颖</code>、<code>F:/YINYUE</code>），找不到再搜 B 站；带 AstrBot 接入凭据和来源调用软件学歌 → 等学完 → 取软件里的成品发回当前会话。</p>
+<p><strong>更新（点歌插件 0.4.5）</strong>：
+- <strong>新增「点歌设置」页面</strong>：样式和字段同 DSH 的 QQ 点歌设置（群白名单、私聊 QQ 标签、软件地址、发送方式），保存立刻生效；
+- <strong>自然语言点歌</strong>：不依赖 AstrBot 的 LLM，能接住「唱 歌名」「来一首 X」等；
+- <strong>本地无损优先</strong>：不再一律去 B 站下视频，本地库有就直接用无损音源；
+- <strong>接入凭据 + 来源</strong>：带 AstrBot 自己的 token 调软件，任务来源记为 AstrBot（主页与接入记录可见）。</p>
+<h3 id="113-coopanion-的小满的歌world-扩展cortico-world-xiaoman-sing">11.3 Coopanion 的「小满的歌」World 扩展（<code>cortico-world-xiaoman-sing</code>）</h3>
+<p>给 Coopanion 桌宠用：在 Coopanion 对话里对 Coo 说「唱 歌名」，Coo 调用扩展工具 <code>xiaoman_sing</code> 去查歌、学歌、播放。</p>
+<p><strong>World 页</strong>：Coopanion 左侧「World 扩展 → 小满的歌」。页面有两个页签：「点歌设置」与「配置」，以及状态灯（扩展在跑 = 在线，停用 = 离线）。</p>
+<figure><img src="screenshots/guide-coopanion-settings.jpg" alt="图 11-3 Coopanion「小满的歌」页：点歌设置面板" loading="lazy"><figcaption>图 11-3 Coopanion「小满的歌」页：点歌设置面板</figcaption></figure>
+<p><strong>「点歌设置」面板</strong>（这是 Coopanion 这个点歌插件自己的设置，存在 Coopanion 的 <code>config.json</code> → <code>worlds.xiaoman-sing</code>）：</p>
+<ul>
+<li><strong>小满的歌软件地址</strong>：默认 <code>http://127.0.0.1:17890</code>（软件打开后就是它）。</li>
+<li><strong>学一首最多等多久</strong>：1–60 分钟，默认 15 分钟。一首歌要学几分钟，超过这么久还没好就先回一句「还在学」，过一会儿再看。</li>
+<li>点「<strong>保存</strong>」立刻生效（「配置」页签里也是同样两项）。</li>
+</ul>
+<p><strong>点歌流程</strong>：</p>
+<ol>
+<li><strong>本地无损优先</strong>：查 <code>localDirs</code> 里的同名音频。<strong>本地同名有多首时不擅自挑</strong>（比如两首《光芒》）：先把候选告诉 Coo 问你要哪一个，你说了「第 2 个」或「张靓颖那首」后，Coo 带上 <code>choice</code> 再点才开始学。也可以一开始就带歌手（如「唱 张靓颖 光芒」）。</li>
+<li>歌库已有 → 直接取成品放。</li>
+<li>歌库没有 → 用本地无损（没有才去 B 站找）交给软件学，最多等到上面设的时间；学成后取成品。</li>
+<li><strong>直接在这台电脑上放出来</strong>：扩展用软件自带 ffmpeg 把成品转成 320k mp3，再调 Windows 的播放接口（MCI）播放，点新歌会先停上一首。没有 ffmpeg 或不是 Windows 时，会把音频放在回执附件里，并在回执里如实说明没自动播放。</li>
+</ol>
+<p><strong>更新（点歌插件 0.4.5）</strong>：
+- World 页从「没有声明任何面板」变为带「<strong>点歌设置</strong>」面板，去掉了之前那条「打开小满的歌界面」链接；
+- 本地同名多候选先问用户再学：新增 <code>choice</code> 参数（编号 / 歌手 / 文件名关键字）；匹配时忽略 <code>-</code> 等分隔符，带歌手的说法也能命中本地文件；
+- 学完真的在这台电脑上放出来（之前只有文字和音频附件，Coopanion 自己不播音频）；
+- 带 Coopanion 接入凭据和来源 <code>origin: {via:'coopanion'}</code>，主页和接入记录能看到 Coopanion 的调用（包括「已放行 · 直接播放成品」）；
+- 本地源学的歌，封面按歌手搜（《光芒》F.I.R. 不再配成别的同名歌封面）。</p>
+<h3 id="114-dsh-主插件小满的歌dsh-xiaoman-cover与桌面版">11.4 DSH 主插件「小满的歌」（<code>dsh-xiaoman-cover</code>）与桌面版</h3>
+<p>DSH 里的「小满的歌」不是点歌插件，它就是<strong>软件本体的界面</strong>出现在 DSH 里（首页 / 歌库 / 学歌 / 修音 / 设置 / 接入记录），与 Windows / Linux 桌面版共用同一套界面源码、同一份数据目录。在 DSH 页面里学歌、或在 DSH 对话里让我点歌，用的接入是 <strong>DSH「小满的歌」插件</strong>，同样要在接入记录里允许。</p>
+<p><strong>三个点歌插件一句话对照</strong>：
+- QQ 群里点歌 → DSH 的 <strong>QQ 点歌插件</strong>，设置在 DSH 侧栏「点歌设置」；
+- AstrBot 群/私聊点歌 → <strong>AstrBot 点歌插件</strong>，设置在 AstrBot「扩展功能 → 点歌设置」；
+- Coopanion 里对 Coo 点歌 → <strong>Coopanion World 扩展</strong>，设置在「小满的歌」页的「点歌设置」。</p>
+<p>它们都只是调用软件的插件；能不能调、调了什么，看软件「更多 → 接入记录」。</p>
+<hr />
+<h2 id="十二常见问题与排错">十二、常见问题与排错</h2>
+<p>先看页面提示原文再行动。主日志 <code>%LOCALAPPDATA%\XiaomanSingData\rust-shell.log</code>（反馈附最后一段）；另有数据目录的 <code>lyrics-spawn.log</code>、<code>bridge/</code> 日志。别反复重装或乱删数据目录。</p>
+<ul>
+<li><strong>一键准备中断 / 失败 / 网络差</strong>：再点「一键准备」，已装/已下的会跳过或续传；换网络/代理/时段；校验失败会自动删坏文件换源，全失败显示哪个文件/大小/哈希，换网再试；准备中别切链路、别重启；点准备无反应看是否提示已有准备在进行或接口不可用，稍等刷新/重开软件。详见 3.3。</li>
+<li><strong>磁盘空间不足</strong>：留 ≥20GB；在安装与准备「装到」改到空间大的盘保存（模型目录改完重启）；清理学歌中间产物、单曲瘦身、删不要的歌、清训练语料和不用的模型；或改用快速/轻量（切链路不自动删旧模型）。</li>
+<li><strong>显存被 ComfyUI / 生图占用</strong>：学歌前关掉 ComfyUI、生图、游戏等占显存程序；报错无输出时软件会提示多半显存不够/进程被系统结束，关程序后再重学；小显存可换轻量；别同时跑多个学歌/换声/训练任务。</li>
+<li><strong>模型下载校验失败 / 卡住</strong>：校验不一致自动删除换源；全失败显示文件与大小/哈希；重试、换网络、查磁盘空间；装好在「已装好可用」再「选用」；不要把不完整文件手塞进模型目录。</li>
+<li><strong>换声失败，成品是原唱</strong>：标签显示「<strong>学会了（注意：换声失败，成品是原唱）</strong>」，<code>song.json</code> 的 <code>voiceEngine</code> 是 <code>passthrough</code>（成功为 <code>dsvc</code>）。原因：桥没起来/连错实例、显存不足/引擎崩溃、音色模型未选对或 <code>.pt</code>/<code>config.yaml</code> 缺失损坏、换声依赖损坏（旧 RMVPE 错版本已在 0.4.3 修复，旧安装重跑一键准备可替换）。处理：关占显存程序 → 托盘退出软件重开 → 「设置 → 我的声音」确认选中「小满」或正确模型并点一下同步 → 查看缺项并补装 → 歌库右键「重唱一遍」或任务右键「重新学」→ 仍失败附日志与显卡/音色信息。</li>
+<li><strong>桥不可用</strong>：按提示把软件整个退出（托盘 → 退出）再打开，再学一次；桥按需启动、单实例、用完自动退，不需手动开；查安全软件是否拦截本地端口；不要并行多个换声任务。</li>
+<li><strong>学歌失败 / 卡住 / 上次没跑完</strong>：看「卡在『某步骤』：原因」；网络/超长（默认 600 秒）/缺模型或环境/显存不足分别处理；「上次没跑完」是重启或崩溃导致，不自动续跑，任务右键「重新学」或歌库 ↻ 重学；排队/正在学可「取消」，取消后右键「删除记录」或重学；尽量用本地无损 flac 复现。</li>
+<li><strong>歌词为空 / 不准</strong>：快速/轻量默认不带歌词；推荐等后台补写（几十秒到一两分钟），播放页会刷新并再触发一次补写（最多约 6 分钟）；仍无：歌名/歌手写准，检查听词组件是否装好（缺则补装）与实际线路（常用设置 → 对歌词）；Whisper large-v3 是可选兜底（推荐一键准备不装，可在模型页装）；小众/生僻/翻唱/伴奏视频可能无官方词或对齐失败，软件不造假时间轴；可重学或用别的音源。</li>
+<li><strong>缺 FFmpeg / 音频处理报错</strong>：一键准备会把 FFmpeg 装进学歌环境 <code>engine/bin</code> 并加进运行 PATH；安装失败或被安全软件拦截就重跑一键准备补装；运行时缺会直接停止并提示，不产坏文件；查拦截或按提示修复，以界面/日志为准。</li>
+<li><strong>多人 / 双人合唱警告</strong>：见 6.4（换独唱、换拆主唱模型、降/关和声、换无损独唱源）。</li>
+<li><strong>UVR6 首次慢 / 缺依赖 / 合奏</strong>：首次自动补小依赖与权重，可能等一两分钟或更久；缺共用组件回 MSST 页/一键准备补装；合奏需 ≥2 个主分离模型且只作用主分离，新手别开；不稳就切回 MSST（见 5.5）。</li>
+<li><strong>导入声音失败</strong>：只认 DDSP-SVC 6.3 的 <code>.pt</code>（同目录带 <code>config.yaml</code>）；RVC/SoVITS 等不通用，会提示需拿干声重训；确认文件与路径可读；否则训练新模型或继续用默认小满。</li>
+<li><strong>训练很慢 / 失败 / 声音不像</strong>：看日志最后几行（显存不足、底模未装、干声目录不对、少于 3 个 wav、磁盘不足）；关占显存程序、确认走独显；显存建议 12GB+；轮数建议 200–250（约 2400–3000 步），100 轮易糊，2000 步以上更稳，3000 步最好；音高范围默认 65–800Hz；语料干净独唱；训练完自动选中，旧歌要重学/重唱才换新音色。</li>
+<li><strong>修音打不开 / 首次慢 / 提示重学 / 试听保存失败</strong>：首次等修音进程几十秒，超约 45 秒点重试；老歌现场测音高一两分钟；报错含「重学」说明早期歌没留分轨，回歌库重学；试听首次加载换声模型约 20–30 秒，失败查桥/显存；保存重唱约 2–3 分钟、超时上限约 900 秒，期间别关软件，回首页看只读工作流/状态条，失败按显存/桥排查后重保存。</li>
+<li><strong>播放没声音 / 封面不对 / 找不到数据</strong>：没声音先看音量滑块是否 0/静音（点图标恢复 0.7）、系统输出设备、成品本身；封面搜不到用标题占位图；数据目录默认 <code>%USERPROFILE%\.dsh\dsh-xiaoman-cover</code>（可能被 <code>XIAOMAN_DATA_DIR</code> 改过），日志 <code>%LOCALAPPDATA%\XiaomanSingData</code>，卸载不删数据（9.5）。</li>
+<li><strong>界面文字 / 版本对不上</strong>：版本以「关于」页为准；实际默认以「模型 → 当前配置」、常用设置参数提示与本文第四章为准。</li>
+<li><strong>点歌被拦，接入记录里出现「已拦截」</strong>：看「最近调用」里的原因——「未获批准」就去「接入名单」点该接入的「允许」；「接入已停用」就点「重新允许」；「未带接入密钥 / 密钥不对」多半是插件版本旧或凭据对不上（更新插件后重试；凭据由软件生成在数据目录 <code>access.json</code>，不用手填）。详见第十章。</li>
+<li><strong>点歌学错版本 / 同名歌</strong>：本地同名多首时，点歌的人会先收到候选列表（按编号选，或说歌手名）；也可以在点歌时直接带歌手（如「唱 张靓颖 光芒」）。AstrBot 插件目前不会列候选，同名歌请带上歌手；或者先在软件里学好再点歌（歌库已有就直接放）。</li>
+<li><strong>Coopanion 说放了却没声音</strong>：0.4.4 起 Coopanion 扩展会自己在 Windows 上用 MCI 播放成品（先转 320k mp3）；没有 ffmpeg 或不是 Windows 时只在回执附件里。先看软件「接入记录」里这次是「已放行 · 直接播放成品」还是被拦，再看电脑音量与输出设备。</li>
+<li><strong>封面配错</strong>：本地源学来的歌现在按文件名/源目录猜出歌手再搜封面（《光芒》F.I.R. 已修正）；没有歌手信息的小众歌或同名歌仍可能取到别的封面，不影响听歌。</li>
+</ul>
+<hr />
+<h2 id="十三隐私许可与开源组件">十三、隐私、许可与开源组件</h2>
+<ul>
+<li><strong>隐私与联网</strong>：音频的分离、拆主唱、去混响、修音、换声、混音、听词对齐都在本机完成，不上传音频；断网也能学本地文件、听已学会的歌（模型已装时）。会联网的只有：下载模型/依赖、模型货架下载、检查/下载更新，B 站/YouTube 搜歌取音频，歌词与封面查询等。</li>
+<li><strong>匿名安装计数（可选）</strong>：默认关；首次弹窗或设置→常用设置→更多设置里开启后才发，<strong>只发一个「+1」</strong>，不带机器码、路径、账号、版本，不记 IP；不发不影响使用，之后不再问；设置开关可随时关，已发过会显示已发送。</li>
+<li><strong>点歌接入凭据与调用记录</strong>：外部点歌插件与软件之间的凭据是随机生成、只存在本机数据目录 <code>access.json</code> 里的，不上传；软件只把调用留痕（歌名、来源、时间、结果）记在本机 <code>access.json</code>（最近 300 条），不发到任何服务器。</li>
+<li><strong>软件许可</strong>：桌面软件与插件均为 <strong>PolyForm Noncommercial License 1.0.0（非商业）</strong>，以仓库 LICENSE 为准。允许个人学习、研究、爱好、非营利组织免费下载、使用、修改、再分发；<strong>不允许任何商业用途或收费分发</strong>（打包收费、付费安装包、换皮/套壳、并入收费产品等都算）；再分发保留许可并标明来源 <code>https://github.com/xiaomanla2026/dsh-xiaoman-cover</code>。项目衍生自 luckui/dsh-singinglab（MIT），保留上游署名。</li>
+<li><strong>开源组件（各按自己的许可）</strong>：DDSP-SVC 6.3（MIT，换声与训练）；Music-Source-Separation-Training / MSST（MIT，分离/拆主唱/去混响）；UVR6（MIT，内置约 21.5MB 推理源码；其可用模型权重按作者许可）；OpenTune（AGPL-3.0，可选外部工具，开启 Control API 构建，源码 YuFeng926/OpenTune；默认不启用，不想装可在步骤里关掉修音准，学歌照常）；audio.cpp（Apache-2.0，听词运行包）；Qwen3-ASR / Qwen3-ForcedAligner（Apache-2.0）；Whisper large-v3（MIT，可选兜底，默认不在推荐准备必需项）；音高提取裁判各按 MIT / LGPL-3.0 / CC BY-NC 4.0 等；分离/拆主唱/去混响/货架模型权重按各作者页许可并标来源；默认音色小满为项目方 3000 步自训、本人授权、托管 ModelScope（<code>xiaomanla2026/xiaoman-voice</code>）；界面结构参考 luckui/dsh-singinglab（MIT）。</li>
+<li><strong>内容与声音版权</strong>：学歌音频来自你选的本地文件或 B 站/YouTube，歌词来自公开服务，仅供个人学习研究；尊重原曲、歌词、伴奏、录音、封面版权，不要商业发行或传播侵权内容。他人声音涉及版权与人格权/声音权益，未经授权不得冒充、代言、欺诈或商业使用；软件只供工具，使用后果自负（见 8.7）。</li>
+</ul>
+<hr />
+<h2 id="十四当前版本与更新说明">十四、当前版本与更新说明</h2>
+<ul>
+<li><strong>当前版本</strong>：0.4.4（2026-12-24 发布；Windows 桌面版 + DSH 主插件；点歌插件线 0.4.5；以「关于」页为准）。Windows 桌面版（NSIS 当前用户安装包，桌面 + 开始菜单快捷方式、托盘/单实例/开机自启/迷你条）与 Linux 版（AppImage / deb）；<strong>Rust 壳（Tauri 2）+ 内嵌插件</strong>，不用自己装 Node.js，也不再使用旧 VBS/批处理脚本。安装包随包附带本说明书（完成页第二个选项「查看详细说明书」）。默认数据目录 <code>%USERPROFILE%\.dsh\dsh-xiaoman-cover</code>（Linux <code>~/.dsh/dsh-xiaoman-cover</code>；<code>XIAOMAN_DATA_DIR</code> 可精确指定独立目录），日志 <code>%LOCALAPPDATA%\XiaomanSingData\rust-shell.log</code>（Windows）。</li>
+</ul>
+<h3 id="141-0442026-12-24-正式版新增与修复">14.1 0.4.4（2026-12-24 正式版）新增与修复</h3>
+<ul>
+<li><strong>接入审核 + 接入记录页</strong>（见第十章）：外部接入（QQ 点歌 / AstrBot / Coopanion / DSH 插件）默认待批准，必须在「更多 → 接入记录」点「允许」才调得动软件；可以拒绝 / 停用 / 重新允许；每次放行或拦截都在「最近调用」里留痕（来源、歌名、音源、结果、时间；最多 300 条；自动刷新）。本机桌面界面始终允许。</li>
+<li><strong>主页显示点歌来源 + 只读工作流</strong>：QQ 群、QQ 私聊、AstrBot、Coopanion 递交的学歌任务进行中，主页主文字下方显示来源（如「QQ 群「满满的唱歌学习」递交的任务 · 要翻唱《爱就爱》」）和只读工作流，完成/失败后自动消失；工作流第一步文案按来源显示（本地 →「读取本地音源」；YouTube →「去 YouTube 取这首歌」；否则 →「去 B 站取这首歌」）。</li>
+<li><strong>封面按歌手搜</strong>：本地源学来的歌在 <code>song.json</code> 里没有歌手时，自动从文件名「歌手-歌名.flac」或源目录名推断歌手，再带歌手搜封面；修好了本地《光芒》（F.I.R.）被配成另一首同名歌封面的问题。</li>
+<li><strong>点歌插件（0.4.5）</strong>：</li>
+<li>DSH 的 <strong>QQ 点歌插件</strong>：调用带 QQ 接入凭据；任务带来源（群名、群号、点歌人昵称、QQ 号）；「点歌设置」页面（群白名单 / 私聊 QQ 号 / 连接 QQ 方式 / 发出去的方式）。</li>
+<li><strong>AstrBot 点歌插件</strong>：新增「扩展功能 → 点歌设置」页面（和 QQ 点歌设置同一套界面）；自然语言点歌（不用配 AstrBot 的 LLM）；本地无损优先；带 AstrBot 接入凭据和来源。</li>
+<li><strong>Coopanion「小满的歌」World 扩展</strong>：新增「点歌设置」面板（软件地址、学一首最多等多久）；本地同名多首先列候选让 Coo 问你要哪一个（新增 <code>choice</code> 参数）；学完在电脑上直接播放（ffmpeg 转 320k mp3 + Windows MCI）；带 Coopanion 接入凭据与来源；去掉之前那条「打开小满的歌界面」链接。</li>
+<li><strong>DSH 主插件「小满的歌」</strong>（0.4.4）：界面同步到完整版（接入记录页等），与桌面版共用同一后端、同一数据目录；在 DSH 里用它学歌/点歌需要允许「DSH「小满的歌」插件」这个接入。</li>
+<li><strong>Linux 版同步</strong>：AppImage / deb / 插件包都含新 Rust 核心（接入审核、封面修正等）与新界面；<code>cargo test</code> 104 passed / 0 failed / 2 ignored。</li>
+</ul>
+<h3 id="142-之前的定版dev34dev35仍然有效">14.2 之前的定版（dev.34–dev.35，仍然有效）</h3>
+<ul>
+<li>推荐默认链路：Kim Mel-RoFormer（<code>MelBandRoformer.ckpt</code>）→ becruily 拆主唱 → anvuew 去混响 → <code>pitch_engine</code> 轻修 → DDSP-SVC 6.3 换声 <strong>25 步、chunkSec 60</strong> → 分析 → 混音 → 听词/歌词（不再是 Logic 六轨 / 50 步）。</li>
+<li>修音默认轻修 <strong>10 / 0.2 / 30、保留颤音开、不自动移调</strong>；降噪、去齿音、OpenTune 默认关。</li>
+<li>音高提取默认<strong>三裁判 F0（judge）</strong>；UVR6 默认用推荐共享三件套（<code>MB-Roformer-Kim</code> / <code>mel_band_roformer_karaoke_becruily.ckpt</code> / <code>dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt</code>）。</li>
+<li>推荐一键准备含听词组件（约 3.6GB，Qwen3-ASR 优先、Whisper 可选兜底）；三档体积约 13.0 / 6.5 / 7.6GB；歌词后台补写。</li>
+<li>新用户弹窗（三步、三档差异、默认女声局限、四大功能、常见坑、许可与匿名计数三按钮，只出现一次）。</li>
+<li>
+<p>换声桥 v4 按需启停/单实例/多宿主复用；下载校验大小+SHA-256；数据目录统一到用户目录；节点工作流/单节点重跑/缓存瘦身（只保留最新 1 首完整中间产物、上限约 5GB）；多人合唱警告条；混音默认和声 0.4、伴奏 0.8；Rust 壳原生托盘/单实例/自启/迷你条。</p>
+</li>
+<li>
+<p>后续改动以实际界面与「更多 → 关于」页为准。</p>
+</li>
+<li><strong>反馈请带</strong>：关于页版本；Windows 或 Linux 版本、显卡/显存/驱动；链路/引擎/音色/是否改过路径或环境变量；出问题环节与页面报错原文/截图；<code>rust-shell.log</code> 最后一段；已试过的动作（关占显存、退出重开、重准备、换本地 flac）。不要附账号、密钥或敏感文件。</li>
+</ul>
+<hr />
+<h2 id="附录-a-名词速查">附录 A 名词速查</h2>
+<ul>
+<li><strong>Rust 壳（Tauri 2）/ 内嵌插件</strong>：桌面外壳（服务、窗口、托盘、单实例、迷你条）+ 内置 <code>dsh-xiaoman-cover</code>。</li>
+<li><strong>数据目录</strong>：默认 <code>%USERPROFILE%\.dsh\dsh-xiaoman-cover</code>，可用 <code>XIAOMAN_DATA_DIR</code> 精确指定；换目录不自动搬数据。</li>
+<li><strong>MSST / UVR6</strong>：默认分离引擎 / 内置可选后端（复用学歌环境，只接管分离、拆主唱、去混响）。<strong>共用模型</strong>两套都能用（推荐 Kim/becruily/anvuew）；<strong>专用</strong>仅 MSST 或仅 UVR6。</li>
+<li><strong>Mel-RoFormer / BS-RoFormer</strong>：分离架构；推荐用 Mel-RoFormer（Kim/becruily/anvuew）。</li>
+<li><strong>DDSP-SVC 6.3</strong>：换声与训练引擎；只认它训练的 <code>.pt</code>（RVC/SoVITS 不通用）。</li>
+<li><strong>pitch_engine</strong>：独立修音引擎；默认轻修（10 音分 / 0.2 / 30 音分 / 保留颤音 / 不自动移调）。音分：半音 = 100 音分。</li>
+<li><strong>三裁判 F0（judge）</strong>：默认音高提取；RMVPE+FCPE 粗测，差 &gt;300 音分时 SwiftF0/Pitchy-Sing/PESTO 投票。可选 RMVPE（稳）/ FCPE（快）/ SwiftF0、PESTO、Pitchy-Sing（实验）。</li>
+<li><strong>chunkSec / 推理步数</strong>：换声分段长（推荐默认 60 秒；轻量 75 秒；小显存自动分段）/ 推理步数（推荐默认 25）。</li>
+<li><strong>OpenTune</strong>：可选修音准外部工具（AGPL-3.0），默认关；降噪/去齿音/增强/响度统一为可选后处理，默认关。</li>
+<li><strong>Qwen3-ASR / ForcedAligner</strong>：默认听词与对齐（约 3.6GB）；<strong>Whisper large-v3</strong>：可选兜底。</li>
+<li><strong>harmonyMix / accompanimentMix</strong>：和声（原声不换声）0.4 / 伴奏 0.8（人声 1）。</li>
+<li><strong>passthrough / 换声桥</strong>：换声失败退回原唱状态（标签会提示）；本机按需启停、单实例的换声 HTTP 桥。</li>
+<li><strong>work/ 与 edit/</strong>：中间缓存（只留最新 1 首完整产物、上限约 5GB）/ 修音分轨。<strong>song.json / recipe.json</strong>：歌曲元数据 / 学歌配方记录。</li>
+<li><strong>接入审核 / 接入记录</strong>：外部入口（QQ 点歌、AstrBot、Coopanion、DSH 插件）默认待批准，要在「更多 → 接入记录」允许后才能调用软件学歌/直接播放成品；调用与拦截都留痕。凭据在数据目录 <code>access.json</code>。</li>
+<li><strong>点歌插件</strong>：DSH 的 QQ 点歌插件、AstrBot 点歌插件、Coopanion「小满的歌」World 扩展——只负责接住聊天里的点歌、调用软件、把成品发回或播放，不是软件本体；各有自己的「点歌设置」页（第十一章）。</li>
+<li><strong>本地无损优先 / localDirs</strong>：点歌时先在 <code>localDirs</code>（如 <code>F:/张靓颖</code>、<code>F:/YINYUE</code>）里找同名无损音频，找不到才去 B 站。</li>
+<li><strong>多候选 / choice</strong>：本地或 B 站命中多首同名歌时先列候选让人选；Coopanion 扩展用 <code>choice</code> 参数（编号 / 歌手 / 文件名关键字）。</li>
+<li><strong>来源（origin）</strong>：任务从哪个入口来（QQ 群 / 私聊、AstrBot、Coopanion、DSH），显示在首页来源提示与接入记录里；接入身份以登记为准。</li>
+<li><strong>WebView2 / CUDA / ROCm / NSIS</strong>：界面运行时 / NVIDIA 与 AMD GPU 计算平台（A 卡 6000 系实验性）/ Windows 安装器框架。</li>
+</ul>
+</body></html>

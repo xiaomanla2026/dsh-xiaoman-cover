@@ -110,14 +110,35 @@ def text_lines(report: dict) -> list[str]:
             if not (" - " in w and name and name in bare(w))]
 
 
-_CREDIT_RE = re.compile(
-    r"^\s*(?:(?:作词|作曲|编曲|制作人|制作|监制|出品人|出品|发行|混音|录混|录音|录音师|录音工程师|录音室|录音棚|混音师|混音助理|母带|母带工程师|母带制作|和声|和声编写|和音|和音编写|伴唱|合唱|重唱|领唱|童声|配唱|配唱制作人|人声|人声编辑|吉他|吉他手|贝斯|贝斯手|鼓|鼓手|键盘|钢琴|合成器|弦乐|弦乐编写|管弦乐|小提琴|中提琴|大提琴|小提琴独奏|大提琴独奏|笛|琵琶|古筝|二胡|唢呐|箫|演唱|原唱|翻唱|说唱|音乐总监|艺术总监|制作统筹|企划|宣传|总策划|总监制|词|曲|OP|SP|Rap|Vocoder)(?:工程师|助理|师|制作人|编写|监制|总监|编辑|统筹)?|Lyricist|Composer|Arranger|Producer|Produced\s+by|Mixed\s+by|Mastered\s+by|Mastering|Mixing|Written\s+by|Music\s+by|Lyrics?\s+by|Recorded\s+by|Recording|Studio|Vocals|Backing\s+Vocals|Chorus|Guitar|Bass|Drums|Keys|Strings|Program)\s*[:：]",
-    re.I,
-)
+_CREDIT_PREFIX = r"(?:人声|鼓|器乐|弦乐|管乐|木管|铜管|民乐|打击乐|吉他|贝斯|键盘|钢琴|合成器|和声|伴唱|合唱|主唱|领唱|配唱|录音|混音|母带|后期|音频|声音|音乐|制作|企划|宣传|发行|出品|视觉|封面|摄影|美术|设计|乐队|现场|弦乐组|管乐组|后期制作|音乐制作|制作公司)\s*"
+_CREDIT_CN = r"作词|作曲|编曲|制作人|制作|监制|出品人|出品|发行|混音|录混|录音|录音师|录音工程师|录音室|录音棚|混音师|混音助理|母带|母带工程师|母带制作|和声|和声编写|和音|和音编写|伴唱|合唱|重唱|领唱|童声|配唱|配唱制作人|人声|人声编辑|声音编辑|音频编辑|吉他|吉他手|贝斯|贝斯手|鼓|鼓手|键盘|钢琴|合成器|弦乐|弦乐编写|管弦乐|小提琴|中提琴|大提琴|小提琴独奏|大提琴独奏|笛|琵琶|古筝|二胡|唢呐|箫|演唱|原唱|翻唱|说唱|音乐总监|艺术总监|制作统筹|企划|宣传|总策划|总监制|词|曲|OP|SP|Rap|Vocoder|录音制作|录音助理|录音统筹|混音制作|母带处理|声音设计|音频工程师|声音工程师|后期制作|音乐编辑|母带棚|混音棚|联合发行|统筹"
+_CREDIT_SUFFIX = r"(?:工程师|助理|师|制作人|编写|监制|总监|编辑|统筹)?"
+_CREDIT_EN = r"Lyricist|Lyricists|Composer|Composers|Composed(?:\s+by)?|Arranger|Arrangers|Arranged\s+by|Songwriter|Songwriters|Producer|Producers|Produced\s+by|Co[- ]?Produced\s+by|Executive\s+Producer|Mixed\s+by|Mix(?:ing)?\s+Engineer|Mastered\s+by|Mastering(?:\s+Engineer)?|Mastering\s+by|Mixing|Written\s+by|Words\s+by|Music\s+by|Lyrics?\s+by|Recorded\s+by|Recording(?:\s+Engineer)?|Engineered\s+by|Studio|Vocals|Backing\s+Vocals|Chorus|Guitar|Bass|Drums|Keys|Strings|Program|Programming|Engineer|Performer|Performed\s+by|Art\s+Director|Design|Designer|Photography|Photographer|Artwork|Production|Soundtrack|Original\s+Music|Vocal\s+Producer|Vocal\s+Director|Mixed\s+at|Recorded\s+at|Mastered\s+at"
+# 2026-12-22：中文职务前可带可选前缀（人声/鼓/录音/混音/音乐/制作…），覆盖「人声录音师：」「人声录音棚：」「鼓录音师：」「人声音频编辑：」这类职员表；并补 音频编辑/声音编辑/设计 等角色
+_CREDIT_RE = re.compile(r"^\s*(?:(?:" + _CREDIT_PREFIX + r")?(?:" + _CREDIT_CN + r")" + _CREDIT_SUFFIX + r"|" + _CREDIT_EN + r")\s*[:：]", re.I)
+_CREDIT_ROLE_ONLY_RE = re.compile(r"^(?:(?:" + _CREDIT_PREFIX + r")?(?:" + _CREDIT_CN + r")" + _CREDIT_SUFFIX + r")$", re.I)
+_MULTI_SPLIT_RE = re.compile(r"[/／、,，&]")
+# 2026-12-22：版权/翻唱声明行（没有冒号，也不是歌词正文；QQ 歌词常带「未经允许，不得翻唱」）
+_NOTICE_RE = re.compile(r"^\s*(?:未经允许|未经许可|版权所有|违者必究|禁止翻唱|不得翻唱|翻唱请联系|版权归)")
+# 2026-12-23 Batch 51b：「Produced by Max Martin」「Composed by A/B」这类无冒号的英文制作声明也要挡掉（猫伟草反馈《Immortals》《Animals》把 Composed by 当歌词）。
+_CREDIT_BY_RE = re.compile(r"^\s*(?:Composed|Produced|Arranged|Recorded|Mixed|Mastered|Performed|Engineered)\s+by\s+\S", re.I)
+
 
 def is_credit(words: str) -> bool:
-    """制作信息行：只认常见 credit 关键词，不能把「你说：我爱你」这类正常歌词当制作信息丢掉"""
-    return bool(_CREDIT_RE.match(words or ""))
+    """制作信息行：冒号前是职务/乐器/演唱信息（可带前缀，如「人声录音师：」「鼓录音棚：」「人声音频编辑：」），
+    或冒号前用 / 、 & 拼的每一段都是已知制作职务。不能把「你说：我爱你」这类正常歌词当制作信息丢掉。"""
+    w = words or ""
+    if _NOTICE_RE.match(w):
+        return True
+    if _CREDIT_BY_RE.match(w):
+        return True
+    if _CREDIT_RE.match(w):
+        return True
+    m = re.match(r"^\s*([^:：]{1,80}?)\s*[:：]", w)
+    if not m:
+        return False
+    parts = [p.strip() for p in _MULTI_SPLIT_RE.split(m.group(1)) if p.strip()]
+    return bool(parts) and all(_CREDIT_ROLE_ONLY_RE.match(p) for p in parts)
 
 
 def parse_lrc(text: str) -> list[list]:

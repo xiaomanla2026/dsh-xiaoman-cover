@@ -572,7 +572,7 @@ export class Studio {
     uvr6EnsembleAlgorithm: this.settings().uvr6EnsembleAlgorithm ?? 'Max Spec/Min Spec',
     uvrModels: (this.settings().separatorEngine ?? 'msst') === 'uvr6' ? await this.setup.listUvr6Models(this.pathDefaults().uvr6ModelsDir || '') : [],
     harmonyMix: this.settings().harmonyMix ?? 0.4,
-    accompanimentMix: this.settings().accompanimentMix ?? 0.9,
+    accompanimentMix: this.settings().accompanimentMix ?? 0.8,
     pretrainModel: this.settings().pretrainModel ?? 'ddsp6.3_6x512_10x2048',
     pretrain: this.setup.pretrainState(),
     // 最近切好的语料目录：训练页「选干声目录」默认停在这里，不用从盘符翻

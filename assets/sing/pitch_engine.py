@@ -30,25 +30,134 @@ import auto_pitch
 import auto_tune
 
 FPS = 100.0
+
+# 2026-12-22：她的沙哑率表（Praat HNR<10 dB 的帧占比；与前端 src/pitch.ts 的 HOARSE 表逐项相同）。索引 0 = MIDI 42 (F#2)，每半音一格。
+# 干净音域 A#3–E5（MIDI 58–76，≤0.10）；F5 起明显沙（0.28），G5 以上会破（0.83+）。
+_HOARSE_FROM = 42
+_HOARSE = [.68, .73, .68, .74, .57, .56, .39, .34, .24, .19, .24, .14, .16, .14, .14, .17, .10, .08, .07, .08, .05, .05,
+           .05, .05, .04, .04, .04, .05, .03, .03, .04, .03, .04, .07, .06, .28, .56, .83, .97, .98, 1.0, .99, 1.0, 1.0]
+_HOARSE_ARR = np.asarray(_HOARSE, dtype=np.float64)
+
+
+def _hoarse_arr(midi: np.ndarray) -> np.ndarray:
+    """按半音四舍五入（同 JS Math.round：.5 向上）查沙哑率表；超出表范围夹到两端。"""
+    idx = np.clip(np.floor(midi + 0.5).astype(np.int64) - _HOARSE_FROM, 0, len(_HOARSE) - 1)
+    return _HOARSE_ARR[idx]
+
+
+def repair_deep_dips(f0: np.ndarray, *, min_drop: float = 5.0, min_frames: int = 6, max_frames: int = 45,
+                     max_side_diff: float = 4.0, side_win: int = 30, gap: int = 6) -> tuple[np.ndarray, list[dict]]:
+    """2026-12-22 Batch 25：短促深滑坑修复。只处理孤立、短促（0.06–0.45 s）、比两侧紧邻音高低 ≥5 半音、随后回到原音高附近
+    （两侧中位差 ≤4 半音）的 U 型坑：用两侧音高的线性坡填平。不碰长低音/收尾下滑/真实转调（两侧差大）。
+    例：《爱就爱》281.15–281.38 s（「部」尾→「我」起）从 midi 65 掉到 56.9 再回 68.5，old rules 都没抓到。"""
+    raw = np.asarray(f0, dtype=np.float64)
+    out = raw.copy()
+    n = len(raw)
+    valid = raw > 0
+    midi = np.where(valid, 69.0 + 12.0 * np.log2(np.where(valid, raw, 1.0) / 440.0), np.nan)
+    low = np.zeros(n, dtype=bool)
+    for i in range(n):
+        if not valid[i]:
+            continue
+        lw = midi[max(0, i - side_win):max(0, i - 1)]
+        rw = midi[i + 2:i + 2 + side_win]
+        lw = lw[np.isfinite(lw)]; rw = rw[np.isfinite(rw)]
+        if len(lw) < 6 or len(rw) < 6:
+            continue
+        lm = float(np.median(lw)); rm = float(np.median(rw))
+        if abs(lm - rm) <= max_side_diff and midi[i] < min(lm, rm) - min_drop:
+            low[i] = True
+    fixes = []
+    i = 0
+    while i < n:
+        if not low[i]:
+            i += 1
+            continue
+        a = i
+        while i < n and (low[i] or (i + 1 < n and low[i + 1])):
+            i += 1
+        b = i - 1
+        if not (min_frames <= (b - a + 1) <= max_frames):
+            continue
+        lw = midi[max(0, a - side_win):a]; lw = lw[np.isfinite(lw)]
+        rw = midi[b + 1:b + 1 + side_win]; rw = rw[np.isfinite(rw)]
+        if len(lw) < 6 or len(rw) < 6:
+            continue
+        lm = float(np.median(lw)); rm = float(np.median(rw))
+        if abs(lm - rm) > max_side_diff:
+            continue
+        # 2026-12-22 Batch 26：把区间向两侧扩展到「回到基线（min(lm,rm)−1 半音）」为止——下掉段与回升段都要包进来，
+        # 否则回升段（如《爱就爱》281.34–281.38 s raw 60–63）留在外面，修音后 plan 仍是 W 形（降-升-再降-再升）。
+        floor_m = min(lm, rm) - 1.0
+        while a > 0 and valid[a - 1] and midi[a - 1] < floor_m and (b - a + 2) <= max_frames:
+            a -= 1
+        while b + 1 < n and valid[b + 1] and midi[b + 1] < floor_m and (b - a + 2) <= max_frames:
+            b += 1
+        lw = midi[max(0, a - side_win):a]; lw = lw[np.isfinite(lw)]
+        rw = midi[b + 1:b + 1 + side_win]; rw = rw[np.isfinite(rw)]
+        if len(lw) < 6 or len(rw) < 6:
+            continue
+        lm = float(np.median(lw)); rm = float(np.median(rw))
+        lowm = float(np.nanmin(midi[a:b + 1])); drop = min(lm, rm) - lowm
+        if abs(lm - rm) > max_side_diff or drop < min_drop:
+            continue
+        lh = 440.0 * 2.0 ** ((lm - 69.0) / 12.0); rh = 440.0 * 2.0 ** ((rm - 69.0) / 12.0)
+        seg = np.linspace(lh, rh, b - a + 1)
+        out[a:b + 1] = seg
+        for k in range(min(3, (b - a) // 4)):
+            w = (k + 1) / 4.0
+            if raw[a + k] > 0: out[a + k] = raw[a + k] * (1 - w) + seg[k] * w
+            if raw[b - k] > 0: out[b - k] = raw[b - k] * (1 - w) + seg[-1 - k] * w
+        fixes.append({"a": int(a), "b": int(b), "lowMidi": round(lowm, 2), "leftMidi": round(lm, 2), "rightMidi": round(rm, 2),
+                      "dropSemitones": round(float(drop), 2), "sec": round(a / 100.0, 2)})
+    return out, fixes
+
+
+def _voice_range_profile() -> dict | None:
+    """2026-12-22 Batch 20：按当前声音模型读舒适音域档案（settings.voice → voices/<voice>/voice.json 的 range）。
+    不再写死成小满的音域/沙哑表；没有档案的声音模型（用户自己训练/导入的）不自动移调（保持原调）。"""
+    try:
+        import json as _json, os as _os
+        home = _os.environ.get("XIAOMAN_SING_HOME") or _os.environ.get("DSH_SING_HOME") or _os.path.expanduser("~/.dsh/dsh-xiaoman-cover")
+        st = _json.load(open(_os.path.join(home, "settings.json"), encoding="utf-8"))
+        vid = str(st.get("voice") or "").strip()
+        if not vid:
+            return None
+        vj = _json.load(open(_os.path.join(home, "voices", vid, "voice.json"), encoding="utf-8"))
+        rg = vj.get("range")
+        if isinstance(rg, dict) and rg.get("lowMidi") is not None and rg.get("highMidi") is not None:
+            rg = dict(rg)
+            rg["_voice"] = vid
+            return rg
+    except Exception:
+        return None
+    return None
+
+
 _DEFAULT_PARAMS = {
     "version": 1,
     "tuning": {
-        # 2026-12-20 默认链路调优：容差 10→20 音分、强度 0.85→0.6、最大修正 50→100（偏差 50–100 音分的走音也拉回 60%，不再直接跳过）
-        "toleranceCents": 20.0,
-        "maxCorrectionCents": 100.0,
-        "strength": 0.6,
+        # 2026-12-23 Batch 52：默认改「轻修」——按哥哥听感：强度 0.6→0.2、最大修正 100→30 音分、容差保持 10、保留颤音开；
+        # 不默认自动移调（range.autoShift maxUp/maxDown=0）；音色优先，修音页里仍可手动调强/调参数。
+        "toleranceCents": 10.0,
+        "maxCorrectionCents": 30.0,
+        "strength": 0.2,
         "retuneMs": 40.0,
         "transitionMs": 60.0,
         "preserveVibrato": True,
     },
     "repairs": {
         "glitchRepair": True,
-        "octaveDip": True,
+        # 2026-12-22 Batch 20：这两条启发式修复在《伴你月落星沉》把正确的低音段改错（37–39 s 极端下滑被插值成坡、123.8 s 低音被抬 9.85 半音）
+        # → 默认关；需要时可由 params.repairs 显式打开。
+        "octaveDip": False,
         "quietLow": True,
-        "extremeGlide": True,
+        "extremeGlide": False,
         "fastRebound": True,
         "crepeFallback": True,
         "keepRawHighNotes": True,
+        # 2026-12-22 Batch 25：短促深滑坑修复（《爱就爱》281.15–281.38 s 掉 8 个半音再回位）
+        "deepDip": True,
     },
     "key": {
         "mode": "auto",
@@ -63,6 +172,11 @@ _DEFAULT_PARAMS = {
         "maxHz": 1046.5,
         "maxLocalNotes": 6,
         "maxLocalShare": 0.15,
+        # 2026-12-22 Batch 21（哥哥）：原调好听、+3 偏尖；自动定调「尽量不要移调，除非实在唱不了才移」；别的/用户声音模型不自动移调。
+        # 只有带实测沙哑率表的声音档案（小满）参与：原调平均沙哑率 ≤ okHoarsePct(15%) → 能唱，保持原调；
+        # 超过才在 [−maxDown, +maxUp] 里找移调量，且改善 ≥ minGainPct（8 个百分点）才移。
+        # 2026-12-23 Batch 52：默认不自动移调（maxUp/maxDown 0）——原调好听，音色/自然度优先；需要时修音页手动调大上限。
+        "autoShift": {"enabled": True, "maxUp": 0, "maxDown": 0, "minGainPct": 8.0, "okHoarsePct": 15.0, "okOutOfRangePct": 15.0},
     },
     # 2026-12-19: 风险自检——改动过多/平均修正过大说明可能估错调，自动降级为只做八度/滑音等修复、不做调性拉音
     "safety": {
@@ -167,6 +281,21 @@ def merge_params(overrides: dict | None) -> dict:
             out["range"]["maxLocalNotes"] = int(_num(rg["maxLocalNotes"], "range.maxLocalNotes", minimum=0, maximum=1000))
         if "maxLocalShare" in rg:
             out["range"]["maxLocalShare"] = _num(rg["maxLocalShare"], "range.maxLocalShare", minimum=0.0, maximum=1.0)
+        auto = rg.get("autoShift")
+        if auto is not None:
+            if not isinstance(auto, dict):
+                raise ValueError("params.range.autoShift 必须是对象")
+            if "enabled" in auto:
+                out["range"]["autoShift"]["enabled"] = _bool(auto["enabled"], "range.autoShift.enabled")
+            for ak in ("maxUp", "maxDown"):
+                if ak in auto:
+                    out["range"]["autoShift"][ak] = int(_num(auto[ak], "range.autoShift." + ak, minimum=0, maximum=6))
+            if "minGainPct" in auto:
+                out["range"]["autoShift"]["minGainPct"] = _num(auto["minGainPct"], "range.autoShift.minGainPct", minimum=0.0, maximum=100.0)
+            if "okHoarsePct" in auto:
+                out["range"]["autoShift"]["okHoarsePct"] = _num(auto["okHoarsePct"], "range.autoShift.okHoarsePct", minimum=0.0, maximum=100.0)
+            if "okOutOfRangePct" in auto:
+                out["range"]["autoShift"]["okOutOfRangePct"] = _num(auto["okOutOfRangePct"], "range.autoShift.okOutOfRangePct", minimum=0.0, maximum=100.0)
     sf = overrides.get("safety")
     if sf is not None:
         if not isinstance(sf, dict):
@@ -332,6 +461,11 @@ def cmd_auto(args) -> dict:
     n = raw.size
     overrides = json.loads(Path(args.params).read_text(encoding="utf-8")) if args.params else None
     params = merge_params(overrides)
+    deep_fixes: list[dict] = []
+    if params["repairs"].get("deepDip", True):
+        raw_f, deep_fixes = repair_deep_dips(raw)
+        if len(deep_fixes):
+            raw = raw_f.astype(np.float64)
     energy = None
     if args.energy:
         energy = _load_energy(args.energy, n)
@@ -392,6 +526,25 @@ def cmd_auto(args) -> dict:
     target, bubble_kept = keep_bubble_fry(raw, target)
     if bubble_kept:
         rep.setdefault("summary", {})["bubbleFryKeptFrames"] = bubble_kept
+    # 2026-12-22 Batch 20：base plan 保护（修音页「一键自动修音」带 --base-plan = 学歌的基准 plan）：
+    # 自动重算结果与底 plan 差 >50 cents 的帧回退到底 plan（对齐 auto_key_shift 的移调），只保留小幅音准微调 —— 不再把 37–39 s / 123.8 s 这类段改成别的音。
+    base_info = None
+    if getattr(args, "base_plan", None) and Path(args.base_plan).exists():
+        b = _load_f0(args.base_plan).astype(np.float64)
+        tv = target.astype(np.float64)
+        if b.size == tv.size:
+            g = 2.0 ** (int(auto_key_shift) / 12.0)
+            ba = np.where(b > 0, b * g, b)
+            m = (tv > 0) & (ba > 0)
+            c = np.zeros_like(tv)
+            c[m] = 1200.0 * np.log2(tv[m] / ba[m])
+            bad = m & (np.abs(c) > 50.0)
+            nprot = int(bad.sum())
+            if nprot:
+                tv[bad] = ba[bad]
+                target = tv.astype(np.float32)
+            base_info = {"tolCents": 50.0, "protectedFrames": nprot}
+            rep.setdefault("summary", {})["baseProtectedFrames"] = nprot
     if args.out_plan:
         _atomic_save_npy(args.out_plan, target.astype(np.float32))
     report = {
@@ -401,6 +554,7 @@ def cmd_auto(args) -> dict:
         "params": params,
         "keyTimeline": rep.get("keyTimeline", []),
         "fixes": {
+            "deepDip": deep_fixes,
             "glitch": rep.get("glitchFixes", []),
             "octaveDip": rep.get("octaveDipFixes", []),
             "quietLow": rep.get("quietLowFixes", []),
@@ -413,6 +567,7 @@ def cmd_auto(args) -> dict:
         "rangeFix": range_info,
         "contourSmooth": contour_info,
         "autoKeyShift": int(auto_key_shift),
+        "basePlan": base_info,
     }
     if "highNoteFold" in rep:
         report["highNoteFold"] = rep["highNoteFold"]
@@ -434,6 +589,83 @@ def _range_fix(target: np.ndarray, params: dict) -> tuple[np.ndarray, dict, int]
     lo_midi = _midi_of(float(rng.get("minHz", 65.0)))
     hi_midi = _midi_of(float(rng.get("maxHz", 1046.5)))
     f = np.asarray(target, dtype=np.float64).copy()
+    # 2026-12-22: 舒适音域自动整首移调（见 _DEFAULT_PARAMS["range"]["autoShift"]）
+    auto = rng.get("autoShift") or {}
+    auto_on = bool(auto.get("enabled", True))
+    max_up = max(0, int(auto.get("maxUp", 3)))
+    max_down = max(0, int(auto.get("maxDown", 3)))
+    min_gain = float(auto.get("minGainPct", 0.5)) / 100.0
+
+    def _comfort_eval(f_in: np.ndarray):
+        """2026-12-22 Batch 25：保守自动定调 + 偏高/偏低也能判（实在唱不了才移）。
+        能唱（保持原调）= 有沙哑表且平均沙哑率 ≤ okHoarsePct(15%) 且 超出舒适音域 [lowMidi,highMidi] 的帧 ≤ okOutOfRangePct(15%)。
+        不满足时：若偏高/偏低（超上限/下限帧 > okOutOfRangePct）→ 只在需要方向找 k 使该侧超域帧最少，改善 ≥ minGainPct(8 个百分点) 才移；
+        否则（域内但沙哑率高）→ 用沙哑率表找 k（同原逻辑）。没有沙哑表/无档案 → 不自动移调。"""
+        if not auto_on:
+            return f_in, 0, {}
+        prof = _voice_range_profile()
+        if not prof:
+            return f_in, 0, {}
+        lo_m = float(prof.get("lowMidi")); hi_m = float(prof.get("highMidi"))
+        if not (hi_m > lo_m):
+            return f_in, 0, {}
+        hoarse = prof.get("hoarse")
+        if not (isinstance(hoarse, list) and len(hoarse) >= 12):
+            return f_in, 0, {}
+        voiced = f_in[f_in > 0]
+        if voiced.size == 0:
+            return f_in, 0, {}
+        mids = 69.0 + 12.0 * np.log2(voiced / 440.0)
+        hfrom = int(prof.get("hoarseFrom", 42))
+        harr = np.asarray(hoarse, dtype=np.float64)
+        def _cost(shift: float) -> float:
+            idx = np.clip(np.floor(mids + shift + 0.5).astype(np.int64) - hfrom, 0, len(harr) - 1)
+            return float(np.mean(harr[idx]))
+        def _hi(shift: float) -> float:
+            return float(np.mean((mids + shift) > hi_m + 0.5))
+        def _lo(shift: float) -> float:
+            return float(np.mean((mids + shift) < lo_m - 0.5))
+        base = _cost(0.0)
+        out_hi = _hi(0.0); out_lo = _lo(0.0)
+        ok_pct = float(auto.get("okHoarsePct", 15.0))
+        ok_r_pct = float(auto.get("okOutOfRangePct", 15.0))
+        detail = {"maxUp": max_up, "maxDown": max_down, "fromMeanPct": round(base * 100.0, 2), "toMeanPct": round(base * 100.0, 2),
+                  "rangeLow": round(lo_m, 2), "rangeHigh": round(hi_m, 2), "metric": "hoarse", "voice": prof.get("_voice") or "",
+                  "okHoarsePct": ok_pct, "okOutOfRangePct": ok_r_pct,
+                  "outHighPct": round(out_hi * 100.0, 2), "outLowPct": round(out_lo * 100.0, 2)}
+        eps = 1e-12
+        if base <= ok_pct / 100.0 + eps and out_hi <= ok_r_pct / 100.0 + eps and out_lo <= ok_r_pct / 100.0 + eps:
+            detail["skipped"] = "comfortable"
+            return f_in, 0, detail
+        if out_hi > ok_r_pct / 100.0 + eps or out_lo > ok_r_pct / 100.0 + eps:
+            high_side = out_hi > ok_r_pct / 100.0 + eps
+            fn = _hi if high_side else _lo
+            base_s = fn(0.0); best_k, best_s = 0, base_s
+            ks = [k for k in range(-max_down, max_up + 1) if k != 0 and ((k < 0) if high_side else (k > 0))]
+            for k in sorted(ks, key=lambda x: (abs(x), x)):
+                v = fn(float(k))
+                if v < best_s - 1e-12:
+                    best_k, best_s = k, v
+            detail["side"] = "high" if high_side else "low"
+            detail["fromOutPct"] = round(base_s * 100.0, 2); detail["toOutPct"] = round(best_s * 100.0, 2)
+            detail["toMeanPct"] = round(_cost(float(best_k)) * 100.0, 2)
+            if best_k != 0 and (base_s - best_s) >= min_gain - eps:
+                g = 2.0 ** (best_k / 12.0)
+                return np.where(f_in > 0, f_in * g, f_in), best_k, detail
+            detail["skipped"] = "notEnoughGain"
+            return f_in, 0, detail
+        best_k, best_b = 0, base
+        for k in sorted((k for k in range(-max_down, max_up + 1) if k != 0), key=lambda x: (abs(x), x)):
+            b = _cost(float(k))
+            if b < best_b - 1e-12:
+                best_k, best_b = k, b
+        detail["toMeanPct"] = round(best_b * 100.0, 2)
+        if best_k != 0 and (base - best_b) >= min_gain - eps:
+            g = 2.0 ** (best_k / 12.0)
+            return np.where(f_in > 0, f_in * g, f_in), best_k, detail
+        detail["skipped"] = "notEnoughGain"
+        return f_in, 0, detail
+
     if not (f > 0).any():
         return target, info, 0
     notes = _auto_notes(f)
@@ -446,67 +678,18 @@ def _range_fix(target: np.ndarray, params: dict) -> tuple[np.ndarray, dict, int]
 
     out_notes = [n for n in notes if out_of_range(float(n["midi"]))]
     info["outNotes"] = len(out_notes)
-    if not out_notes:
-        return target, info, 0
-    share = len(out_notes) / len(notes)
-    max_local = int(rng.get("maxLocalNotes", 6))
-    max_share = float(rng.get("maxLocalShare", 0.15))
-    if len(out_notes) <= max_local and share <= max_share:
-        # 少量：只把超范围的整个音符移八度，音级不变、和声仍然正确
-        fixes = []
-        for n in out_notes:
-            a, b = int(n["a"]), int(n["b"])
-            m = float(n["midi"])
-            factor, nm = (0.5, m - 12.0) if m > hi_midi + 0.5 else (2.0, m + 12.0)
-            if out_of_range(nm):
-                continue
-            seg = f[a:b]
-            f[a:b] = np.where(seg > 0, seg * factor, seg)
-            fixes.append({"a": a, "b": b, "fromMidi": round(m, 2), "toMidi": round(nm, 2), "kind": "octave"})
-        info["mode"] = "local_octave" if fixes else "none"
-        info["fixes"] = fixes
-        return f.astype(np.float32), info, 0
-    # 大量：先试整首八度（不需要移伴奏），不行再试整首移 k 个半音（需要伴奏同步移）
-    hi_out = sum(1 for n in notes if float(n["midi"]) > hi_midi + 0.5)
-    lo_out = sum(1 for n in notes if float(n["midi"]) < lo_midi - 0.5)
-    for shift, label in ((-12.0, "whole_octave_down"), (12.0, "whole_octave_up")):
-        if shift < 0 and hi_out < lo_out:
-            continue
-        if shift > 0 and lo_out < hi_out:
-            continue
-        rest = sum(1 for n in notes if out_of_range(float(n["midi"]) + shift))
-        if rest <= max(1, int(0.05 * len(notes))):
-            f = np.where(f > 0, f * (2.0 ** (shift / 12.0)), f)
-            info["mode"] = label
-            info["shiftSemitones"] = shift
-            info["outNotesAfter"] = rest
-            return f.astype(np.float32), info, 0
-    best_k, best_rest = 0, len(out_notes)
-    for k in sorted(range(-6, 7), key=lambda x: (abs(x), x)):
-        if k == 0:
-            continue
-        rest = sum(1 for n in notes if out_of_range(float(n["midi"]) + k))
-        if rest < best_rest:
-            best_k, best_rest = k, rest
-    if best_k and best_rest <= max(1, int(0.05 * len(notes))) and best_rest < len(out_notes):
-        f = np.where(f > 0, f * (2.0 ** (best_k / 12.0)), f)
+    # 2026-12-22 Batch 31（哥哥）：**不要「局部整音八度折叠」（local_octave）**，也**不再因为超出 C2–C6 的个别音符自动做整首八度/移调**
+    # （旧的 autoShift comfort 之外的 range 安全阀分支全部停用：那会绕过“能唱就不移调”，把高音整音折低八度/整首移调，听着掉音高/不自然）。
+    # 超范围音符保留原始音高（不折、不移）；只保留按声音档案的保守 comfort 评估（能唱=保持原调；实在唱不了才在 ±≤3 半音内移、改善≥8 个百分点才移；无沙哑表/无档案不移）。
+    f2, k, detail = _comfort_eval(f)
+    if detail:
+        info["comfort"] = detail
+    if k != 0:
         info["mode"] = "whole_transpose"
-        info["shiftSemitones"] = best_k
-        info["outNotesAfter"] = best_rest
-        return f.astype(np.float32), info, best_k
-    # 兜底：折不了整首（音域跨太宽），只对能靠八度进范围的超范围音符逐个局部折叠
-    fixes = []
-    for n in out_notes:
-        a, b = int(n["a"]), int(n["b"])
-        m = float(n["midi"])
-        factor, nm = (0.5, m - 12.0) if m > hi_midi + 0.5 else (2.0, m + 12.0)
-        if out_of_range(nm):
-            continue
-        seg = f[a:b]
-        f[a:b] = np.where(seg > 0, seg * factor, seg)
-        fixes.append({"a": a, "b": b, "fromMidi": round(m, 2), "toMidi": round(nm, 2), "kind": "octave"})
-    info["mode"] = "local_octave" if fixes else "none"
-    info["fixes"] = fixes
+        info["shiftSemitones"] = int(k)
+        info["reason"] = "comfort"
+        info["outNotesAfter"] = sum(1 for n in notes if out_of_range(float(n["midi"]) + k))
+        return f2.astype(np.float32), info, int(k)
     return f.astype(np.float32), info, 0
 
 
@@ -851,6 +1034,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--energy", default=None)
     p.add_argument("--crepe-hints", default=None)
     p.add_argument("--params", default=None)
+    p.add_argument("--base-plan", default=None, help="以这份 plan 为底做保护：新算出的目标与它差超过 50 cents 的帧一律回退到底 plan（只保留小幅音准微调）")
     p.add_argument("--out-plan", default=None)
     p.add_argument("--out-report", default=None)
     p = sub.add_parser("apply-ops")

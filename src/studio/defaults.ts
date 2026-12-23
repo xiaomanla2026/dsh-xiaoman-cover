@@ -21,7 +21,6 @@ export function computePathDefaults({ paths: p, dataDir, setupPython, shelfDir }
   const karaCfgFraz = join(MSST, 'configs', 'config_karaoke_frazer_becruily.yaml');
   const uvrModels = [
     join(shelfDir, 'uvr5', 'app', 'models'),
-    join('F:\\', 'UVR5', 'app', 'models'),
     join('C:\\', 'UVR5', 'app', 'models'),
   ].find((x) => existsSync(x)) ?? '';
   const uvrManaged = join(shelfDir, 'uvr6');

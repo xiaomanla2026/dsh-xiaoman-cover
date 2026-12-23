@@ -166,33 +166,33 @@
           "key": "toleranceCents",
           "label": "音准容差",
           "type": "number",
-          "default": 20,
+          "default": 10,
           "min": 0,
           "max": 50,
           "step": 1,
           "unit": "音分",
-          "desc": "偏差不超过这个范围就不动（默认 20）；调小更贴原调、但转音多时可能发紧"
+          "desc": "偏差不超过这个范围就不动（默认 10）；调小更贴原调、但转音多时可能发紧"
         },
         {
           "key": "strength",
           "label": "修正强度",
           "type": "number",
-          "default": 0.6,
+          "default": 0.2,
           "min": 0,
           "max": 1,
           "step": 0.05,
-          "desc": "走音拉回准星的比例（默认 0.6，自然一点）；1 = 完全拉回，0 = 不修"
+          "desc": "走音拉回准星的比例（默认 0.2，轻修、保音色）；1 = 完全拉回，0 = 不修"
         },
         {
           "key": "maxCorrectionCents",
           "label": "最大修正",
           "type": "number",
-          "default": 100,
+          "default": 30,
           "min": 0,
           "max": 200,
           "step": 5,
           "unit": "音分",
-          "desc": "单个音最多拉回多少音分（默认 100）：偏差再大的就当作换气/滑音不动；调大能把偏低较多的音也拉回来"
+          "desc": "单个音最多拉回多少音分（默认 30，轻修）：偏差再大的就当作换气/滑音不动；调大能把偏低较多的音也拉回来"
         },
         {
           "key": "preserveVibrato",
@@ -305,11 +305,11 @@
           "key": "accompanimentMix",
           "label": "伴奏比例",
           "type": "number",
-          "default": 0.9,
+          "default": 0.8,
           "min": 0,
           "max": 1.5,
           "step": 0.05,
-          "desc": "人声固定为 1；0.9 时人声略突出"
+          "desc": "人声固定为 1；0.8 时伴奏稍收一点、人声更突出（觉得伴奏压人声可调到 0.75–0.8）"
         }
       ]
     },

@@ -27,6 +27,7 @@ import librosa
 import numpy as np
 import soundfile as sf
 import pipeline as pipeline_manifest
+import song_store
 
 SR = 44100
 TARGET_HZ = 351.0          # Median pitch of her speaking voice
@@ -643,13 +644,13 @@ def _last_sound_sec(paths: list, floor_db: float = -60.0, win: float = 0.05) -> 
     return last
 
 
-def mix_song(cover: Path, inst: Path, back: Path | None, out: Path, harmony: float = 0.0, out_format: str = "mp3", accomp: float = 0.9) -> None:
+def mix_song(cover: Path, inst: Path, back: Path | None, out: Path, harmony: float = 0.0, out_format: str = "mp3", accomp: float = 0.8) -> None:
     """Her voice + accompaniment + harmonies -> mix.mp3 / mix.flac (accompaniment and harmonies must already be transposed).
 
     harmony: backing-vocal mix level (0 = leave the original singer's harmonies out, which is the default:
     harmonies are the same person's voice and are not converted, so mixing them in makes the chorus sound like two singers)"""
     inputs = ["-i", str(cover), "-i", str(inst)]
-    # 用户定的比例：人声 1 : 伴奏 0.9，伴唱和伴奏一样高（0.9），不额外做软削波（tanh 会失真）。
+    # 2026-12-23 默认比例：人声 1 : 伴奏 0.8（哥哥听感：0.9 时伴奏略压人声）；伴唱 harmonyMix 默认 0.4；不额外做软削波（tanh 会失真）。
     # 合轨后必须限幅到 -1dBFS：amix 直接相加会让峰值超过 0dBFS（整首削顶，"在人"这种叠合处最先听破）
     graph = f"[0:a]aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo[v];[1:a]volume={accomp:.3f}[b];"
     with_harmony = bool(back and back.exists() and harmony > 0.02)
@@ -670,7 +671,7 @@ def mix_song(cover: Path, inst: Path, back: Path | None, out: Path, harmony: flo
         run([*args, "-c:a", "libmp3lame", "-q:a", "2", str(out)])
 
 
-def keep_edit(work: Path, out: Path, key: int, scores: dict) -> None:
+def keep_edit(work: Path, out: Path, key: int, scores: dict, f0_transposed: bool = False) -> None:
     """What the pitch page needs: the stems of every learning step (original, accompaniment, vocals, lead, harmony, dry vocal, for spectrograms and A/B listening), the untransposed accompaniment, measured and fixed pitch. Dry vocal is lossless (used to re-convert her voice)"""
     edit = out / "edit"; edit.mkdir(parents=True, exist_ok=True)
     mp3 = lambda src, dst: run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-c:a", "libmp3lame", "-q:a", "2", str(dst)])
@@ -684,8 +685,34 @@ def keep_edit(work: Path, out: Path, key: int, scores: dict) -> None:
         mp3(work / "back.wav", edit / "back.mp3")
     for name in ("raw.npy", "pitch.npy"):
         if (work / name).exists():
-            shutil.copy(work / name, edit / ("plan.npy" if name == "pitch.npy" else name))
-    (edit / "edit.json").write_text(json.dumps({"format": 1, "autoKey": key, "key": key, "keyScores": scores, "ops": []}, ensure_ascii=False), encoding="utf-8")
+            if name == "pitch.npy" and f0_transposed:
+                # 2026-12-22 Batch 15：修音页的 edit/plan.npy 一律存「未移调基准」（移调由 edit.json 的 key 在保存/试听时施加：
+                # 桥/引擎 f0_t = f0 × 2^(key/12)）。学歌的 work/pitch.npy 保持引擎输出的移调版（换声 conv_key=0 用）。
+                _pl = np.load(work / name).astype(np.float32)
+                _g = np.float32(2.0 ** (-int(key or 0) / 12.0))
+                _pl = np.where(_pl > 0, _pl * _g, _pl).astype(np.float32)
+                np.save(edit / "plan.npy", _pl)
+            else:
+                shutil.copy(work / name, edit / ("plan.npy" if name == "pitch.npy" else name))
+    # 2026-12-23 Batch 46（P1-8）：重跑/重混时保留用户已保存的手动修音 ops 与键位（之前无条件写 ops=[]、key=autoKeyShift → 重跑任一节点手修全丢）。
+    ej = edit / "edit.json"
+    prev = {}
+    try:
+        if ej.exists():
+            _pv = json.loads(ej.read_text(encoding="utf-8"))
+            if isinstance(_pv, dict):
+                prev = _pv
+    except Exception:
+        prev = {}
+    keep_ops = prev.get("ops") if isinstance(prev.get("ops"), list) else []
+    keep_key = prev.get("key") if isinstance(prev.get("key"), (int, float)) else key
+    _write_text_atomic(ej, json.dumps({"format": 1, "autoKey": key, "key": int(keep_key), "keyScores": scores, "ops": keep_ops}, ensure_ascii=False))
+    # 2026-12-23 Batch 46：back.wav 不在（无伴唱 / karaoke 质检回退删掉了）时清掉旧 edit/back.mp3，修音页就不会再把旧和声混回来。
+    if not (work / "back.wav").exists():
+        try:
+            (edit / "back.mp3").unlink()
+        except FileNotFoundError:
+            pass
 
 
 def mouth_of(vocal: np.ndarray) -> list[float]:
@@ -739,7 +766,8 @@ def run_lyrics(cfg: dict, a, dry, orig_sr: int) -> tuple[list, dict]:
                 got = lyric_finder.aligner_units(text, y16, language)
                 if got:
                     return got
-            if use_whisper and whisper_model:
+            # 2026-12-23 Batch 46：auto 模式下 whisper 模型路径不存在时不能当可用（之前会拿不存在的路径建 WhisperModel 抛错被吞 → 听词空）
+            if use_whisper and whisper_model and Path(str(whisper_model)).exists():
                 return lyric_finder.heard_units(y16, whisper_model, language)
             return []
 
@@ -750,15 +778,24 @@ def run_lyrics(cfg: dict, a, dry, orig_sr: int) -> tuple[list, dict]:
             except Exception:
                 heard_text = ""
         if not heard_text and engine != "qwen":
-            if not whisper_model:
+            if not whisper_model or not Path(str(whisper_model)).exists():
                 raise RuntimeError("听不出人声里的词，没法核对歌词（Qwen3-ASR 没结果，也没有可用的 Whisper 模型）")
             heard_text = lyric_finder.transcribe(y16, whisper_model) or ""
         if not heard_text:
             raise RuntimeError("听不出人声里的词，没法核对歌词" + ("（当前只用 Qwen3-ASR 听词）" if engine == "qwen" else ""))
         lines, found = lyric_finder.pick(a.title, lyric_finder.features(y16, lyric_finder.SR), heard_text, artist=getattr(a, "artist", None))
-        # 2026-11-30: official lyrics unavailable (English/obscure/cover-only) -> listen, then word-level align
+        # 2026-12-23 Batch 46（P2-2）：低置信度官方歌词（hit<MIN_HIT=0.5）不再强行 found:true 并跳过词级对齐；
+        # 先尝试用听词单位对官方歌词做词级对齐，对齐成功才当歌词用；否则保持 found:false 走下面的 ASR 听词对齐。
         if not found.get("found") and found.get("id") and len(lines or []) >= 4:
-            found = {**found, "found": True, "method": "lrc-offset", "reason": None}
+            try:
+                _ltexts = lyric_finder.text_lines(found)
+                if len(_ltexts) >= 4:
+                    _lheard = heard_units_for(" ".join(_ltexts), lyric_finder.guess_language(_ltexts))
+                    _aligned, _rep = lyric_finder.align(_ltexts, _lheard)
+                    if _rep.get("found") and _rep.get("linesMatched", 0) >= len(_ltexts) * 0.5:
+                        lines, found = _aligned, {**found, **_rep, "found": True, "method": "lrc-aligned", "reason": None}
+            except Exception:
+                pass
         if not found.get("found"):
             texts = lyric_finder.split_lines(heard_text)
             if len(texts) >= 2:
@@ -844,9 +881,12 @@ def main() -> None:
             dry = dry.mean(axis=1)
         t = time.time()
         lines, found = run_lyrics(cfg, a, dry, orig_sr)
-        song["lyrics"] = lines; song["lyricsFrom"] = found
-        song.setdefault("timings", {})["lyrics"] = round(time.time() - t, 1)
-        _write_text_atomic(song_p, json.dumps(song, ensure_ascii=False))
+        _lyr_sec = round(time.time() - t, 1)
+        # 2026-12-23 Batch 46：加锁重读最新 song.json 再只改歌词/耗时（避免覆盖同时发生的修音保存 keyShift/editedAt）。
+        def _apply_lyrics(sg):
+            sg["lyrics"] = lines; sg["lyricsFrom"] = found
+            sg.setdefault("timings", {})["lyrics"] = _lyr_sec
+        song = song_store.update_song(song_p, _apply_lyrics)
         emit(step="lyrics", state="done", lines=len(lines), **{k: v for k, v in found.items() if k not in ("step", "state", "lines")})
         emit(step="done", state="done", total=song["timings"].get("lyrics", 0), out=str(out))
         return
@@ -867,6 +907,28 @@ def main() -> None:
                 old_song = json.loads((out / "song.json").read_text(encoding="utf-8"))
         except Exception:
             old_song = {}
+        if from_step == "lyrics":
+            # 2026-12-23 Batch 46（P1-8）：只重算歌词——不跑 mix、不重写 edit/* 与手动修音 ops/键位（之前 --from lyrics 会整套重跑混音并清空 edit.json）。
+            song_p = out / "song.json"
+            if not song_p.exists():
+                emit(step="lyrics", state="failed", reason="没有 song.json"); raise SystemExit(1)
+            _cands = [out / "edit" / "dry.flac", Path(a.audio), out / "orig.mp3"]
+            _src = next((p for p in _cands if p.exists() and not p.name.lower().startswith("mix.")), None)
+            if _src is None:
+                emit(step="lyrics", state="failed", reason="找不到干声或原曲，没法补歌词"); raise SystemExit(1)
+            _dry, _osr = sf.read(str(_src), dtype="float32", always_2d=False)
+            if getattr(_dry, "ndim", 1) > 1:
+                _dry = _dry.mean(axis=1)
+            _t0 = time.time()
+            _lines, _found = run_lyrics(cfg, a, _dry, _osr)
+            _sec = round(time.time() - _t0, 1)
+            def _apply_from_lyrics(sg):
+                sg["lyrics"] = _lines; sg["lyricsFrom"] = _found
+                sg.setdefault("timings", {})["lyrics"] = _sec
+            song_store.update_song(song_p, _apply_from_lyrics)
+            emit(step="lyrics", state="done", lines=len(_lines), **{k: v for k, v in _found.items() if k not in ("step", "state", "lines")})
+            emit(step="done", state="done", total=_sec, out=str(out))
+            return
     # 2026-12-20 工作流：校验/clamp 每个步骤的 params，落到 StageContext.params 与 cfg 兼容键
     try:
         params_by_step = pipeline_manifest.collect_step_params(cfg)
@@ -950,12 +1012,17 @@ def main() -> None:
                 **rhythm, "sections": sections, "lyrics": lines, "lyricsFrom": found, "mouthHz": MOUTH_HZ, "mouth": mouth, "singingScore": gate["score"], "timings": times}
         if auto_tune_report:
             song["autoTune"] = auto_tune_report
+        _kar_warn = ctx.state.get("karaoke_warning")
+        if isinstance(_kar_warn, dict) and _kar_warn.get("detected"):
+            song["multiSingerWarning"] = _kar_warn
         if from_step and old_song:
             # M4-2：重跑只更新被强制重算的阶段对应的信息；没重算的上游信息沿用旧 song.json
             if not (forced & {"pitch"}):
                 for _k in ("keyShift", "keyScores", "quality", "autoTune"):
                     if _k in old_song:
                         song[_k] = old_song[_k]
+            if not (forced & {"karaoke"}) and "multiSingerWarning" in old_song and not ctx.state.get("karaoke_warning"):
+                song["multiSingerWarning"] = old_song["multiSingerWarning"]
             if not (forced & {"pitch", "separate", "karaoke", "dereverb"}):
                 if "singingScore" in old_song:
                     song["singingScore"] = old_song["singingScore"]
@@ -981,7 +1048,8 @@ def main() -> None:
             _no_lyr = bool(getattr(a, "no_lyrics", False))
             _fresh = {_k: _v for _k, _v in times.items() if (_k in forced or _k in ran_steps) and not (_k == "lyrics" and _no_lyr)}
             song["timings"] = {**_old_t, **_fresh}
-        _write_text_atomic(out / "song.json", json.dumps(song, ensure_ascii=False))
+        with song_store.song_lock(out / "song.json"):
+            song_store.write_song_atomic(out / "song.json", song)
         if not cfg.get("keepWork"):
             shutil.rmtree(work, ignore_errors=True)
         run_emit(step="done", state="done", total=round(sum(times.values()), 1), out=str(out))
