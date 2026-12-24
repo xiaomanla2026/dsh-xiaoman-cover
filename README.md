@@ -117,6 +117,13 @@
 
 ---
 
+### 从 0.4.3 升级到 0.4.4（必读）
+
+- 在 DSH 插件页把 `dsh-xiaoman-cover` 更新到 0.4.4（npm latest）。
+- 配套点歌插件也更新到 0.4.5：`dsh-xiaoman-cover-qq`（DSH 插件页）、AstrBot 点歌插件（重装 0.4.5 的 zip）、Coopanion 扩展 `cortico-world-xiaoman-sing`（Coopanion 里更新）。旧版点歌插件不带接入凭据，会被新软件拦下。
+- 升级后第一次用：打开软件 **更多 → 接入记录**，把 QQ 点歌、AstrBot、Coopanion、DSH「小满的歌」插件逐个点「允许」（外部入口默认待批准）。本机桌面界面（在软件窗口里点歌）始终允许。
+- 配套的 Windows 桌面软件 0.4.4 换了新安装器：**先卸载旧版「小满的歌」，再手动装 0.4.4 安装包**；不要点旧版的「立即更新」。数据在 `%USERPROFILE%\.dsh\dsh-xiaoman-cover`，卸载不动。
+
 ## 安装与第一次使用
 
 ### 方式 A：Windows 独立桌面版（普通用户推荐）
