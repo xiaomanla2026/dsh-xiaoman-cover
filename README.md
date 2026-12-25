@@ -14,7 +14,7 @@
 
 **当前版本：`0.4.5`（正式版，2026-12-25 发布）**
 **线上最新正式版：`0.4.5`（2026-12-25）**
-[详细说明书 PDF（0.4.4 正式版）](./docs/说明书-0.4.4-详细版.pdf) · [HTML](./docs/说明书-0.4.4-详细版.html) · [Markdown](./docs/说明书-0.4.4-详细版.md)
+[详细说明书 PDF（0.4.4 正式版）](./docs/说明书-0.4.5-详细版.pdf) · [HTML](./docs/说明书-0.4.5-详细版.html) · [Markdown](./docs/说明书-0.4.5-详细版.md)
 
 </div>
 
@@ -31,7 +31,7 @@
   1. **Windows 独立桌面软件**「小满的歌」：Rust 壳（Tauri 2）+ 内嵌插件 + 单文件 NSIS 安装包，**不用先装 DSH 或 Node.js**；仓库 [xiaomanla2026/xiaoman-sing-app](https://github.com/xiaomanla2026/xiaoman-sing-app)。
   2. **DSH 插件** `dsh-xiaoman-cover`：装在 DeepSeek Harness 的 profile 里，在 DSH 界面里使用；就是本仓库。
   两者共用同一套引擎、模型和歌库格式，默认数据目录都是 `%USERPROFILE%\.dsh\dsh-xiaoman-cover`（Windows；Linux 为 `~/.dsh/dsh-xiaoman-cover`）。
-- **版本**：线上最新正式版 **0.4.5（2026-12-25；Windows 桌面版 + 主插件，Linux 桌面包 0.4.5 待 Linux 侧重打）**（Windows 桌面版 + DSH 主插件；点歌插件线为 0.4.5，独立计版本）；默认链路/参数按本文。相比 0.4.3 的变化见文末更新记录与 [说明书](./docs/说明书-0.4.4-详细版.md)。
+- **版本**：线上最新正式版 **0.4.5（2026-12-25；Windows 桌面版、Linux 桌面版 + 主插件）**（Windows 桌面版 + DSH 主插件；点歌插件线为 0.4.5，独立计版本）；默认链路/参数按本文。相比 0.4.3 的变化见文末更新记录与 [说明书](./docs/说明书-0.4.5-详细版.md)。
 - **当前默认配方（`recommended`，9 步）**：
   `load → separate → karaoke → dereverb → pitch → convert → analyze → mix → lyrics`
   - 分离：**`sep-kim`**（Mel-RoFormer 人声分离 Kim，`MelBandRoformer.ckpt` + `config_vocals_mel_band_roformer_kj.yaml`，约 0.9 GB）
@@ -113,7 +113,7 @@
 <img src="./docs/screenshots/guide-qq-settings.jpg" alt="DSH QQ 点歌插件「点歌设置」" width="32%"> <img src="./docs/screenshots/guide-astrbot-settings.jpg" alt="AstrBot 点歌插件「点歌设置」" width="32%"> <img src="./docs/screenshots/guide-coopanion-settings.jpg" alt="Coopanion「小满的歌」World 的「点歌设置」" width="32%">
 </p>
 
-> 旧版 README 的 0.4.2/0.4.3 时代截图（旧界面、旧默认）已删除，以当前实际界面为准。完整操作说明见 [详细说明书 PDF](./docs/说明书-0.4.4-详细版.pdf) · [HTML](./docs/说明书-0.4.4-详细版.html) · [Markdown](./docs/说明书-0.4.4-详细版.md)（14 章 + 附录，15 张界面截图）。
+> 旧版 README 的 0.4.2/0.4.3 时代截图（旧界面、旧默认）已删除，以当前实际界面为准。完整操作说明见 [详细说明书 PDF](./docs/说明书-0.4.5-详细版.pdf) · [HTML](./docs/说明书-0.4.5-详细版.html) · [Markdown](./docs/说明书-0.4.5-详细版.md)（14 章 + 附录，15 张界面截图）。
 
 ---
 
@@ -150,7 +150,7 @@
 - 0.4.4 已发布到 npm（`dsh-xiaoman-cover@0.4.4`）与 GitHub Release；线上最新正式版 0.4.4。
 - **接入审核**：在 DSH 里用「小满的歌」学歌/点歌，要先在软件「更多 → 接入记录」里允许「DSH「小满的歌」插件」；QQ 点歌、AstrBot、Coopanion 各自允许自己的接入（见详细说明书第十章）。
 
-> 详细步骤、每一步参数、修音/训练/排错、接入审核与点歌插件，见 [详细说明书 PDF](./docs/说明书-0.4.4-详细版.pdf) · [HTML](./docs/说明书-0.4.4-详细版.html) · [Markdown](./docs/说明书-0.4.4-详细版.md)。
+> 详细步骤、每一步参数、修音/训练/排错、接入审核与点歌插件，见 [详细说明书 PDF](./docs/说明书-0.4.5-详细版.pdf) · [HTML](./docs/说明书-0.4.5-详细版.html) · [Markdown](./docs/说明书-0.4.5-详细版.md)。
 
 ---
 
@@ -169,7 +169,7 @@
 | 音高提取 | 默认 RMVPE | 默认 **三裁判 F0（judge）** |
 | 提示与修复 | 旧版 | 轻修 + 三裁判；基础音高/音色提取修复；首学换声同步修复；UVR6 默认共享三件套；新用户弹窗 |
 
-> 结论：**如果你在 0.4.3 上听/评测，请按 0.4.3 的参数；新装的 0.4.4 请按本文的 0.4.4 参数**。不要把两套默认混在一起写评测。完整更新内容见 [docs/说明书-0.4.4-详细版.md](./docs/说明书-0.4.4-详细版.md) 第十四章与仓库 Release。
+> 结论：**如果你在 0.4.3 上听/评测，请按 0.4.3 的参数；新装的 0.4.4 请按本文的 0.4.4 参数**。不要把两套默认混在一起写评测。完整更新内容见 [docs/说明书-0.4.5-详细版.md](./docs/说明书-0.4.5-详细版.md) 第十四章与仓库 Release。
 
 ---
 
@@ -281,7 +281,7 @@ A：任务标签会明确写「学会了（注意：换声失败，成品是原�
 - **本仓库**：`dsh-xiaoman-cover` —— DSH 插件 + 学歌引擎/Python 阶段脚本/模型货架/桥 + 本 README 与说明书。
 - **桌面软件仓库**：`xiaoman-sing-app` —— Windows 独立桌面版（Rust 壳 / Tauri 2 / NSIS 安装包），Linux 0.4.3 旧壳及后续 Linux 分支。
 - **点歌插件仓库**（0.4.4 点歌插件线，各自独立维护）：`dsh-xiaoman-cover-qq`（DSH 的 QQ 点歌插件）、`astrbot-plugin-xiaoman-cover` 与 `astrbot-plugin-xiaoman-sing`（AstrBot 点歌插件）、`xiaoman-sing-app/cortico-world`（Coopanion「小满的歌」World 扩展）。
-- **详细说明书**：[PDF](./docs/说明书-0.4.4-详细版.pdf) · [HTML](./docs/说明书-0.4.4-详细版.html) · [Markdown](./docs/说明书-0.4.4-详细版.md)（14 章 + 附录，约 4.6 万字，15 张界面截图；2026-12-24 重写，新增接入审核、点歌插件两章；安装包随包附带）。
+- **详细说明书**：[PDF](./docs/说明书-0.4.5-详细版.pdf) · [HTML](./docs/说明书-0.4.5-详细版.html) · [Markdown](./docs/说明书-0.4.5-详细版.md)（14 章 + 附录，约 4.6 万字，15 张界面截图；2026-12-24 重写，新增接入审核、点歌插件两章；安装包随包附带）。
 - **给大模型/搜索的纯文本**：[llms.txt](./llms.txt)。
 
 ## 更新记录（摘要）
