@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 """阶段 2B 的 stage adapter 注册表（按任务逐步补齐）。"""
-from . import load, separate, karaoke, dereverb, pitch, convert, postfx, opentune, analyze, mix, lyrics
+from . import load, separate, duet, duet2, karaoke, dereverb, pitch, convert, postfx, opentune, analyze, mix, lyrics
 
 ADAPTERS = {
     "load": load.run,
     "separate": separate.run,
     "karaoke": karaoke.run,
+    "duet": duet.run,
+    "duet2": duet2.run,
     "dereverb": dereverb.run,
     "pitch": pitch.run,
     "convert": convert.run,

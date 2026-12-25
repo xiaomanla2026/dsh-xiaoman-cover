@@ -45,18 +45,18 @@ class TestPitchEngineContract(unittest.TestCase):
     def test_params_schema_defaults(self):
         import pitch_engine as pe
         d = pe.default_params()
-        self.assertEqual(d["tuning"]["maxCorrectionCents"], 100.0)
-        self.assertEqual(d["tuning"]["toleranceCents"], 20.0)
-        self.assertEqual(d["tuning"]["strength"], 0.6)
+        self.assertEqual(d["tuning"]["maxCorrectionCents"], 30.0)
+        self.assertEqual(d["tuning"]["toleranceCents"], 10.0)
+        self.assertEqual(d["tuning"]["strength"], 0.2)
         self.assertTrue(d["repairs"]["keepRawHighNotes"])
-        self.assertTrue(d["repairs"]["octaveDip"])
+        self.assertFalse(d["repairs"]["octaveDip"])
 
     def test_params_merge_and_validation(self):
         import pitch_engine as pe
         p = pe.merge_params({"tuning": {"toleranceCents": 5}, "repairs": {"octaveDip": False}})
         self.assertEqual(p["tuning"]["toleranceCents"], 5.0)
         self.assertFalse(p["repairs"]["octaveDip"])
-        self.assertEqual(p["tuning"]["maxCorrectionCents"], 100.0)
+        self.assertEqual(p["tuning"]["maxCorrectionCents"], 30.0)
         with self.assertRaises(ValueError):
             pe.merge_params({"tuning": {"toleranceCents": -1}})
         with self.assertRaises(ValueError):
@@ -105,7 +105,7 @@ class TestPitchEngineContract(unittest.TestCase):
             out_midi = _midi(np.load(plan)[np.load(plan) > 0])
             self.assertGreater(float(np.median(out_midi)), 80.0)
 
-    def test_cli_auto_respects_repair_toggles(self):
+    def test_cli_auto_keeps_octave_dip_unfolded(self):
         with tempfile.TemporaryDirectory() as td:
             # a short octave dip surrounded by the same note
             raw = np.full(500, _hz(69.0), dtype=np.float32)
@@ -120,13 +120,13 @@ class TestPitchEngineContract(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             rep = json.loads(rep_off.read_text(encoding="utf-8"))
             self.assertEqual(rep["fixes"]["octaveDip"], [])
-            # with octaveDip enabled the dip should be repaired
+            # 2026-12-22 Batch31：pitch_engine 不再折八度（八度修复归 auto_pitch.py 老引擎；pitch_engine 默认 octaveDip=False，开不开都保持原音高）
             plan_on = Path(td) / "on.npy"; rep_on = Path(td) / "on.json"
             r = _run(["auto", "--raw", str(p), "--out-plan", str(plan_on), "--out-report", str(rep_on)], cwd=td)
             self.assertEqual(r.returncode, 0, r.stderr)
             rep2 = json.loads(rep_on.read_text(encoding="utf-8"))
-            self.assertGreater(len(rep2["fixes"]["octaveDip"]), 0)
-            self.assertGreater(float(np.median(_midi(np.load(plan_on)[220:232]))), 60.0)
+            self.assertEqual(len(rep2["fixes"]["octaveDip"]), 0)
+            self.assertAlmostEqual(float(np.median(_midi(np.load(plan_on)[220:232]))), 69.0, delta=0.8)
 
     def test_cli_invalid_missing_file(self):
         with tempfile.TemporaryDirectory() as td:
@@ -168,9 +168,9 @@ class TestPitchEngineContract(unittest.TestCase):
             self.assertGreater(f0[12], 0)
             self.assertEqual(f0[25], 0.0)
 
-    def test_auto_range_local_octave_fold_only_outlier_note(self):
+    def test_auto_range_keeps_outlier_high_note_no_octave_fold(self):
         with tempfile.TemporaryDirectory() as td:
-            # 20 个正常音（69/71 交替）+ 1 个超范围高音（MIDI 88 ≈ 1319Hz）；只折那 1 个音，其余不动
+            # 20 个正常音（69/71 交替）+ 1 个超范围高音（MIDI 88 ≈ 1319Hz）；2026-12-22 Batch31 起不再局部折八度：高音原样保留
             parts = []
             for i in range(20):
                 parts.append(np.full(20, _hz(69.0 + (i % 2) * 2.0), dtype=np.float32))
@@ -182,12 +182,13 @@ class TestPitchEngineContract(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             rep = json.loads(report.read_text(encoding="utf-8"))
             rf = rep["rangeFix"]
-            self.assertEqual(rf["mode"], "local_octave")
-            self.assertEqual(len(rf["fixes"]), 1)
+            self.assertEqual(rf["mode"], "none")
+            self.assertEqual(len(rf["fixes"]), 0)
+            self.assertEqual(rf["outNotes"], 1)
             out = np.load(plan)
             hi = _midi(out[200:240][out[200:240] > 0])
             lo = _midi(out[:200][out[:200] > 0])
-            self.assertLess(float(np.median(hi)), 78.0)  # 88 -> 76
+            self.assertAlmostEqual(float(np.median(hi)), 88.0, delta=1.0)  # 2026-12-22 Batch31 起高音原样保留，不折到 76
             self.assertGreater(float(np.median(hi)), 70.0)
             self.assertLess(float(np.max(lo)), 80.0)
             self.assertEqual(int(rep["autoKeyShift"]), 0)

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { judgeInstallerSecurity, normalizeSha256, parseUpdateEntry, sha256File } from '../../../app/xiaoman-sing-app/update-verify.mjs';
+import { judgeInstallerSecurity, normalizeSha256, parseUpdateEntry, sha256File } from '../../xiaoman-sing-app/update-verify.mjs';
 
 const ABC_SHA = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
 

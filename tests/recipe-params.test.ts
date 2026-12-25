@@ -15,10 +15,10 @@ const setup = { gpu: null, python: 'py', engineSrc: '/tmp/engine' } as any;
 const catalog = { mirror: '', models: [], steps: [], recipes: [] } as any;
 
 describe('步骤参数 schema（M0）', () => {
-  it('14 个步骤都有 schema，id 与步骤库一致', () => {
-    expect(STEP_SCHEMAS.length).toBe(14);
+  it('16 个步骤都有 schema，id 与步骤库一致', () => {
+    expect(STEP_SCHEMAS.length).toBe(16);
     expect(Object.keys(STEP_SCHEMA_BY_ID).sort()).toEqual([
-      'analyze', 'convert', 'deess', 'denoise', 'dereverb', 'enhance', 'karaoke', 'load',
+      'analyze', 'convert', 'deess', 'denoise', 'dereverb', 'duet', 'duet2', 'enhance', 'karaoke', 'load',
       'loudnorm', 'lyrics', 'mix', 'opentune', 'pitch', 'separate',
     ]);
     for (const s of STEP_SCHEMAS) {

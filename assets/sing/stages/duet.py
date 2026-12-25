@@ -1,0 +1,141 @@
+# -*- coding: utf-8 -*-
+"""Stage: duet — 对唱歌曲的男女声拆分（aufr33 BS-Roformer）。
+cfg["duet"] = {"mode": "auto"|"on"|"off", "target": "female"|"male"|"both", "type": ..., "config": ..., "checkpoint": ...}
+- auto：先拆，再看两轨的有效演唱占比；不是对唱就回退原「拆主唱」链路；
+- on：拆完直接启用；off 不进链路（老链路照旧）。
+"""
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+
+from .common import lazy_prepare
+
+DETECT_NAME = "duet_detect.json"
+
+
+def _load_mono(path):
+    y, sr = sf.read(str(path), dtype="float32", always_2d=True)
+    return y.mean(axis=1), sr
+
+
+def _segs(mask, min_frames=10):
+    cnt = 0
+    run = 0
+    for x in mask:
+        if x:
+            run += 1
+        else:
+            if run >= min_frames:
+                cnt += 1
+            run = 0
+    if run >= min_frames:
+        cnt += 1
+    return cnt
+
+
+def detect_duet(voc_path, male_path, female_path) -> dict:
+    """按 50ms 帧能量判断是否男女对唱/双声部：
+    有歌声的帧里 male / female 各 >= 15%，且各至少 2 段 >= 0.5s 的连续演唱 → 对唱；否则单人/非对唱。"""
+    v, sr = _load_mono(voc_path)
+    m, _ = _load_mono(male_path)
+    f, _ = _load_mono(female_path)
+    n = min(len(v), len(m), len(f))
+    hop = max(1, int(sr * 0.05))
+    nf = n // hop
+    if nf < 10:
+        return {"isDuet": False, "reason": "too-short"}
+    lim = nf * hop
+
+    def _rms(x):
+        return np.sqrt(np.mean(x[:lim].reshape(nf, hop).astype(np.float64) ** 2, axis=1))
+
+    rv, rm, rf = _rms(v), _rms(m), _rms(f)
+    top = float(np.percentile(rv, 95)) or 1e-9
+    sing = rv > top * 10 ** (-30.0 / 20.0)
+    if not sing.any():
+        return {"isDuet": False, "reason": "no-vocal"}
+    thr = top * 10 ** (-20.0 / 20.0)
+    sm = (rm > thr) & sing
+    sf_ = (rf > thr) & sing
+    ns = int(sing.sum())
+    share_m = float(sm.sum()) / ns
+    share_f = float(sf_.sum()) / ns
+    both = float((sm & sf_).sum()) / ns
+    seg_m, seg_f = _segs(sm), _segs(sf_)
+    # 多人/齐唱保护：两轨同时发声占「有歌声帧」一半以上 → 更像多人合唱/齐唱，不启用对唱（回退原拆主唱链路）
+    choir_like = bool(both >= 0.5)
+    is_duet = bool(share_m >= 0.15 and share_f >= 0.15 and seg_m >= 2 and seg_f >= 2 and not choir_like)
+    return {"isDuet": is_duet, "shareMale": round(share_m, 3), "shareFemale": round(share_f, 3),
+            "bothShare": round(both, 3), "segMale": seg_m, "segFemale": seg_f, "frames": nf,
+            "choirLike": choir_like}
+
+
+def run(ctx, spec=None) -> dict:
+    p = lazy_prepare()
+    cfg = ctx.cfg
+    work = ctx.work
+    d = cfg.get("duet") or {}
+    mode = str(d.get("mode") or "off").lower()
+    target = str(d.get("target") or "female").lower()
+    if target not in ("female", "male", "both"):
+        target = "female"
+    voc_path = Path(ctx.state.get("voc_path") or (work / "vocals.wav"))
+    if not voc_path.exists():
+        raise RuntimeError("duet: 找不到 vocals")
+    male_path = work / "male.wav"
+    female_path = work / "female.wav"
+    split_cached = male_path.exists() and female_path.exists() and "duet" not in getattr(ctx, "force", ())
+    if not split_cached:
+        def _split() -> None:
+            done = p.msst(cfg, d, voc_path, work / "duet")
+            shutil.copy(p.pick(done, "male"), male_path)
+            shutil.copy(p.pick(done, "female"), female_path)
+        _split()
+    try:
+        (work / "back_orig.wav").unlink(missing_ok=True)
+    except Exception:
+        pass
+    det = {}
+    if mode == "auto":
+        det = detect_duet(voc_path, male_path, female_path)
+        enabled = bool(det.get("isDuet"))
+    elif mode == "on":
+        enabled = True
+    else:
+        enabled = False
+    info = {**det, "mode": mode, "target": target, "enabled": enabled}
+    try:
+        (work / DETECT_NAME).write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+    ctx.emit(step="duet", state="report", mode=mode, enabled=enabled, target=target,
+             **{k: v for k, v in det.items() if k != "isDuet"})
+    if not enabled:
+        ctx.state["duet_on"] = False
+        if cfg.get("karaoke"):
+            from . import karaoke as _karaoke
+            _karaoke.run(ctx, None)
+            return {"duet_on": False, "detect": det, "fallback": "karaoke", "split": {"cached": split_cached}}
+        ctx.state.setdefault("lead_path", voc_path)
+        return {"duet_on": False, "detect": det, "fallback": "vocals", "split": {"cached": split_cached}}
+    ctx.state["duet_on"] = True
+    ctx.state["duet_target"] = target
+    ctx.state["duet_male_path"] = str(male_path)
+    ctx.state["duet_female_path"] = str(female_path)
+    lead = female_path if target in ("female", "both") else male_path
+    other = male_path if target in ("female", "both") else female_path
+    ctx.state["lead_path"] = lead
+    ctx.state["back_path"] = other
+    # 2026-12-25 对唱双音色：这条主轨该用哪个音色（女声轨→ckptFemale / 男声轨→ckptMale；没写就不动桥、跟随当前换声音色）
+    lead_ckpt = str(d.get("ckptFemale" if target in ("female", "both") else "ckptMale") or "")
+    if lead_ckpt:
+        ctx.state["voice_ckpt"] = lead_ckpt
+    if target == "both":
+        ctx.state["duet_second_path"] = str(other)
+    return {"duet_on": True, "duet_target": target, "detect": det, "split": {"cached": split_cached},
+            "lead": str(lead), "other": str(other)}

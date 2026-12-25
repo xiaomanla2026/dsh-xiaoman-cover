@@ -297,7 +297,7 @@ export class Shelf {
     const chunks: Array<{ file: string; a: number; b: number }> = [];
     for (let i = 0; i < n; i++) {
       const a = have + i * size;
-      const b = Math.min(f.size - 1, (i + 1) * size - 1);
+      const b = Math.min(f.size - 1, have + (i + 1) * size - 1); // 2026-12-25：续传时补上 have 偏移（原来漏了，有 .part 时末段短一截 → 大小不对回退单线程）
       if (a > b) break;
       const file = `${part}.chunk.${i}`;
       await rm(file, { force: true }).catch(() => {});

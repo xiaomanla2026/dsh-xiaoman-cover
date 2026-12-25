@@ -1,9 +1,9 @@
 {
   "name": "dsh-xiaoman-cover",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "小满的歌：本地 AI 翻唱/学歌工具（Windows 独立桌面软件 + DeepSeek Harness 插件，同一引擎）。给 B 站/YouTube/本地音频，自动 Kim Mel-RoFormer 分离人声、becruily 拆主唱、anvuew 去混响、三裁判 F0 轻修音高（容差10/强度0.2/最大修正30，不自动移调）、DDSP-SVC 6.3 25步换声（默认小满女声 3000步）、混音出成品；默认不开降噪/去齿音/OpenTune；全程本机 GPU（NVIDIA CUDA / AMD ROCm），可训练自己的 DDSP-SVC 6.3 音色。非商业许可。",
   "type": "module",
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "SEE LICENSE IN LICENSE",
   "author": "xiaoman",
   "contributors": [
     "luckui (original dsh-singinglab, the project this one grew out of)"

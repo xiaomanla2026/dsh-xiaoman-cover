@@ -65,11 +65,11 @@ class TestStepsSchema(unittest.TestCase):
     def test_schema_defaults_match_engine_defaults(self):
         def d(sid, key):
             return next(p["default"] for p in self.by_id[sid]["params"] if p["key"] == key)
-        self.assertEqual(d("pitch", "toleranceCents"), 20)
-        self.assertEqual(d("pitch", "strength"), 0.6)
-        self.assertEqual(d("pitch", "maxCorrectionCents"), 100)
+        self.assertEqual(d("pitch", "toleranceCents"), 10)
+        self.assertEqual(d("pitch", "strength"), 0.2)
+        self.assertEqual(d("pitch", "maxCorrectionCents"), 30)
         self.assertEqual(d("mix", "harmonyMix"), 0.4)
-        self.assertEqual(d("mix", "accompanimentMix"), 0.9)
+        self.assertEqual(d("mix", "accompanimentMix"), 0.8)
         self.assertEqual(d("denoise", "nf"), -25)
         self.assertEqual(d("deess", "intensity"), 0.5)
         self.assertEqual(d("loudnorm", "I"), -14)

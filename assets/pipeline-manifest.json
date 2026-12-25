@@ -38,6 +38,43 @@
       "desc": "人声/伴奏分离；MSST 或 UVR6 内部后端"
     },
     {
+      "id": "duet",
+      "name": "拆男女声",
+      "needs": [
+        "separate"
+      ],
+      "optional": true,
+      "inputs": [
+        "vocals"
+      ],
+      "outputs": [
+        "male",
+        "female"
+      ],
+      "backends": [
+        "msst"
+      ],
+      "desc": "对唱歌曲：把整条人声按男女声拆成两轨（aufr33）；自动模式判非对唱会回退「拆主唱」"
+    },
+    {
+      "id": "duet2",
+      "name": "第二声部换声",
+      "needs": [
+        "convert"
+      ],
+      "optional": true,
+      "inputs": [
+        "other"
+      ],
+      "outputs": [
+        "cover2"
+      ],
+      "backends": [
+        "ddsp63"
+      ],
+      "desc": "两边都换时对第二轨再去混响→修音→换声"
+    },
+    {
       "id": "karaoke",
       "name": "拆主唱",
       "needs": [

@@ -1,6 +1,6 @@
 // 宿主端 → lib/index.js（Node ESM）；网页端 → lib/client.js（DSH 的动态 client 模块，React 由网页外壳提供）
 import { build } from 'esbuild';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -41,6 +41,17 @@ await build({
   define: { 'process.env.NODE_ENV': '"production"', __SING_VERSION__: JSON.stringify(pkg.version) },
 });
 // 2026-12-23：Rust 的更新检查从 <runtime>/plugin/package.json 读本地版本；插件包 runtime/ 只有 plugin/assets，这里补一份当前版本的 package.json
+// 2026-12-25：DSH 插件模式（headless）一键准备会从 <runtime>/plugin/{assets,engine,bridge} 取资源；runtime/ 不入库，必须构建时生成完整三件套
+const runtimePlugin = (p) => fileURLToPath(new URL(`./runtime/plugin/${p}`, import.meta.url));
+const srcDir = (p) => fileURLToPath(new URL(`./${p}`, import.meta.url));
+const skipPy = (s) => !s.replaceAll(String.fromCharCode(92), '/').includes('__pycache__');
+const skipBridge = (s) => { const n = s.replaceAll(String.fromCharCode(92), '/'); return !n.includes('__pycache__') && !n.includes('/work') && !n.endsWith('server.mjs') && !n.endsWith('.log') && !n.endsWith('/token'); };
 await mkdir(new URL('./runtime/plugin/', import.meta.url), { recursive: true });
+await rm(runtimePlugin('assets'), { recursive: true, force: true });
+await cp(srcDir('assets'), runtimePlugin('assets'), { recursive: true, filter: skipPy });
+await rm(runtimePlugin('engine'), { recursive: true, force: true });
+await cp(srcDir('engine'), runtimePlugin('engine'), { recursive: true, filter: skipPy });
+await rm(runtimePlugin('bridge'), { recursive: true, force: true });
+await cp(srcDir('bridge'), runtimePlugin('bridge'), { recursive: true, filter: skipBridge });
 await writeFile(new URL('./runtime/plugin/package.json', import.meta.url), JSON.stringify({ name: pkg.name, version: pkg.version }, null, 2) + '\n', 'utf8');
 console.log('built lib/index.js and lib/client.js');

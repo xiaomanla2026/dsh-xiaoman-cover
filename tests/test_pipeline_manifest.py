@@ -18,7 +18,7 @@ class TestPipelineManifest(unittest.TestCase):
         import pipeline
         steps = json.loads((ROOT / "assets" / "steps.json").read_text(encoding="utf-8"))["steps"]
         self.assertEqual(set(pipeline.STAGE_IDS), {s["id"] for s in steps})
-        self.assertEqual(len(pipeline.STAGES), 14)
+        self.assertEqual(len(pipeline.STAGES), 16)
 
     def test_manifest_matches_steps_json_ids_and_optional(self):
         import pipeline
@@ -52,7 +52,7 @@ class TestPipelineManifest(unittest.TestCase):
         import pipeline
         d = pipeline.dump_manifest()
         self.assertEqual(d["version"], 1)
-        self.assertEqual(len(d["stages"]), 14)
+        self.assertEqual(len(d["stages"]), 16)
         json.dumps(d, ensure_ascii=False)
 
     def test_validate_chain_ok_and_fast_recipe(self):

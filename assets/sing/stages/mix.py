@@ -79,8 +79,13 @@ def run(ctx, spec=None) -> dict:
         sync_back_key(work, back_path, (lambda bp: p.shift_backing(bp, k)) if k else (lambda bp: None))
     # 2026-12-20 工作流：mix 节点自己的参数优先，其次旧 cfg 扁平键，最后原默认值
     mp = step_params(ctx, "mix")
-    harmony = float(mp["harmonyMix"]) if "harmonyMix" in mp else float(cfg.get("harmonyMix", 0.4 if back_path.exists() else 0.0))
-    accomp = float(mp["accompanimentMix"]) if "accompanimentMix" in mp else float(cfg.get("accompanimentMix", 0.8))
+    if ctx.state.get("duet_on"):
+        # 对唱模式：另一路（原唱或第二轨换声）满量混入，伴奏 0.9
+        harmony = 1.0 if back_path.exists() else 0.0
+        accomp = 0.9
+    else:
+        harmony = float(mp["harmonyMix"]) if "harmonyMix" in mp else float(cfg.get("harmonyMix", 0.4 if back_path.exists() else 0.0))
+        accomp = float(mp["accompanimentMix"]) if "accompanimentMix" in mp else float(cfg.get("accompanimentMix", 0.8))
     out_format = "flac" if getattr(a, "out_format", "mp3") == "flac" else "mp3"
     mix_name = f"mix.{out_format}"
     p.mix_song(cv_path, inst_path, back_path, out / mix_name, harmony, out_format, accomp)

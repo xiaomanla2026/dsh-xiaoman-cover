@@ -32,7 +32,7 @@ export function modelsFor(use: RecipeUse): string[] {
 }
 
 /** ids of the execution steps (kept in sync with assets/steps.json and STEP_IDS in prepare.py) */
-const KNOWN_STEPS = new Set(['load', 'separate', 'karaoke', 'dereverb', 'opentune', 'lyrics', 'pitch', 'convert', 'analyze', 'mix', 'denoise', 'deess', 'enhance', 'loudnorm']);
+const KNOWN_STEPS = new Set(['load', 'separate', 'duet', 'duet2', 'karaoke', 'dereverb', 'opentune', 'lyrics', 'pitch', 'convert', 'analyze', 'mix', 'denoise', 'deess', 'enhance', 'loudnorm']);
 
 /** (stepId, 参数键) → cfg 键路径；与 pipeline.py 的 apply_step_params_to_cfg 一一对应。 */
 export const STEP_PARAM_MAP: Record<string, Record<string, string>> = {

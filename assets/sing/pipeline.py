@@ -28,6 +28,8 @@ class StageSpec:
 STAGES: tuple[StageSpec, ...] = (
     StageSpec("load", "取音频", (), False, ("audio_path",), ("orig", "mix_wav"), (), "读取/裁切原曲为统一格式"),
     StageSpec("separate", "分离人声", ("load",), False, ("orig",), ("vocals", "inst", "sep"), ("msst", "uvr6"), "人声/伴奏分离；MSST 或 UVR6 内部后端"),
+    StageSpec("duet", "拆男女声", ("separate",), True, ("vocals",), ("male", "female"), ("msst",), "对唱歌曲：把整条人声按男女声拆成两轨（aufr33）；自动模式判非对唱会回退「拆主唱」"),
+    StageSpec("duet2", "第二声部换声", ("convert",), True, ("other",), ("cover2",), ("ddsp63",), "两边都换时对第二轨再去混响→修音→换声"),
     StageSpec("karaoke", "拆主唱", ("separate",), True, ("vocals",), ("lead", "back"), ("msst", "uvr6"), "拆主唱/和声"),
     StageSpec("dereverb", "去混响", ("karaoke",), True, ("lead", "vocals"), ("dry",), ("msst", "uvr6"), "干声去混响"),
     StageSpec("opentune", "OpenTune 修音准", ("convert",), True, ("dry", "cover"), ("tuned_cover",), ("opentune",), "可选 OpenTune 修音（换声后）"),
@@ -45,7 +47,7 @@ STAGES: tuple[StageSpec, ...] = (
 STAGE_IDS: frozenset[str] = frozenset(s.id for s in STAGES)
 REQUIRED_IDS: tuple[str, ...] = ("load", "separate", "pitch", "convert", "mix")
 EXECUTION_ORDER: tuple[str, ...] = (
-    "load", "separate", "karaoke", "dereverb", "pitch", "convert", "opentune",
+    "load", "separate", "duet", "karaoke", "dereverb", "pitch", "convert", "duet2", "opentune",
     "denoise", "deess", "enhance", "analyze", "mix", "loudnorm", "lyrics",
 )
 

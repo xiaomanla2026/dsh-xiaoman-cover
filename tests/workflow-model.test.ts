@@ -25,7 +25,7 @@ describe('effectiveSteps：当前生效链', () => {
 });
 
 describe('autoLayout：按依赖分层自动布局', () => {
-  it('14 个节点都有位置，按依赖层从左到右，节点不重叠', () => {
+  it('16 个节点都有位置，按依赖层从左到右，节点不重叠', () => {
     const laid = autoLayout(STEP_SCHEMAS);
     expect(Object.keys(laid.positions).sort()).toEqual(STEP_SCHEMAS.map((s) => s.id).sort());
     const x = (id: string) => laid.positions[id].x;
@@ -128,11 +128,11 @@ describe('预设快捷操作与参数编辑', () => {
     expect(got.find((s) => s.id === 'pitch')?.params).toEqual({ toleranceCents: 15 });
     expect(got.find((s) => s.id === 'mix')?.params).toEqual({ harmonyMix: 0.4 });
   });
-  it('enableAll：14 个步骤都可能启用，顺序符合执行顺序，保留 params', () => {
+  it('enableAll：16 个步骤都可能启用，顺序符合执行顺序，保留 params', () => {
     const steps: WfStep[] = [...effectiveSteps(FAST).filter((s, i, a) => a.findIndex((x) => x.id === s.id) === i), { id: 'mix', params: { accompanimentMix: 0.5 } }];
     const got = enableAll(steps, STEP_SCHEMAS);
-    expect(got.length).toBe(14);
-    expect(ids(got)).toEqual(['load', 'separate', 'karaoke', 'dereverb', 'pitch', 'convert', 'opentune', 'denoise', 'deess', 'enhance', 'analyze', 'mix', 'loudnorm', 'lyrics']);
+    expect(got.length).toBe(16);
+    expect(ids(got)).toEqual(['load', 'separate', 'duet', 'karaoke', 'dereverb', 'pitch', 'convert', 'duet2', 'opentune', 'denoise', 'deess', 'enhance', 'analyze', 'mix', 'loudnorm', 'lyrics']);
     expect(got.find((s) => s.id === 'mix')?.params).toEqual({ accompanimentMix: 0.5 });
   });
   it('setStepParam：设值、改回默认自动去覆盖、清空 params 不带空对象', () => {

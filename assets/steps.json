@@ -55,6 +55,27 @@
       "params": []
     },
     {
+      "id": "duet",
+      "name": "拆男女声",
+      "needs": [
+        "separate"
+      ],
+      "optional": true,
+      "inputs": [
+        "vocals"
+      ],
+      "outputs": [
+        "male",
+        "female"
+      ],
+      "backends": [
+        "msst"
+      ],
+      "desc": "对唱歌曲：把整条人声按男女声拆成两轨（aufr33）；自动模式判不是对唱会走原来的拆主唱链路",
+      "group": "split",
+      "params": []
+    },
+    {
       "id": "karaoke",
       "name": "拆主唱",
       "needs": [
@@ -249,6 +270,26 @@
           "desc": "0 = 整首一次换声；显存小的卡会自动分段"
         }
       ]
+    },
+    {
+      "id": "duet2",
+      "name": "第二声部换声",
+      "needs": [
+        "convert"
+      ],
+      "optional": true,
+      "inputs": [
+        "other"
+      ],
+      "outputs": [
+        "cover2"
+      ],
+      "backends": [
+        "ddsp63"
+      ],
+      "desc": "两边都换时对第二轨再去混响→修音→换声",
+      "group": "voice",
+      "params": []
     },
     {
       "id": "analyze",

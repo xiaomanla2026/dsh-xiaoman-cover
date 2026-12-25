@@ -1165,39 +1165,6 @@
       "desc": "【降噪】使用SDR 27.9768的激进版模型"
     },
     {
-      "id": "separate-male-female-aufr33",
-      "step": "separate",
-      "name": "BS-RoFormer 男女声分离 aufr33（527MB）",
-      "license": "见作者页（Politrees/UVR_resources）",
-      "note": "female",
-      "msst": {
-        "type": "bs_roformer",
-        "config": "config_bs_roformer_chorus_male_female.yaml",
-        "checkpoint": "bs_roformer_male_female_by_aufr33_sdr_7.2889.ckpt"
-      },
-      "files": [
-        {
-          "name": "bs_roformer_male_female_by_aufr33_sdr_7.2889.ckpt",
-          "size": 527119779,
-          "sha256": "",
-          "sources": [
-            "https://hf-mirror.com/Politrees/UVR_resources/resolve/main/models/Roformer/BandSplit/bs_roformer_male_female_by_aufr33_sdr_7.2889.ckpt",
-            "https://huggingface.co/Politrees/UVR_resources/resolve/main/models/Roformer/BandSplit/bs_roformer_male_female_by_aufr33_sdr_7.2889.ckpt"
-          ]
-        },
-        {
-          "name": "config_bs_roformer_chorus_male_female.yaml",
-          "size": 1847,
-          "sha256": "",
-          "sources": [
-            "https://hf-mirror.com/Politrees/UVR_resources/resolve/main/models/Roformer/BandSplit/config_bs_roformer_chorus_male_female.yaml",
-            "https://huggingface.co/Politrees/UVR_resources/resolve/main/models/Roformer/BandSplit/config_bs_roformer_chorus_male_female.yaml"
-          ]
-        }
-      ],
-      "desc": "【分离】能够分离同时讲话的男女声的模型，仅能够分离同时讲话的情况"
-    },
-    {
       "id": "sep-kim-ft2-bleedless",
       "step": "separate",
       "name": "Mel-RoFormer Kim 去串音（871MB）",
@@ -3004,6 +2971,39 @@
       ],
       "uvr6Model": "5c90dfd2-34c22ccb",
       "uvr6Method": "demucs"
+    },
+    {
+      "id": "duet-mf-aufr33",
+      "step": "duet",
+      "name": "男/女声分离（aufr33，527MB）",
+      "license": "见作者页（noblebarkrr/mvsepless_resources · bs_male_female_aufr33）",
+      "note": "Male / Female",
+      "msst": {
+        "type": "bs_roformer",
+        "config": "bs_male_female_aufr33_config.yaml",
+        "checkpoint": "bs_male_female_aufr33.ckpt"
+      },
+      "files": [
+        {
+          "name": "bs_male_female_aufr33.ckpt",
+          "size": 527119779,
+          "sha256": "3cf11736d1b42a11ae55d8299316585921477dd2a671b24b663660846ca9861b",
+          "sources": [
+            "https://hf-mirror.com/noblebarkrr/mvsepless_resources/resolve/main/bs_roformer/bs_male_female_aufr33.ckpt",
+            "https://huggingface.co/noblebarkrr/mvsepless_resources/resolve/main/bs_roformer/bs_male_female_aufr33.ckpt"
+          ]
+        },
+        {
+          "name": "bs_male_female_aufr33_config.yaml",
+          "size": 1668,
+          "sha256": "",
+          "sources": [
+            "https://hf-mirror.com/noblebarkrr/mvsepless_resources/resolve/main/bs_roformer/bs_male_female_aufr33_config.yaml",
+            "https://huggingface.co/noblebarkrr/mvsepless_resources/resolve/main/bs_roformer/bs_male_female_aufr33_config.yaml"
+          ]
+        }
+      ],
+      "desc": "对唱 / 双声部歌曲用：把整条人声轨拆成男声、女声两轨（先用 Kim 分离人声）。自动模式：两轨都有连续唱段才启用，单人歌自动回退老链路。"
     }
   ],
   "steps": [
