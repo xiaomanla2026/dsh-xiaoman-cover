@@ -18,6 +18,7 @@
   "main": "./lib/index.js",
   "files": [
     "lib",
+    "!lib/**/*.map",
     "assets",
     "engine",
     "bridge/server.mjs",

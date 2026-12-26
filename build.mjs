@@ -8,7 +8,8 @@ const pkg = JSON.parse(await readFile(new URL('./package.json', import.meta.url)
 
 // 2026-12-18 审计 P3-9：构建前先确认 app/web/src/ui2 与 plugin/src/ui2 两份副本完全一致
 // 2026-12-20：桌面源码正本在 F:/Xiaoman/xiaoman-sing（插件迁移后旧的 plugin/../../tools 是指向旧布局的旧脚本，会误报三份 ui2 不同）；用真正的同步检查脚本
-const syncCheck = fileURLToPath(new URL('../../tools/check-ui2-sync.mjs', import.meta.url));
+// 2026-12-27：检查脚本已入库（两仓库 scripts/check-ui2-sync.mjs 同内容）；真源 = xiaoman-sing-app/web/src/ui2
+const syncCheck = fileURLToPath(new URL('./scripts/check-ui2-sync.mjs', import.meta.url));
 const checked = spawnSync(process.execPath, [syncCheck], { stdio: 'inherit' });
 if (checked.status !== 0) process.exit(checked.status ?? 1);
 
