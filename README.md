@@ -9,11 +9,12 @@
 **Windows 独立桌面软件 + DeepSeek Harness（DSH）插件，同一套学歌引擎**
 
 [![license](https://img.shields.io/badge/license-PolyForm%20NC%201.0.0%20%2B%20NO%20CLAUDE-2f3f74)](./LICENSE)
-[![version](https://img.shields.io/badge/version-0.4.5-4356b4)](./package.json)
+[![version](https://img.shields.io/badge/version-0.4.6-4356b4)](./package.json)
 [![platform](https://img.shields.io/badge/platform-Windows%20desktop%20%7C%20DSH%20plugin-3f9b88)](https://github.com/xiaomanla2026/xiaoman-sing-app/releases)
 
-**当前版本：`0.4.5`（正式版，2026-12-25 发布）**
-**线上最新正式版：`0.4.5`（2026-12-25）**
+**当前版本：`0.4.6`（正式版，2026-12-27 发布）**
+**线上最新正式版：`0.4.6`（2026-12-27）**
+> **0.4.6 说明**：修的是插件端——在 DSH 页面里放歌 / 点修音 / 点试听后 DSH 有时整个崩掉或自动重启（DSH 宿主 undici 的已知 bug），0.4.6 已从源头绕开。更新后重启 DSH 一次；桌面软件 0.4.6 与 0.4.5 内容相同（仅版本号统一/重打），只用桌面软件的可不更新。
 [详细说明书 PDF（0.4.4 正式版）](./docs/说明书-0.4.5-详细版.pdf) · [HTML](./docs/说明书-0.4.5-详细版.html) · [Markdown](./docs/说明书-0.4.5-详细版.md)
 
 </div>
