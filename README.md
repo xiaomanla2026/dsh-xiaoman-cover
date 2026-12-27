@@ -9,12 +9,12 @@
 **Windows 独立桌面软件 + DeepSeek Harness（DSH）插件，同一套学歌引擎**
 
 [![license](https://img.shields.io/badge/license-PolyForm%20NC%201.0.0%20%2B%20NO%20CLAUDE-2f3f74)](./LICENSE)
-[![version](https://img.shields.io/badge/version-0.4.6-4356b4)](./package.json)
+[![version](https://img.shields.io/badge/version-0.4.7-4356b4)](./package.json)
 [![platform](https://img.shields.io/badge/platform-Windows%20desktop%20%7C%20DSH%20plugin-3f9b88)](https://github.com/xiaomanla2026/xiaoman-sing-app/releases)
 
-**当前版本：`0.4.6`（正式版，2026-12-27 发布）**
-**线上最新正式版：`0.4.6`（2026-12-27）**
-> **0.4.6 说明**：修的是插件端——在 DSH 页面里放歌 / 点修音 / 点试听后 DSH 有时整个崩掉或自动重启（DSH 宿主 undici 的已知 bug），0.4.6 已从源头绕开。更新后重启 DSH 一次；桌面软件 0.4.6 与 0.4.5 内容相同（仅版本号统一/重打），只用桌面软件的可不更新。
+**当前版本：`0.4.7`（正式版，2026-12-27 发布）**
+**线上最新正式版：`0.4.7`（2026-12-27）**
+> **0.4.7 说明**：修「更新」——更新弹窗 / 关于页里的下载链接以前在 Linux 上点了没反应，现在统一改走系统浏览器打开（`/api/open-url`，只放行 github / modelscope / huggingface）；Linux「检查更新」以前返回的是 Windows 的 exe 链接，现在按平台选包（AppImage 首选 + deb）。桌面软件 0.4.7 同步带上这两处修复；更新后重启 DSH 一次。
 [详细说明书 PDF（0.4.4 正式版）](./docs/说明书-0.4.5-详细版.pdf) · [HTML](./docs/说明书-0.4.5-详细版.html) · [Markdown](./docs/说明书-0.4.5-详细版.md)
 
 </div>
@@ -32,7 +32,7 @@
   1. **Windows 独立桌面软件**「小满的歌」：Rust 壳（Tauri 2）+ 内嵌插件 + 单文件 NSIS 安装包，**不用先装 DSH 或 Node.js**；仓库 [xiaomanla2026/xiaoman-sing-app](https://github.com/xiaomanla2026/xiaoman-sing-app)。
   2. **DSH 插件** `dsh-xiaoman-cover`：装在 DeepSeek Harness 的 profile 里，在 DSH 界面里使用；就是本仓库。
   两者共用同一套引擎、模型和歌库格式，默认数据目录都是 `%USERPROFILE%\.dsh\dsh-xiaoman-cover`（Windows；Linux 为 `~/.dsh/dsh-xiaoman-cover`）。
-- **版本**：线上最新正式版 **0.4.5（2026-12-25；Windows 桌面版、Linux 桌面版 + 主插件）**（Windows 桌面版 + DSH 主插件；点歌插件线为 0.4.5，独立计版本）；默认链路/参数按本文。相比 0.4.3 的变化见文末更新记录与 [说明书](./docs/说明书-0.4.5-详细版.md)。
+- **版本**：线上最新正式版 **0.4.7（2026-12-27；Windows 桌面版、Linux 桌面版 + 主插件）**（点歌插件线为 0.4.5，独立计版本）；默认链路/参数按本文。相比 0.4.3 的变化见文末更新记录与 [说明书](./docs/说明书-0.4.5-详细版.md)。
 - **当前默认配方（`recommended`，9 步）**：
   `load → separate → karaoke → dereverb → pitch → convert → analyze → mix → lyrics`
   - 分离：**`sep-kim`**（Mel-RoFormer 人声分离 Kim，`MelBandRoformer.ckpt` + `config_vocals_mel_band_roformer_kj.yaml`，约 0.9 GB）

@@ -1,4 +1,12 @@
 {
+  "0.4.7": {
+    "date": "2026-12-27",
+    "notes": [
+      "修「更新」外链（插件界面同步桌面端）：在 DSH 页面里点更新说明 / 关于页里指向 GitHub、ModelScope、Hugging Face 的链接（<a target=_blank>）以前在 Linux 桌面壳里点了没反应——现在统一改走 /api/open-url 交给系统浏览器打开；桌面端同时修了 Linux「检查更新」返回 Windows exe 链接的问题（按平台选包：AppImage 首选 + deb）。",
+      "配套桌面软件 0.4.7：Windows 与 Linux 都有新安装包（Linux 0.4.6 旧包更新按钮是坏的，请手动下 0.4.7 的 AppImage / deb 覆盖安装）。",
+      "升级：DSH 插件页把主插件更新到 0.4.7（或 npm i dsh-xiaoman-cover@0.4.7），更新后重启 DSH 一次。歌库、设置、模型都在数据目录，不动。"
+    ]
+  },
   "0.4.6": {
     "date": "2026-12-27",
     "notes": [
