@@ -359,5 +359,14 @@ export async function proxyToCore(request: Request): Promise<Response> {
     out.set(k, v);
   });
   const noBody = method === 'HEAD' || [101, 204, 205, 304].includes(res.status);
-  return new Response(noBody ? null : res.body, { status: res.status, headers: out });
+  if (noBody) return new Response(null, { status: res.status, headers: out });
+  // 2026-12-27：有限响应先整体读进内存再回，不再把 undici 的 res.body 流直接交给下游慢消费者。
+  // 原因：DSH 宿主（Electron 内 Node 的 undici）在响应体被背压暂停（paused）时，若 Rust 核心已经写完并关连接，
+  // 会在 Socket.onHttpSocketEnd → Parser.finish 触发 `assert(!this.paused)`，异常从 socket 回调抛出、业务 catch 不到，
+  // DSH fail-loud 直接退出（nodejs/undici#5360；用户 0.4.5 + DSH 0.3.0-rc4 在放歌/修音拉 5MB 的 /audio 206 时复现）。
+  // 只有 SSE（text/event-stream，无限流）继续透传；其余（audio/edit-audio/cover/img/asset/access/serve 等）缓冲后返回。
+  const ctype = (res.headers.get('content-type') ?? '').toLowerCase();
+  if (ctype.startsWith('text/event-stream')) return new Response(res.body, { status: res.status, headers: out });
+  const buf = await res.arrayBuffer();
+  return new Response(buf, { status: res.status, headers: out });
 }
