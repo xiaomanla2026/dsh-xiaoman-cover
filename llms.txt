@@ -7,10 +7,10 @@
 - 桌面软件仓库: https://github.com/xiaomanla2026/xiaoman-sing-app
 
 ## 版本
-- 当前 main 源码：0.4.8
-- 线上最新正式版：0.4.8（2026-12-30；Windows/Linux 桌面 + DSH 主插件）
+- 当前 main 源码：0.4.9
+- 线上最新正式版：0.4.9（2026-12-30；Windows/Linux 桌面 + DSH 主插件）
 
-## 当前正式版（0.4.8）默认参数
+## 当前正式版（0.4.9）默认参数
 - 推荐配方 recommended（9 步）：load → separate → karaoke → dereverb → pitch → convert → analyze → mix → lyrics
 - 分离：sep-resurrection（BS-RoFormer Resurrection，BS-Roformer-Resurrection.ckpt + BS-Roformer-Resurrection-Config.yaml，约0.2GB；二胡等乐器串音更少）
 - 拆主唱：kara-anvuew（BS-RoFormer 拆主唱 anvuew，karaoke_bs_roformer_anvuew.ckpt + 插件自带 ov2 加速配置，约0.2GB）
@@ -27,7 +27,7 @@
 - 训练：仅支持 DDSP-SVC 6.3 模型（.pt/.pth，同目录带 config.yaml）；RVC/SoVITS 不通用；至少 3 段 wav 干声；建议 200–250 轮（约2400–3000步）；24GB 显存训 3000 步峰值约 16GB（经验值）
 
 ## AI 访问（MCP）
-- 同一份 xiaoman-rust-shell.exe --mcp 提供标准 stdio MCP（默认关；学歌设置→常用→AI 访问（MCP）打开）
+- 同一份 xiaoman-rust-shell.exe --mcp 提供标准 stdio MCP（默认关；更多→其他工具→「AI 访问」打开）
 - 12 个工具与 DSH 主插件 music_* 一一对应：music_status / music_prepare / music_import_voice / music_train / music_train_status / music_search / music_learn / music_play / music_control / music_pitch / music_pitch_edit / music_pitch_undo
 - 转发给正在运行的软件/主插件后端（17890；备用 17900–17920）
 
