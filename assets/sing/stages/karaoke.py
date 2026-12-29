@@ -98,7 +98,10 @@ def run(ctx, spec=None) -> dict:
                     # 2026-12-20 修复：原条件「back 比 lead 大 6dB 且 >-35dB 的帧 >3%」会把「和声/伴唱比主唱响」的时段误判成把主唱分到了 back，
                     # 于是整轨人声（含伴唱）顶替了干声（张靓颖《You Are My Sunshine》bad 4.4%>3% 被回退，哥哥听到干声里都是伴唱）。
                     # 现在只在「主唱明显缺席（lead < -35dB）且 back 正常响、比 lead 大 18dB 以上」的帧才算 bad，仍需 >3% 才回退。
-                    bad = (db_b[:nfr] > -35.0) & (db_b[:nfr] > db_l[:nfr] + 18.0) & (db_l[:nfr] < -35.0)
+                    # 2026-12-29：lead 完全静音（<= -80dB）的帧是「纯和声/二胡段，本来没有主唱」，不算坏帧——
+                    # 否则《木兰星》170–185.5s 的伴唱和声段（拆主唱正确地把 lead 分空）会被当成主唱丢失而误回退整轨。
+                    # 只有 lead 还有残留（-80~-35dB）、且 back 比 lead 大 18dB 以上的帧才计坏帧。
+                    bad = (db_b[:nfr] > -35.0) & (db_b[:nfr] > db_l[:nfr] + 18.0) & (db_l[:nfr] < -35.0) & (db_l[:nfr] > -80.0)
                     frac = float(bad.mean())
                     if frac > 0.03:
                         shutil.copy(voc_path, lead_path)
