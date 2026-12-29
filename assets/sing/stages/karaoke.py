@@ -14,14 +14,14 @@ from .common import lazy_prepare, step_cached
 
 
 def _multi_singer_warning(frac) -> dict:
-    """2026-12-23 Batch 52：拆主唱质检失败（主唱被划进伴唱/伴奏轨）时的多人/双人合唱警告。"""
+    """2026-12-23 Batch 52：拆主唱质检失败（主唱被划进伴唱/伴奏轨）时的主唱分轨异常警告。"""
     if frac is None:
-        msg = "检测到这首歌可能是多人/双人合唱或副歌叠唱较多（拆主唱没有分干净，回退成了整轨人声），换声后可能发糊、发乱。建议换一首独唱歌曲；或去「模型」页下载其他的拆主唱模型自己试。"
+        msg = "检测到这首歌的主唱分轨可能异常（拆主唱没有分干净，回退成了整轨人声），换声后可能发糊、发乱。建议换一首歌曲；或去「模型」页下载其他的拆主唱模型自己试。"
     else:
-        msg = ("检测到这首歌可能是多人/双人合唱或副歌叠唱较多：拆主唱有 %.1f%% 的时段没分干净（主唱被分到了伴唱/伴奏轨），"
-               "已回退成整轨人声，换声后可能发糊、发乱。建议换一首独唱歌曲；或去「模型」页下载其他的拆主唱模型自己试。") % (frac * 100.0)
+        msg = ("检测到这首歌的主唱分轨可能异常：拆主唱有 %.1f%% 的时段没分干净（主唱被分到了伴唱/伴奏轨），"
+               "已回退成整轨人声，换声后可能发糊、发乱。建议换一首歌曲；或去「模型」页下载其他的拆主唱模型自己试。") % (frac * 100.0)
     return {"detected": True, "kind": "multi-singer", "badFrac": (round(float(frac) * 100.0, 2) if frac is not None else None), "message": msg,
-            "advice": ["换一首独唱歌曲", "去「模型」页下载其他的拆主唱模型自己试"]}
+            "advice": ["换一首歌曲", "去「模型」页下载其他的拆主唱模型自己试"]}
 
 
 def run(ctx, spec=None) -> dict:
@@ -119,7 +119,7 @@ def run(ctx, spec=None) -> dict:
     else:
         shutil.copy(voc_path, lead_path)
         res = {"cached": False}
-    # 2026-12-23 Batch 52：缓存重跑（--from convert 等）或旧歌 work 里没有 back.wav、lead=vocals 拷贝时，补回/推断多人合唱警告。
+    # 2026-12-23 Batch 52：缓存重跑（--from convert 等）或旧歌 work 里没有 back.wav、lead=vocals 拷贝时，补回/推断主唱分轨异常警告。
     if "karaoke_warning" not in ctx.state and cfg.get("karaoke"):
         if warn_path.exists():
             try:

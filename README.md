@@ -9,12 +9,12 @@
 **Windows 独立桌面软件 + DeepSeek Harness（DSH）插件，同一套学歌引擎**
 
 [![license](https://img.shields.io/badge/license-PolyForm%20NC%201.0.0%20%2B%20NO%20CLAUDE-2f3f74)](./LICENSE)
-[![version](https://img.shields.io/badge/version-0.4.7-4356b4)](./package.json)
+[![version](https://img.shields.io/badge/version-0.4.8-4356b4)](./package.json)
 [![platform](https://img.shields.io/badge/platform-Windows%20desktop%20%7C%20DSH%20plugin-3f9b88)](https://github.com/xiaomanla2026/xiaoman-sing-app/releases)
 
-**当前版本：`0.4.7`（正式版，2026-12-27 发布）**
-**线上最新正式版：`0.4.7`（2026-12-27）**
-> **0.4.7 说明**：修「更新」——更新弹窗 / 关于页里的下载链接以前在 Linux 上点了没反应，现在统一改走系统浏览器打开（`/api/open-url`，只放行 github / modelscope / huggingface）；Linux「检查更新」以前返回的是 Windows 的 exe 链接，现在按平台选包（AppImage 首选 + deb）。桌面软件 0.4.7 同步带上这两处修复；更新后重启 DSH 一次。
+**当前版本：`0.4.8`（正式版，2026-12-30 发布）**
+**线上最新正式版：`0.4.8`（2026-12-30）**
+> **0.4.8 说明**：① 新增「AI 访问（MCP）」——同一份 `xiaoman-rust-shell.exe --mcp` 提供标准 stdio MCP 服务（和 Argus 一样，不用另装一套），12 个工具与 DSH 主插件的 `music_*` 一一对应；开关默认关，在「学歌设置 → 常用 → AI 访问（MCP）」打开，同处可复制 MCP 配置。② 推荐配方更新：人声分离换 `sep-resurrection`（二胡等乐器串进人声更少）、拆主唱换 `kara-anvuew`（ov2 加速配置，质量一样、快约 1/3）。③ 拆主唱质检修复：主唱轨完全静音（≤−80 dB）的纯和声段不再算坏帧（《木兰星》这类和声重的歌不再误回退整轨），警告措辞改为「主唱分轨异常」。④ 清理旧代码与 `dsh-xiaoman-qq` 启动报错。更新后重启 DSH 一次。
 [详细说明书 PDF（0.4.4 正式版）](./docs/说明书-0.4.5-详细版.pdf) · [HTML](./docs/说明书-0.4.5-详细版.html) · [Markdown](./docs/说明书-0.4.5-详细版.md)
 
 </div>
@@ -32,11 +32,11 @@
   1. **Windows 独立桌面软件**「小满的歌」：Rust 壳（Tauri 2）+ 内嵌插件 + 单文件 NSIS 安装包，**不用先装 DSH 或 Node.js**；仓库 [xiaomanla2026/xiaoman-sing-app](https://github.com/xiaomanla2026/xiaoman-sing-app)。
   2. **DSH 插件** `dsh-xiaoman-cover`：装在 DeepSeek Harness 的 profile 里，在 DSH 界面里使用；就是本仓库。
   两者共用同一套引擎、模型和歌库格式，默认数据目录都是 `%USERPROFILE%\.dsh\dsh-xiaoman-cover`（Windows；Linux 为 `~/.dsh/dsh-xiaoman-cover`）。
-- **版本**：线上最新正式版 **0.4.7（2026-12-27；Windows 桌面版、Linux 桌面版 + 主插件）**（点歌插件线为 0.4.5，独立计版本）；默认链路/参数按本文。相比 0.4.3 的变化见文末更新记录与 [说明书](./docs/说明书-0.4.5-详细版.md)。
+- **版本**：线上最新正式版 **0.4.8（2026-12-30；Windows 桌面版、Linux 桌面版 + 主插件）**；默认链路/参数按本文。相比 0.4.3 的变化见文末更新记录与 [说明书](./docs/说明书-0.4.5-详细版.md)。
 - **当前默认配方（`recommended`，9 步）**：
   `load → separate → karaoke → dereverb → pitch → convert → analyze → mix → lyrics`
-  - 分离：**`sep-kim`**（Mel-RoFormer 人声分离 Kim，`MelBandRoformer.ckpt` + `config_vocals_mel_band_roformer_kj.yaml`，约 0.9 GB）
-  - 拆主唱：**`kara-becruily`**（Mel-RoFormer 拆主唱 becruily，约 1.6 GB）
+  - 分离：**`sep-resurrection`**（BS-RoFormer Resurrection 人声分离，`BS-Roformer-Resurrection.ckpt` + `BS-Roformer-Resurrection-Config.yaml`，约 0.2 GB；二胡等乐器串进人声更少）
+  - 拆主唱：**`kara-anvuew`**（BS-RoFormer 拆主唱 anvuew，`karaoke_bs_roformer_anvuew.ckpt` + 插件自带 `karaoke_bs_roformer_anvuew_ov2.yaml`，约 0.2 GB；ov2 加速配置，比旧默认快约 1/3）
   - 去混响：**`derev-anvuew`**（Mel-RoFormer 去混响 anvuew，约 0.9 GB）
   - 修音：**`pitch_engine` 轻修** —— 容差 **10 音分**、强度 **0.2**、最大修正 **30 音分**、保留颤音开；**自动定调/移调默认 0（不自动移调）**；可手动修音/手动调 key
   - 换声：**DDSP-SVC 6.3**，默认音色 **小满（女声，3000 步，`xiaoman-dsvc`）**，**25 步**，`chunkSec 60`
@@ -47,7 +47,7 @@
 
   | 配方 | 组成 | 约需空间 | 适合 |
   |---|---|---|---|
-  | **推荐**（默认） | Kim 人声分离 + becruily 拆主唱 + anvuew 去混响 + 听词 + 轻修（10/0.2/30 不移调）+ 25 步换声 + 三裁判 F0 | 约 **13 GB** | 有独显、要质量 |
+  | **推荐**（默认） | Resurrection 人声分离 + anvuew 拆主唱 + anvuew 去混响 + 听词 + 轻修（10/0.2/30 不移调）+ 25 步换声 + 三裁判 F0 | 约 **11 GB** | 有独显、要质量 |
   | **快速** | `sep-deux` 双轨直出人声/伴奏，不拆主唱、不去混响、不带歌词 | 约 **6.5 GB** | 最快最省、低显存 |
   | **轻量** | `sep-deux` 双轨 + `kara-frazer` 小模型拆主唱 + `derev-anvuew` 去混响，不带歌词 | 约 **7.6 GB** | 低配省显存 |
 
@@ -71,9 +71,9 @@
   ▼
 [1] 取音频 load           统一成 44.1k 立体声 WAV，默认最长 10 分钟
   ▼
-[2] 分离 separate         Kim 人声分离（Mel-RoFormer，sep-kim）→ 人声 vocals.wav + 伴奏
+[2] 分离 separate         BS-RoFormer Resurrection 人声分离（sep-resurrection）→ 人声 vocals.wav + 伴奏
   ▼
-[3] 拆主唱 karaoke        becruily 拆主唱 → 主唱 lead.wav + 伴唱/和声 back.wav
+[3] 拆主唱 karaoke        anvuew 拆主唱（kara-anvuew，ov2 加速）→ 主唱 lead.wav + 伴唱/和声 back.wav
   ▼
 [4] 去混响 dereverb        anvuew → 干声 dry.wav
   ▼
@@ -88,7 +88,18 @@
 成品 mix.flac / mix.mp3（进歌库，可听、看词、修音）
 ```
 
-> 拆主唱质检：若检出主唱被明显分到伴唱/伴奏（多人/双人合唱、副歌多层叠唱，bad 帧 >3%），会自动回退用整轨人声当干声，并在任务和播放页提示「可能多人/双人合唱/叠唱较多，换声后可能发糊、发乱；建议换独唱歌曲或换拆主唱模型」。这不是故障静默，是已知边界。
+> 拆主唱质检：若检出主唱被明显分到伴唱/伴奏（bad 帧 >3%；lead 完全静音 ≤−80 dB 的纯和声段不计），会自动回退用整轨人声当干声，并在任务和播放页提示「主唱分轨异常，换声后可能发糊、发乱；建议换一首歌曲或换拆主唱模型」。这不是故障静默，是已知边界。
+
+---
+
+## AI 访问（MCP）
+
+「小满的歌」自带的 `xiaoman-rust-shell.exe --mcp` 是一个标准 stdio MCP 服务（和 Argus 的 `argus.exe --mcp` 一样），不需要另装一套。软件和 DSH 主插件共用同一份 exe，所以两边装好都有。
+
+- **打开方式**：学歌设置 → 常用 → 「AI 访问（MCP）」把开关打开（**默认关**；关着时工具会返回「AI 访问没开」）。
+- **接入其他 AI 客户端**（Claude Desktop / Cursor / DSH MCP 配置等）：`command` 填软件安装目录（或插件运行时目录）下的 `xiaoman-rust-shell.exe`，`args` 填 `["--mcp"]`。设置页「AI 访问（MCP）」卡片里有完整 JSON 可以一键复制。
+- **前提**：「小满的歌」软件（或 DSH 主插件）的后端要在运行（端口 17890，被占时按现有规则用 17900–17920）；`--mcp` 进程本身不开窗口、不占端口，只做 stdio 转发。
+- **12 个工具**（和 DSH 主插件的 `music_*` 一一对应）：`music_status`、`music_prepare`、`music_import_voice`、`music_train`、`music_train_status`、`music_search`、`music_learn`、`music_play`、`music_control`、`music_pitch`、`music_pitch_edit`、`music_pitch_undo`。
 
 ---
 
@@ -183,13 +194,13 @@
 ### 学歌页
 - 四个来源：B 站搜索 / B 站链接或 BV 号、YouTube（依赖 yt-dlp，以实际可用为准）、本地音频（flac 无损最好）、学歌进度。
 - 任务卡显示每个节点运行态/耗时；学歌时显示当前阶段（分开、找主唱、擦干净人声、听准每个音、换成她的声音、找节拍、混音…）。
-- 完成后若换声失败退回原唱，标签会显示「学会了（注意：换声失败，成品是原唱）」；多人/双人合唱回退会显示对应警告（`song.json.multiSingerWarning`）。正常成功是 `voiceEngine: dsvc`，不是 `passthrough`。
+- 完成后若换声失败退回原唱，标签会显示「学会了（注意：换声失败，成品是原唱）」；主唱分轨异常回退会显示对应警告（`song.json.multiSingerWarning`）。正常成功是 `voiceEngine: dsvc`，不是 `passthrough`。
 - 链路/参数/模型改了**只对下一首新学（或重学）生效**，已学会的旧成品不会自动重算。
 
 ### 播放页与歌词
 - 歌词滚动高亮、播放/暂停/上一首/下一首/停止、进度/音量/静音、打开修音（右上角「修音」）。
 - 歌词来自 QQ/网易官方歌词 + ASR 对齐；无词会显示「这首没有歌词」并后台尝试补写；制作名单（Composed by / Produced by 等）已过滤不混进歌词。
-- 合唱/多人提示条：当拆主唱质检判为没分干净时，播放页顶部显示黄色提示条，说明原因（badFrac）并建议换独唱或去「模型」页下载其它拆主唱模型。
+- 主唱分轨异常提示条：当拆主唱质检判为没分干净时，播放页顶部显示黄色提示条，说明原因（badFrac）并建议换一首歌曲或去「模型」页下载其它拆主唱模型。
 
 ### 修音页
 - 进入：播放页右上角「修音」；只有保留 `edit/` 素材的歌可直接修，旧歌或清理过的歌需先重学。
@@ -251,13 +262,16 @@ A：不能，只支持 **DDSP-SVC 6.3** 的 `.pt`/`.pth`，同目录最好带 `c
 A：音频分离、换声、训练全在本机，不上传云端；联网只用于下载模型/依赖、取歌（B站/YouTube）、查歌词/封面、检查更新和可选的匿名安装计数。
 
 **Q：最低/推荐配置？有没有已知限制？**
-A：有独显（建议 12GB+）体验好；纯 CPU 很慢。已知限制：多人/双人合唱、副歌多层叠唱的拆主唱可能分不干净，会回退整轨人声并明确警告（换独唱歌曲或换拆主唱模型）；OpenTune 可选且仅 Windows 提供；UVR6 合奏/多轨汇总属进阶未大规模验证；旧歌不会自动按新默认重算。
+A：有独显（建议 12GB+）体验好；纯 CPU 很慢。已知限制：和声/伴奏很响时拆主唱可能分不干净，会回退整轨人声并明确警告（换歌曲或换拆主唱模型）；OpenTune 可选且仅 Windows 提供；UVR6 合奏/多轨汇总属进阶未大规模验证；旧歌不会自动按新默认重算。
 
 **Q：为什么唱出来发糊/发乱？**
-A：先看任务卡/播放页是否提示「多人/双人合唱/叠唱较多，拆主唱没分干净」；若是，换独唱歌曲或去模型页换拆主唱模型。其次避免开 ComfyUI/生图/其它 AI 抢显存。
+A：先看任务卡/播放页是否提示「主唱分轨可能异常」；若是，换一首歌曲或去模型页换拆主唱模型。其次避免开 ComfyUI/生图/其它 AI 抢显存。
 
 **Q：换声失败退回原唱是怎么回事？**
 A：任务标签会明确写「学会了（注意：换声失败，成品是原唱）」，`song.json.voiceEngine` 为 `passthrough`（成功为 `dsvc`）。常见原因：换声桥没起/显存不足/引擎崩溃/音色模型或 config.yaml 缺失。当前 dev.34 已修掉新用户首学因 token 读取时机导致桥未加载音色的 bug；若仍遇到，把软件整个退出重开再学一次，并看 `bridge/engine.log`。
+
+**Q：学独唱为什么也显示「拆男女声」？会不会拖慢？**
+A：「对唱歌曲 · 拆男女声」默认是「自动」：每首新歌都会先用 aufr33 试着拆一遍男女声（实测约 27 秒），再按男女声占比判断是不是真对唱——不是对唱就自动回退「拆主唱」，结果没问题，只是节点名仍显示「拆男女声」（回退也算在这个节点里）。**独唱推荐在设置里把「对唱歌曲 · 拆男女声」改成「关」**：链路里不再有这一步，直接「拆主唱」，每首约省 27 秒；对唱再改回「自动 / 开」。
 
 ---
 
@@ -287,6 +301,7 @@ A：任务标签会明确写「学会了（注意：换声失败，成品是原�
 
 ## 更新记录（摘要）
 
+- **0.4.8（2026-12-30 正式版）**：新增「AI 访问（MCP）」（`--mcp`，12 个工具，开关默认关）；默认配方改 `sep-resurrection` + `kara-anvuew`（ov2）；拆主唱质检修误报（纯和声段不再算坏帧）、警告改「主唱分轨异常」；清理旧代码与启动报错。详见 [CHANGELOG](./CHANGELOG.json)。
 - **0.4.4（2026-12-24 正式版）**：① 新增**接入审核 + 接入记录页**：外部接入（QQ 点歌 / AstrBot / Coopanion / DSH 插件）默认待批准，在「更多 → 接入记录」允许后才能学歌/直接播放成品；放行与拦截均留痕（最多 300 条），本机桌面界面始终允许；② 主页显示 QQ 群/私聊、AstrBot、Coopanion 递交任务的**来源提示 + 只读工作流**，工作流首步文案按来源变化；③ **封面按歌手搜**（本地源《光芒》F.I.R. 不再配成同名歌封面）；④ 详细说明书**重写并配 15 张界面截图**（新增接入审核、点歌插件两章），安装包随包附带、安装完成页第二个选项「查看详细说明书」直接打开；⑤ 三个点歌插件 0.4.4 同步（各自「点歌设置」页、接入凭据、来源：QQ 点歌插件带凭据与来源；AstrBot 插件新增设置页 + 自然语言点歌 + 本地无损优先；Coopanion World 新增设置面板 + 多候选先问 + 本机直接播放）；⑥ Linux 版同步打包（AppImage / deb / dev.42 tgz）。
 - **0.4.4-dev.36（2026-12-23，开发版，未发版）**：打包最新插件（README/llms/说明书收入包、测试 89 全绿；运行时代码与 dev.35 相同）；**dev.35 / dev.34**：默认链路定版为 `sep-kim + becruily + anvuew + pitch_engine 轻修 10/0.2/30 不自动移调 + 25 步换声 + 无降噪/去齿音/OpenTune + 三裁判 F0`；修复新用户首学 bridge token 读取时机导致换声退回原唱（passthrough）；换声失败标签告警补全；UVR6 默认模型改为共享三件套、首次切换自动补依赖；新用户弹窗加粗 + 默认小满女声/男声低音提醒；界面旧文案（kimmel bleedless、默认 RMVPE）清理；英文制作名单过滤；默认音色/换声稳健性等修复。完整见说明书与交接记录。
 - **0.4.3（2026-12-20，正式版）**：修音新引擎、流程部件化/可换模型/单步重跑、推荐主分离为 Logic 六轨、Qwen3-ASR 听词、封面修复、下载全量校验、桥 v4 按需启停、界面翻新、桌面迷你条/自动更新助手修复等。相对 0.4.2 全部修改见仓库历史 Release 注记。

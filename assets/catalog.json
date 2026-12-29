@@ -212,10 +212,10 @@
       "step": "karaoke",
       "name": "BS-RoFormer 拆主唱（anvuew，小）",
       "license": "见作者页（anvuew/karaoke_bs_roformer）",
-      "note": "Vocals",
+      "note": "Vocals · 加速配置 chunk 882000 / overlap 2（配置文件随插件自带）",
       "msst": {
         "type": "bs_roformer",
-        "config": "karaoke_bs_roformer_anvuew.yaml",
+        "config": "karaoke_bs_roformer_anvuew_ov2.yaml",
         "checkpoint": "karaoke_bs_roformer_anvuew.ckpt"
       },
       "files": [
@@ -228,19 +228,9 @@
             "https://hf-mirror.com/anvuew/karaoke_bs_roformer/resolve/main/karaoke_bs_roformer_anvuew.ckpt",
             "https://huggingface.co/anvuew/karaoke_bs_roformer/resolve/main/karaoke_bs_roformer_anvuew.ckpt"
           ]
-        },
-        {
-          "name": "karaoke_bs_roformer_anvuew.yaml",
-          "size": 1973,
-          "sha256": "5cb3f127ecbc6a8e37f31ea7e05f60f360a44da43e857bde805b7b68558f6338",
-          "sources": [
-            "{mirror}/kara-anvuew/karaoke_bs_roformer_anvuew.yaml",
-            "https://hf-mirror.com/anvuew/karaoke_bs_roformer/resolve/main/karaoke_bs_roformer_anvuew.yaml",
-            "https://huggingface.co/anvuew/karaoke_bs_roformer/resolve/main/karaoke_bs_roformer_anvuew.yaml"
-          ]
         }
       ],
-      "desc": "【推荐】和frazer_becruily不相伯仲的模型，有些歌表现更好有些更差，此外它似乎可以去掉一些电话音的音效。",
+      "desc": "【推荐】BS-RoFormer 拆主唱（anvuew）：有些歌比 becruily 更好，还能去掉一些电话音；用的加速配置（chunk 882000 / overlap 2）实测质量与官方版一致、快约 1/3。",
       "uvrDir": "MDX_Net_Models",
       "uvr6Model": "karaoke_bs_roformer_anvuew.ckpt",
       "uvr6Method": "mdx"
@@ -536,7 +526,7 @@
           ]
         }
       ],
-      "desc": "专精人声分离模型，保留更多人声与和声细节，SDR相当高（11.34）"
+      "desc": "【推荐】BS-RoFormer Resurrection 人声分离：保留更多人声与和声细节，二胡等乐器串进人声更少，SDR 11.34，约 31 秒/首。"
     },
     {
       "id": "kara-frazer",
@@ -1553,7 +1543,7 @@
           ]
         }
       ],
-      "desc": "【推荐】SDR基本等于1297和1296但用时减半，人声和伴奏都有不错的效果",
+      "desc": "SDR基本等于1297和1296但用时减半，人声和伴奏都有不错的效果",
       "uvrDir": "MDX_Net_Models",
       "uvr6Model": "MB-Roformer-Kim",
       "uvr6Method": "mdx"
@@ -3064,8 +3054,8 @@
       "name": "推荐",
       "note": "质量最好，推荐：Kim 人声分离（Mel-RoFormer）+ becruily 拆主唱 + anvuew 去混响 + 听词；默认轻修（容差10/强度0.2/最大修正30）、不自动移调；换声 25 步；降噪/去齿音默认关；音高提取默认三裁判 F0。",
       "use": {
-        "separate": "sep-kim",
-        "karaoke": "kara-becruily",
+        "separate": "sep-resurrection",
+        "karaoke": "kara-anvuew",
         "dereverb": "derev-anvuew",
         "lyrics": "whisper-large-v3",
         "pitch": true,
