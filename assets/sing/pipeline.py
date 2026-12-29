@@ -92,7 +92,7 @@ def order_chain(chain: list[str]) -> list[str]:
 
 
 # ── 工作流步骤参数（2026-12-20）：与 assets/steps.json 的 params 共用同一份 schema ──
-# steps.json 是唯一来源：前端表单、recipe.ts 校验、prepare.py 校验都读它。
+# steps.json 是唯一来源：前端表单、src/stepSchema.ts、prepare.py 校验都读它。
 _LEGACY_PARAM_KEYS = frozenset({"separator", "karaoke", "dereverb", "whisperModel"})
 _STEP_SCHEMA: dict[str, list[dict]] | None = None
 
@@ -174,7 +174,7 @@ def collect_step_params(cfg: dict) -> dict[str, dict]:
 def apply_step_params_to_cfg(cfg: dict, params_by_step: dict[str, dict]) -> None:
     """把（已 clamp 的）步骤参数落到 cfg 的兼容键；没设的参数不动旧值。
 
-    与 src/recipe.ts 的 STEP_PARAM_MAP 一一对应：
+    与 assets/steps.json 的 params 一一对应：
     load.maxSec → maxSec；pitch.* → pitchParams.tuning.*；
     convert.step/chunkSec → svc.step/chunkSec；mix.* → harmonyMix/accompanimentMix；
     denoise.nf → denoiseNf；deess.intensity → deessIntensity；

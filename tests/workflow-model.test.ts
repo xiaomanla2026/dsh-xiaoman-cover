@@ -10,7 +10,7 @@ const REC: WfUse = { separate: 'logic-roformer', karaoke: 'kara-becruily', derev
 const ids = (steps: WfStep[]) => steps.map((s) => s.id);
 
 describe('effectiveSteps：当前生效链', () => {
-  it('预设没有 steps 时按开关推导（与 recipe.ts chainOf 一致）', () => {
+  it('预设没有 steps 时按开关推导（与旧 TS 链推导一致）', () => {
     expect(ids(effectiveSteps(FAST))).toEqual(['load', 'separate', 'pitch', 'convert', 'analyze', 'mix', 'lyrics']);
     expect(ids(effectiveSteps(REC))).toEqual(['load', 'separate', 'karaoke', 'dereverb', 'pitch', 'convert', 'analyze', 'mix', 'lyrics']);
     expect(ids(effectiveSteps({ ...REC, opentune: true }))).toContain('opentune');

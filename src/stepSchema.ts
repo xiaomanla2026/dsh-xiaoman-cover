@@ -1,6 +1,6 @@
 /**
  * 工作流步骤参数 schema（2026-12-20）。
- * 唯一来源是 assets/steps.json 的 group / params：前端表单、recipe.ts 参数校验、prepare.py 校验都读它，
+ * 唯一来源是 assets/steps.json 的 group / params：前端表单、prepare.py 校验都读它，
  * 新增参数只改 steps.json 一处，不在 UI 里硬编码第二套。
  */
 import { readFileSync } from 'node:fs';

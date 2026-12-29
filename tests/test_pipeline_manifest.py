@@ -39,15 +39,6 @@ class TestPipelineManifest(unittest.TestCase):
         self.assertTrue(fp.exists())
         self.assertEqual(json.loads(fp.read_text(encoding="utf-8")), pipeline.dump_manifest())
 
-    def test_recipe_known_steps_synced(self):
-        import re
-        import pipeline
-        txt = (ROOT / "src" / "recipe.ts").read_text(encoding="utf-8")
-        m = re.search(r"const KNOWN_STEPS = new Set\(\[([^\]]+)\]\)", txt)
-        self.assertIsNotNone(m)
-        ids = set(re.findall(r"'([^']+)'", m.group(1)))
-        self.assertEqual(ids, set(pipeline.STAGE_IDS))
-
     def test_manifest_dump_is_json_serializable(self):
         import pipeline
         d = pipeline.dump_manifest()
