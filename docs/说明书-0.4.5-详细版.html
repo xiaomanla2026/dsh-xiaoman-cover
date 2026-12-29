@@ -95,7 +95,7 @@ img { max-width: 100%; height: auto; }
 <h2 id="写在前面结论先行">写在前面：结论先行</h2>
 <ul>
 <li><strong>第一次用只做三件事</strong>：「更多 → 设置（学歌配置）」选好链路点「一键准备」；装完去「学歌」挑一首；学会在「歌库」点开听。先按预设跑通，再折腾参数。</li>
-<li><strong>当前默认是「推荐」</strong>：Kim 人声分离（Mel-RoFormer，<code>MelBandRoformer.ckpt</code>）→ becruily 拆主唱 → anvuew 去混响 → <code>pitch_engine</code> 轻修 → DDSP-SVC 6.3 换声 25 步 → 分析 → 混音 → 对歌词。全新约 <strong>13.0GB</strong>；快速约 <strong>6.5GB</strong>；轻量约 <strong>7.6GB</strong>。</li>
+<li><strong>当前默认是「推荐」</strong>：Resurrection 人声分离（BS-RoFormer Resurrection，<code>BS-Roformer-Resurrection.ckpt</code>）→ anvuew 拆主唱（<code>karaoke_bs_roformer_anvuew.ckpt</code>，ov2 加速）→ anvuew 去混响 → <code>pitch_engine</code> 轻修 → DDSP-SVC 6.3 换声 25 步 → 分析 → 混音 → 对歌词。全新约 <strong>11.0GB</strong>；快速约 <strong>6.5GB</strong>；轻量约 <strong>7.6GB</strong>。</li>
 <li><strong>定版默认值</strong>：修音容差 <strong>10 音分</strong>、强度 <strong>0.2</strong>、最大修正 <strong>30 音分</strong>、保留颤音开；不自动移调（上下限 0）；换声 25 步、chunkSec 60；不开降噪/去齿音/OpenTune；音高提取默认三裁判 F0（judge）。旧资料里的 KIM bleedless、50 步、开降噪去齿音、默认 RMVPE、自动升 3、Logic 六轨、修音 20/0.6/100 等均不要用（4.4）。</li>
 <li><strong>默认音色是小满女声</strong>：一键准备已装好并选中；唱男声低音会吃力，多男声歌建议去「训练」页训练自己的模型。</li>
 <li><strong>外部点歌先批准</strong>：QQ 点歌 / AstrBot / Coopanion / DSH 插件要调软件，先在「更多 → 接入记录」里点「允许」；谁点了什么、成没成也在那里看（第十章）。三个点歌插件各自怎么设置见第十一章。</li>
@@ -114,7 +114,7 @@ img { max-width: 100%; height: auto; }
 <h3 id="21-安装要求">2.1 安装要求</h3>
 <ul>
 <li><strong>系统与硬件</strong>：Windows 10/11 x64；有独显最好。NVIDIA（CUDA）和 AMD（ROCm）均支持，显存 <strong>8GB 起可跑、推荐 12GB+</strong>；无独显（核显/纯 CPU）也能学但很慢（一首可能几十分钟到几小时），不建议无独显训练。AMD RX 6000 系（RDNA2）在 Windows 上走 ROCm 属实验性，可能驱动崩溃或重启（软件会警告），稳定建议 RDNA3 或 NVIDIA；虚拟机需 GPU 直通。内存建议 32GB+。</li>
-<li><strong>磁盘空间</strong>：至少留 <strong>20GB 以上空余</strong>；推荐链路全新约 13.0GB，模型目录最多约 15GB，加歌库/缓存/训练语料建议留 30GB+ 更宽裕；空间紧可选快速（约 6.5GB）或轻量（约 7.6GB）。</li>
+<li><strong>磁盘空间</strong>：至少留 <strong>20GB 以上空余</strong>；推荐链路全新约 11.0GB，模型目录最多约 15GB，加歌库/缓存/训练语料建议留 30GB+ 更宽裕；空间紧可选快速（约 6.5GB）或轻量（约 7.6GB）。</li>
 <li><strong>WebView2</strong>：界面基于系统 WebView2；Win11 和多数更新过的 Win10 自带，安装包不内置。若启动提示需要 WebView2/窗口初始化失败，安装微软官方 Microsoft Edge WebView2 Runtime（Evergreen）后重开，以界面提示为准。</li>
 <li><strong>不用自己装</strong>：Python、PyTorch、FFmpeg、各引擎和默认音色都由一键准备自动装进数据目录，不碰你别的 Python 环境。</li>
 </ul>
@@ -128,7 +128,7 @@ img { max-width: 100%; height: auto; }
 <p>第一次打开弹「<strong>第一次用，先看这几条</strong>」，只出现一次：</p>
 <ul>
 <li><strong>三步跑起来</strong>：①「<strong>更多 → 设置（学歌配置）</strong>」选链路（推荐/快速/轻量）→ 点「一键准备」一次装齐（后台慢下）；②「<strong>学歌</strong>」给歌名、B 站链接或本地音频，等学完（推荐通常几分钟到十来分钟，看显卡）；③「<strong>歌库</strong>」点开听，修音在播放页右上角「修音」。</li>
-<li><strong>先按预设跑通</strong>：写明推荐（质量最好，约 13GB）、快速（deux 双轨，不拆主唱/去混响/不带歌词，约 6.5GB）、轻量（deux + frazer 拆主唱 + 去混响，不带歌词，约 7.6GB）；提醒<strong>链路/参数改了只对下一首新学的歌生效，已学会的要重学才变</strong>，第一次别乱动。</li>
+<li><strong>先按预设跑通</strong>：写明推荐（质量最好，约 11GB）、快速（deux 双轨，不拆主唱/去混响/不带歌词，约 6.5GB）、轻量（deux + frazer 拆主唱 + 去混响，不带歌词，约 7.6GB）；提醒<strong>链路/参数改了只对下一首新学的歌生效，已学会的要重学才变</strong>，第一次别乱动。</li>
 <li><strong>默认音色</strong>：小满是女声，<strong>唱男声低音吃力；翻唱多男声的歌请自己在「训练」页训练模型</strong>。</li>
 <li><strong>能干什么</strong>：歌库、学新歌、修音、训练声音；并提醒从别人歌曲拆出的声音版权和人格权归原演唱者，插件只提供工具，怎么用自己负责。</li>
 <li><strong>最容易踩的坑</strong>：显存（先关 ComfyUI/生图，抢不过会变慢或退回原唱）；别中途重启（显示「上次没跑完」点「重学」，歌不会坏）；数据目录默认 <code>~/.dsh/dsh-xiaoman-cover</code>（环境/模型/歌库都在这，可用环境变量指别处；卸载前想留就整个备份，换目录不会自动搬）；换声桥自动拉起，报「桥不可用」就整个退出重开再学；删歌只删歌库副本，不动原文件。</li>
@@ -163,7 +163,7 @@ img { max-width: 100%; height: auto; }
 <h3 id="32-三档预设怎么选各自组成与空间">3.2 三档预设怎么选、各自组成与空间</h3>
 <p>三档在设置页「一键准备」卡、学歌页右侧「学歌配方 → 调整」和「常用设置」里选，切换后缺失清单与大小实时变化；准备中禁止切换。下列为全新安装约数，<strong>以准备页显示为准</strong>。</p>
 <ul>
-<li><strong>推荐（默认，质量最好，约 13.0GB，常见补 6 项）</strong>：学歌环境（Python+PyTorch，约 5GB；N 卡 CUDA、A 卡 ROCm）＋ Kim 分离（<code>MelBandRoformer.ckpt</code>，约 0.9GB）＋ becruily 拆主唱（约 1.6GB）＋ anvuew 去混响（约 0.9GB）＋ 听词组件 Qwen3-ASR 1.7B + ForcedAligner 0.6B（约 3.6GB）＋ 默认音色小满（约 1.0GB）＋ 换声/训练底模/FFmpeg/修音等共用部分及 OpenTune（约 200MB，默认不启用）。分离最干净、带歌词；每首最慢、显存要求最高，适合 12GB+ 显存独显。</li>
+<li><strong>推荐（默认，质量最好，约 11.0GB，常见补 6 项）</strong>：学歌环境（Python+PyTorch，约 5GB；N 卡 CUDA、A 卡 ROCm）＋ Resurrection 人声分离（<code>BS-Roformer-Resurrection.ckpt</code>，约 0.2GB）＋ anvuew 拆主唱（<code>karaoke_bs_roformer_anvuew.ckpt</code>，约 0.2GB）＋ anvuew 去混响（约 0.9GB）＋ 听词组件 Qwen3-ASR 1.7B + ForcedAligner 0.6B（约 3.6GB）＋ 默认音色小满（约 1.0GB）＋ 换声/训练底模/FFmpeg/修音等共用部分及 OpenTune（约 200MB，默认不启用）。分离最干净、带歌词；每首最慢、显存要求最高，适合 12GB+ 显存独显。</li>
 <li><strong>快速（最快最省，约 6.5GB）</strong>：<code>sep-deux</code> 双轨（<code>becruily_deux.ckpt</code>，约 0.4GB）直接分出人声与伴奏＋学歌环境/小满/换声修音混音共用部分；<strong>不拆主唱、不去混响、不带歌词</strong>。准备快、学得快、显存低，但伴奏可能略残留、成品略糊，适合快速试听或显存/空间紧张。</li>
 <li><strong>轻量（低配友好，约 7.6GB）</strong>：<code>sep-deux</code> 双轨＋ <code>kara-frazer</code> 小模型拆主唱（约 0.2GB）＋ <code>derev-anvuew</code> 去混响＋小满/共用部分；<strong>不带歌词</strong>；换声 25 步、75 秒一段，8GB 显卡也能整首换。省显存，比快速多拆主唱和去混响，音质比推荐降一档，适合小显存（4GB 起可尝试，低显存时软件也会建议轻量）。</li>
 <li><strong>自定义</strong>：在常用设置/工作流增删步骤；必选步骤（取音频、分离、修音高、换声、混音等）不能关，新手先别自定义。</li>
@@ -208,8 +208,8 @@ img { max-width: 100%; height: auto; }
 <h3 id="41-推荐配方每一步">4.1 推荐配方：每一步</h3>
 <ol>
 <li><strong>取音频（load）</strong>：B 站/YouTube 下载或本地复制，最长 600 秒，裁剪并统一格式。</li>
-<li><strong>分离人声（separate）</strong>：<code>sep-kim</code>——<strong>Kim 人声分离（Mel-RoFormer）</strong>，权重 <code>MelBandRoformer.ckpt</code>（配 <code>config_vocals_mel_band_roformer_kj.yaml</code>），人声/伴奏质量好、速度较快。</li>
-<li><strong>拆主唱（karaoke）</strong>：<code>kara-becruily</code>——becruily 的 Mel-RoFormer 拆主唱，权重 <code>mel_band_roformer_karaoke_becruily.ckpt</code>，把主唱从和声/伴唱里分出来。</li>
+<li><strong>分离人声（separate）</strong>：<code>sep-resurrection</code>——<strong>BS-RoFormer Resurrection 人声分离</strong>，权重 <code>BS-Roformer-Resurrection.ckpt</code>（配 <code>BS-Roformer-Resurrection-Config.yaml</code>），二胡等乐器串进人声更少、约 31 秒/首。</li>
+<li><strong>拆主唱（karaoke）</strong>：<code>kara-anvuew</code>——anvuew 的 BS-RoFormer 拆主唱，权重 <code>karaoke_bs_roformer_anvuew.ckpt</code>（配插件自带的 <code>karaoke_bs_roformer_anvuew_ov2.yaml</code>，ov2 加速），把主唱从和声/伴唱里分出来。</li>
 <li><strong>去混响（dereverb）</strong>：<code>derev-anvuew</code>——anvuew 的 Mel-RoFormer 去混响，权重 <code>dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt</code>，使干声更干净。</li>
 <li><strong>修音高（pitch）</strong>：<strong>新修音引擎 <code>pitch_engine</code> 轻修</strong>，默认：容差 <strong>10 音分</strong>、强度 <strong>0.2</strong>、最大修正 <strong>30 音分</strong>、保留颤音<strong>开</strong>；自动定调/移调默认上下限 <strong>0（不自动移调）</strong>；仍可手动修音、手动调 key。真正改目标音高，不是只记报告。</li>
 <li><strong>换声（convert）</strong>：<strong>DDSP-SVC 6.3</strong>，默认音色「小满」，<strong>25 步</strong>、<strong>chunkSec 60 秒</strong>（显存较小的卡自动分段或整首失败时退回分段；实际以运行/界面为准）。换声桥按需启停。</li>
@@ -221,20 +221,20 @@ img { max-width: 100%; height: auto; }
 <p><strong>音高提取（默认三裁判 F0，<code>judge</code>）</strong>：先 <strong>RMVPE + FCPE</strong> 粗测，两条结果差异 <strong>&gt;300 音分</strong>时才让 <strong>SwiftF0、Pitchy-Sing、PESTO</strong> 三位裁判投票，多数选谁用谁的结果；裁判自己的音高不进结果。首次使用自动装依赖并下约 20MB 模型。可选：RMVPE（稳，一键准备会下约 368MB）、FCPE（快）、SwiftF0（实验）、PESTO（实验）、Pitchy-Sing（实验，歌声专用）；在学歌页「调整 → 音高提取」或「常用设置 → 音高提取」切换，下一首生效。</p>
 <p><strong>默认音色</strong>：小满（女声，3000 步训练；干净舒适音域约 A#3–E5，F5 起明显沙、G5 以上易破，低于 A#3 的低音也更沙）。<strong>她唱男声低音会吃力；翻唱多男声歌，请去「训练」页训练自己的模型</strong>（训好自动接入）。</p>
 <h3 id="42-默认参数速查">4.2 默认参数速查</h3>
-<p>配方 <code>recommended</code>；分离引擎 MSST；分离链 <code>sep-kim → kara-becruily → derev-anvuew</code>；修音 <code>pitch_engine</code>：容差 10 / 强度 0.2 / 最大修正 30 / 保留颤音开 / 自动移调上下限 0 / 不自动移调；换声 DDSP-SVC 6.3：25 步、chunkSec 60；降噪/去齿音/OpenTune/增强/响度统一等可选步骤关；音高提取 <code>judge</code>；歌词线路 <code>auto</code>（Qwen3-ASR 优先，Whisper 兜底）；混音 <code>harmonyMix</code> 0.4、<code>accompanimentMix</code> 0.8；最长 600 秒；默认音色小满；默认训练底模 <code>ddsp6.3_6x512_10x2048</code>。</p>
+<p>配方 <code>recommended</code>；分离引擎 MSST；分离链 <code>sep-resurrection → kara-anvuew → derev-anvuew</code>；修音 <code>pitch_engine</code>：容差 10 / 强度 0.2 / 最大修正 30 / 保留颤音开 / 自动移调上下限 0 / 不自动移调；换声 DDSP-SVC 6.3：25 步、chunkSec 60；降噪/去齿音/OpenTune/增强/响度统一等可选步骤关；音高提取 <code>judge</code>；歌词线路 <code>auto</code>（Qwen3-ASR 优先，Whisper 兜底）；混音 <code>harmonyMix</code> 0.4、<code>accompanimentMix</code> 0.8；最长 600 秒；默认音色小满；默认训练底模 <code>ddsp6.3_6x512_10x2048</code>。</p>
 <blockquote>
 <p>如果你以前改过设置会沿用改后的值，可在各参数面板「重置默认」。<strong>实际默认以模型页「当前配置」、常用设置各步骤参数与提示为准</strong>。</p>
 </blockquote>
 <h3 id="43-三条链路差异与取舍">4.3 三条链路差异与取舍</h3>
 <ul>
-<li><strong>推荐</strong>：Kim 分离（<code>MelBandRoformer.ckpt</code>）→ becruily → anvuew → 轻修 → 换声 25 步/60 秒 → 分析/混音/歌词；约 <strong>13GB</strong>。分离最干净、带歌词、质量最好；下载最多、每首最慢、显存要求最高，适合 12GB+ 显存独显。</li>
+<li><strong>推荐</strong>：Resurrection 分离（<code>BS-Roformer-Resurrection.ckpt</code>）→ anvuew 拆主唱（<code>karaoke_bs_roformer_anvuew.ckpt</code>）→ anvuew → 轻修 → 换声 25 步/60 秒 → 分析/混音/歌词；约 <strong>11GB</strong>。分离最干净、带歌词、质量最好；下载最多、每首最慢、显存要求最高，适合 12GB+ 显存独显。</li>
 <li><strong>快速</strong>：<code>sep-deux</code> 双轨直出人声与伴奏（不靠 mix−vocals 相减），<strong>不拆主唱、不去混响、不带歌词</strong>，仍修音高/换声/混音（换声默认 25 步，以界面为准）；约 <strong>6.5GB</strong>。最快最省、显存低；伴奏可能略残留、成品略糊、默认无歌词，适合快速试听或空间紧。</li>
 <li><strong>轻量</strong>：<code>sep-deux</code> 双轨 + <code>kara-frazer</code> 小模型拆主唱 + <code>derev-anvuew</code> 去混响，<strong>不带歌词</strong>；换声 <strong>25 步、75 秒一段</strong>，8GB 显卡也能整首换；约 <strong>7.6GB</strong>。省显存，音质比推荐降一档，适合小显存（4GB 起可尝试）。</li>
 </ul>
 <h3 id="44-这些旧说法已过时不要照做">4.4 这些旧说法已过时，不要照做</h3>
 <ul>
-<li>❌「推荐是 Logic 六轨分离」→ 当前推荐是 Kim Mel-RoFormer（<code>MelBandRoformer.ckpt</code>）；Logic 六轨仍是货架可选模型，不在推荐默认链路。</li>
-<li>❌「推荐 KIM bleedless / kimmel bleedless」→ 当前推荐是 <code>sep-kim</code>（Kim 人声分离）；去串音 bleedless / kimmel bleedless 是货架另外的模型，不是默认。</li>
+<li>❌「推荐是 Logic 六轨分离」→ 当前推荐是 Resurrection 人声分离（<code>BS-Roformer-Resurrection.ckpt</code>）；Logic 六轨仍是货架可选模型，不在推荐默认链路。</li>
+<li>❌「推荐 KIM bleedless / kimmel bleedless」→ 当前推荐是 <code>sep-resurrection</code>（BS-RoFormer Resurrection）；去串音 bleedless / kimmel bleedless 是货架另外的模型，不是默认。</li>
 <li>❌「推荐换声 50 步」→ 当前默认 <strong>25 步、chunkSec 60</strong>；旧自定义配方设过 50 步才会沿用。</li>
 <li>❌「默认开降噪、去齿音」→ 当前默认 <strong>denoise、deess 都关</strong>，属可选后处理。</li>
 <li>❌「修音默认容差 20、强度 0.6、最大修正 100」→ 0.4.3 时期默认；当前 <strong>10 / 0.2 / 30 轻修</strong>。</li>
@@ -250,14 +250,14 @@ img { max-width: 100%; height: auto; }
 <figure><img src="screenshots/guide-models.jpg" alt="图 5-1 模型页：左侧当前配置四个环节，右侧更换模型 / 可下载模型" loading="lazy"><figcaption>图 5-1 模型页：左侧当前配置四个环节，右侧更换模型 / 可下载模型</figcaption></figure>
 <h3 id="52-当前默认配置">5.2 当前默认配置</h3>
 <ul>
-<li><strong>MSST（默认）推荐</strong>：分离 Kim Mel-RoFormer（<code>MelBandRoformer.ckpt</code>，约 0.9GB）；拆主唱 becruily（<code>mel_band_roformer_karaoke_becruily.ckpt</code>，约 1.6GB）；去混响 anvuew（<code>dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt</code>，约 0.9GB）；音高提取三裁判 F0（<code>judge</code>）。</li>
-<li><strong>UVR6 默认 = 推荐同一套共享三件套</strong>：主分离 <strong><code>MB-Roformer-Kim</code></strong>；拆主唱 <strong><code>mel_band_roformer_karaoke_becruily.ckpt</code></strong>；去混响 <strong><code>dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt</code></strong>。</li>
+<li><strong>MSST（默认）推荐</strong>：分离 Resurrection（<code>BS-Roformer-Resurrection.ckpt</code>，约 0.2GB）；拆主唱 anvuew（<code>karaoke_bs_roformer_anvuew.ckpt</code>，约 0.2GB，插件自带 ov2 配置）；去混响 anvuew（<code>dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt</code>，约 0.9GB）；音高提取三裁判 F0（<code>judge</code>）。</li>
+<li><strong>UVR6 默认 = 共享三件套（独立于 MSST 推荐配方）</strong>：主分离 <strong><code>MB-Roformer-Kim</code></strong>；拆主唱 <strong><code>mel_band_roformer_karaoke_becruily.ckpt</code></strong>；去混响 <strong><code>dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt</code></strong>。</li>
 </ul>
 <h3 id="53-msst-与-uvr6共用与专用">5.3 MSST 与 UVR6、共用与专用</h3>
 <ul>
 <li><strong>MSST（默认）</strong>：负责分离、拆主唱、去混响；货架多数「仅 MSST」模型属这类。</li>
 <li><strong>UVR6（内置）</strong>：内置约 21.5MB 纯 Python 推理源码（不用另装 7–8GB 的 UVR6 软件），复用学歌环境；能跑 UVR6 模型（Mel-Band 三件套、拆主唱标签选择、合奏等）；<strong>只接管分离/拆主唱/去混响</strong>，听词、修音高、换声仍共用。</li>
-<li><strong>共用 / 专用</strong>：同时具备 MSST 与 UVR6 名字/目录的标「共用」——推荐 Kim/becruily/anvuew 就是共用权重，MSST 已下载的推荐三件套 UVR6 可直接用，不必重下；其他可能「仅 MSST」或「仅 UVR6」，候选与模型行会标注。</li>
+<li><strong>共用 / 专用</strong>：同时具备 MSST 与 UVR6 名字/目录的标「共用」——UVR6 默认的 Kim/becruily/anvuew 是共用权重，MSST 已下载过这三件套的 UVR6 可直接用，不必重下；其他可能「仅 MSST」或「仅 UVR6」，候选与模型行会标注。</li>
 <li>切换引擎后<strong>下一首新学的歌</strong>生效；切到 UVR6 时若当前不是推荐，软件自动把配方切回推荐并提示。</li>
 </ul>
 <h3 id="54-更换-下载-校验-安装">5.4 更换 / 下载 / 校验 / 安装</h3>
@@ -270,7 +270,7 @@ img { max-width: 100%; height: auto; }
 <ul>
 <li>切换：模型页右上或设置「常用设置 / 学歌与引擎方案」的「MSST（默认）/ UVR6（内置）」；切到 UVR6 后常用设置显示 UVR6 面板。</li>
 <li>首次切换：后台自动补小依赖（<code>natsort</code>、<code>samplerate</code>、<code>onnx</code>、<code>onnx2pytorch</code>、<code>torchvision</code> 等，走国内/官方源）并按需补权重，可能等<strong>一两分钟或更久</strong>（看网速/显卡，以界面提示为准）；提示缺共用组件时可切回 MSST 页点一键准备补装。</li>
-<li>默认模型：共享三件套 <code>MB-Roformer-Kim</code> / <code>mel_band_roformer_karaoke_becruily.ckpt</code> / <code>dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt</code>；推荐链路下过的不需再下。</li>
+<li>默认模型（UVR6）：共享三件套 <code>MB-Roformer-Kim</code> / <code>mel_band_roformer_karaoke_becruily.ckpt</code> / <code>dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt</code>；下过的不需再下。</li>
 <li>换模型：仍在模型页各环节或「全部模型与下载（仅 UVR6/共用）」里挑，也可在常用设置「模型选择」选 UVR6 的主分离/拆主唱/去混响模型；方法/架构由条目自动匹配；路径里的 UVR6 CLI/模型目录属进阶项，一般留空。</li>
 <li><strong>合奏（Ensemble）——进阶自折腾</strong>：可启用「主分离合奏」，勾选<strong>两个以上主分离模型</strong>同时跑并合成同一条人声/伴奏，<strong>只作用于主分离</strong>，拆主唱/去混响仍单模型。算法：<code>Max Spec/Min Spec</code>（推荐·人声更清楚，默认）、<code>Average/Average</code>（平均·更自然柔和）、<code>Max Spec/Max Spec</code>（保留最多细节，可能带点杂音）、<code>Min Spec/Min Spec</code>（最保守·更干净，可能偏闷）。只装一个可合奏模型时会提示去模型页再下一个（可能举例 <code>xlance_vox_mss</code>、<code>voc_fv7</code> 等，以实际为准）。合奏更慢、吃显存、可能需额外下模型，<strong>新手不建议开</strong>；关闭点「关闭合奏」并保存。</li>
 <li>切回 MSST 后按当前配方跑，下一首新学歌生效。</li>
@@ -315,12 +315,12 @@ img { max-width: 100%; height: auto; }
 <h3 id="63-底部播放条与桌面迷你条">6.3 底部播放条与桌面迷你条</h3>
 <p><strong>Dock 播放条</strong>：有歌时左半展开：封面、歌名/歌手、上一首、播放/暂停、下一首、可拖进度条+时间、音量/静音、停止、收起 ×；收起后只留小胶囊，点左端 ‹ 再展开；每次开始播放（换歌、停止/收起后再点歌、暂停→播放）自动再展开。点封面/歌名开播放页。右侧始终「歌库 / 学歌 / 更多」。</p>
 <p><strong>桌面迷你条（Windows）</strong>：选最小化到托盘后点主窗口 ×，主窗口隐藏，桌面右下角出现无边框圆角条（逻辑约 660×72，适配高 DPI；可横向拖动、贴边；主题跟随深浅色）。条上有封面/歌名、上下首、播放暂停、可拖进度条+时间、音量/静音、停止、歌单、↑歌词等；点歌词按钮在条上方弹出同宽零间隙歌词卡片（默认收起，当前句居中高亮，再点收起，随条移动）；歌单页可切歌、添加本地歌曲、自动匹配歌词，返回回播放条。具体按钮/子页面以当前 Rust 壳界面为准。托盘双击/菜单「打开小满的歌」或再双击快捷方式唤回主窗口（迷你条自动收起）；托盘「退出」彻底退出。</p>
-<h3 id="64-合唱-多人警告条含义与建议">6.4 合唱 / 多人警告条：含义与建议</h3>
+<h3 id="64-主唱分轨异常警告条含义与建议">6.4 主唱分轨异常警告条：含义与建议</h3>
 <p>播放页/学歌任务卡可能出现提示：</p>
 <blockquote>
-<p>「检测到这首歌可能是多人/双人合唱或副歌叠唱较多（拆主唱没有分干净，回退成了整轨人声），换声后可能发糊、发乱。建议换一首独唱歌曲；或去『模型』页下载其他的拆主唱模型自己试。」</p>
+<p>「检测到这首歌的主唱分轨可能异常（拆主唱没有分干净，回退成了整轨人声），换声后可能发糊、发乱。建议换一首歌曲；或去『模型』页下载其他的拆主唱模型自己试。」</p>
 </blockquote>
-<p>含义：拆主唱后质检，若主唱被分到伴唱/伴奏轨的时间比例太高（合唱、副歌叠唱多、和声太响），判定没分干净，退回整轨人声当干声，避免主唱被误删丢失；后果是换声后可能发糊、像两个人。任务卡也会带短提示（「注意：可能多人/双人合唱，拆主唱没分干净……」）。建议：① 换独唱歌曲学；② 去「模型」页「拆主唱/和声」环节换其他拆主唱模型再重学；③ 常用设置 → 更多设置 → 混音比例，把伴唱/和声调低或设 0；④ 换干净独唱为主的无损音源。警告存进 <code>song.json</code>（<code>multiSingerWarning</code>），以后每次播放都提示，不是播放器故障。快速配方不拆主唱（不触发但本来不分离和声）；轻量小模型在合唱场景也可能分不干净。</p>
+<p>含义：拆主唱后质检，若主唱被分到伴唱/伴奏轨的时间比例太高（主唱被误分进伴唱/伴奏、和声太响），判定没分干净，退回整轨人声当干声，避免主唱被误删丢失；后果是换声后可能发糊、像两个人。任务卡也会带短提示（「注意：主唱分轨异常，拆主唱没分干净……」）。建议：① 换歌曲学；② 去「模型」页「拆主唱/和声」环节换其他拆主唱模型再重学；③ 常用设置 → 更多设置 → 混音比例，把伴唱/和声调低或设 0；④ 换干净独唱为主的无损音源。警告存进 <code>song.json</code>（<code>multiSingerWarning</code>），以后每次播放都提示，不是播放器故障。快速配方不拆主唱（不触发但本来不分离和声）；轻量小模型在合唱场景也可能分不干净。</p>
 <hr />
 <h2 id="七修音页">七、修音页</h2>
 <h3 id="71-进入与首次加载">7.1 进入与首次加载</h3>
@@ -468,7 +468,7 @@ img { max-width: 100%; height: auto; }
 </ul>
 <h3 id="96-空间占用缓存与瘦身">9.6 空间占用、缓存与瘦身</h3>
 <ul>
-<li>占用：推荐一键准备约 13.0GB（快速约 6.5GB、轻量约 7.6GB）；模型目录最多约 15GB；每首成品几十 MB 起，加 <code>edit/</code> 与 <code>work/</code> 更多；训练语料/额外模型另算。建议至少空 20GB。</li>
+<li>占用：推荐一键准备约 11.0GB（快速约 6.5GB、轻量约 7.6GB）；模型目录最多约 15GB；每首成品几十 MB 起，加 <code>edit/</code> 与 <code>work/</code> 更多；训练语料/额外模型另算。建议至少空 20GB。</li>
 <li><strong>自动清理（当前实际）</strong>：每学完一首自动整理——<strong>只保留最新 1 首</strong>的完整中间产物（<code>work/</code> + <code>edit/</code>，供继续修音/单节点重跑）；更早的歌只留<strong>成品、歌词、封面、recipe、伴奏 <code>inst.mp3</code>、干声 <code>dry.flac</code></strong>（原样不转码）；<code>work/</code> 缓存总上限约 <strong>5GB</strong>（最新一首即使超过也保留）；正在学/排队/重跑的歌受保护。0.4.3 公告的「最近 3 首」已过时，以卡片显示的 keep 数为准。</li>
 <li><strong>手动清理</strong>：常用设置 → 更多设置 →「<strong>学歌中间产物</strong>」卡（显示占用与首数）：「<strong>整理旧歌（立即释放）</strong>」把旧歌立即瘦身并提示释放量；「<strong>清空全部分步缓存</strong>」只删各歌 <code>work/</code>，不动成品与歌库、保护正在学/重跑。单曲瘦身：歌库右键「只保留歌曲/歌词/封面」（删 <code>edit/</code>，以后不能直接修音）。删歌：整首目录删，不可恢复但不动原文件。清理训练语料、不用的模型（删音色连模型文件约 1GB 一起删，有确认）。勿随意手删 <code>engine/</code>、<code>voices/</code>、<code>models/</code>。切换链路/换模型不会自动删旧模型。</li>
 </ul>
@@ -635,7 +635,8 @@ img { max-width: 100%; height: auto; }
 <li><strong>学歌失败 / 卡住 / 上次没跑完</strong>：看「卡在『某步骤』：原因」；网络/超长（默认 600 秒）/缺模型或环境/显存不足分别处理；「上次没跑完」是重启或崩溃导致，不自动续跑，任务右键「重新学」或歌库 ↻ 重学；排队/正在学可「取消」，取消后右键「删除记录」或重学；尽量用本地无损 flac 复现。</li>
 <li><strong>歌词为空 / 不准</strong>：快速/轻量默认不带歌词；推荐等后台补写（几十秒到一两分钟），播放页会刷新并再触发一次补写（最多约 6 分钟）；仍无：歌名/歌手写准，检查听词组件是否装好（缺则补装）与实际线路（常用设置 → 对歌词）；Whisper large-v3 是可选兜底（推荐一键准备不装，可在模型页装）；小众/生僻/翻唱/伴奏视频可能无官方词或对齐失败，软件不造假时间轴；可重学或用别的音源。</li>
 <li><strong>缺 FFmpeg / 音频处理报错</strong>：一键准备会把 FFmpeg 装进学歌环境 <code>engine/bin</code> 并加进运行 PATH；安装失败或被安全软件拦截就重跑一键准备补装；运行时缺会直接停止并提示，不产坏文件；查拦截或按提示修复，以界面/日志为准。</li>
-<li><strong>多人 / 双人合唱警告</strong>：见 6.4（换独唱、换拆主唱模型、降/关和声、换无损独唱源）。</li>
+<li><strong>主唱分轨异常警告</strong>：见 6.4（换一首歌曲、换拆主唱模型、降/关和声、换无损音源）。</li>
+<li><strong>AI 访问（MCP）</strong>：学歌设置 → 常用 → 「AI 访问（MCP）」开关默认关；打开后同卡片可复制 MCP 配置（<code>xiaoman-rust-shell.exe --mcp</code>）；要求软件或 DSH 主插件的后端正在运行（17890，被占用时 17900–17920）。12 个工具与 DSH 主插件的 <code>music_*</code> 一一对应。</li>
 <li><strong>UVR6 首次慢 / 缺依赖 / 合奏</strong>：首次自动补小依赖与权重，可能等一两分钟或更久；缺共用组件回 MSST 页/一键准备补装；合奏需 ≥2 个主分离模型且只作用主分离，新手别开；不稳就切回 MSST（见 5.5）。</li>
 <li><strong>导入声音失败</strong>：只认 DDSP-SVC 6.3 的 <code>.pt</code>（同目录带 <code>config.yaml</code>）；RVC/SoVITS 等不通用，会提示需拿干声重训；确认文件与路径可读；否则训练新模型或继续用默认小满。</li>
 <li><strong>训练很慢 / 失败 / 声音不像</strong>：看日志最后几行（显存不足、底模未装、干声目录不对、少于 3 个 wav、磁盘不足）；关占显存程序、确认走独显；显存建议 12GB+；轮数建议 200–250（约 2400–3000 步），100 轮易糊，2000 步以上更稳，3000 步最好；音高范围默认 65–800Hz；语料干净独唱；训练完自动选中，旧歌要重学/重唱才换新音色。</li>
@@ -664,9 +665,10 @@ img { max-width: 100%; height: auto; }
 </ul>
 <h3 id="141-0452026-12-25-正式版新增与修复">14.1 0.4.5（2026-12-25 正式版）新增与修复</h3>
 <ul>
-<li><strong>对唱歌曲 · 拆男女声（新增，默认「自动」）</strong>：</li>
+<li><strong>对唱歌曲 · 拆男女声（新增，默认「自动」；独唱用户推荐改「关」）</strong>：</li>
 <li>设置里「对唱歌曲 · 拆男女声」卡片（或学歌配置检查器点「3 拆男女声」）可选三态：<strong>自动（默认）/ 开（强制）/ 关</strong>；以及<strong>换声谁</strong>：<strong>女声（默认）/ 男声 / 两个声部一起换</strong>。改完保存，只对下一首新学的歌生效，不会重算已有成品。</li>
 <li>自动模式：先用「男/女声分离（aufr33，527MB）」把整条人声拆成男声、女声两轨，按 50ms 帧能量判断是否真对唱（两轨各占够多、各有连续唱段才启用；同时唱的帧占一半以上或判定不是对唱 → 回退原来的拆主唱链路，不会把独唱误拆）。</li>
+<li><strong>独唱用户推荐把「拆男女声」改「关」</strong>：默认「自动」时每首新学歌都会先用 aufr33 试拆一遍男女声（实测约 27 秒）再判定是不是对唱，独唱用不上这一步；改「关」后链路里不再有「拆男女声」节点，直接走「拆主唱」，每首约省 27 秒（只有对唱才用「自动 / 开」）。改完保存，对下一首新学的歌生效。</li>
 <li>换女声＝女声轨换成所选音色（默认小满）、男声轨保留原唱混入；换男声＝男声轨换成所选音色、女声轨保留原唱；两个声部一起换＝女声轨用女声轨音色、男声轨用男声轨音色，两条轨各自走「去混响 → 修音 → 换声」再混音，多一步「第二声部换声」。</li>
 <li>模型货架新增分组「拆男女声（对唱）」，只有一条「男/女声分离（aufr33，527MB）」。它与旧的「BS-RoFormer 男女声分离 aufr33」经 sha256 校验是同一份权重（<code>3cf11736…</code>），旧条目已从货架删除、不再出现在「分离人声」里——它输出的是男声/女声两轨，不是人声/伴奏分离器。</li>
 <li>学歌配置检查器缺这个模型时直接给「立即下载（527MB）」按钮和进度条；一键准备（对唱没关时）也会把它列进缺件并自动下载。</li>
@@ -692,10 +694,10 @@ img { max-width: 100%; height: auto; }
 </ul>
 <h3 id="143-之前的定版dev34dev35仍然有效">14.3 之前的定版（dev.34–dev.35，仍然有效）</h3>
 <ul>
-<li>推荐默认链路：Kim Mel-RoFormer（<code>MelBandRoformer.ckpt</code>）→ becruily 拆主唱 → anvuew 去混响 → <code>pitch_engine</code> 轻修 → DDSP-SVC 6.3 换声 <strong>25 步、chunkSec 60</strong> → 分析 → 混音 → 听词/歌词（不再是 Logic 六轨 / 50 步）。</li>
+<li>推荐默认链路（MSST）：Resurrection（<code>BS-Roformer-Resurrection.ckpt</code>）→ anvuew 拆主唱（<code>karaoke_bs_roformer_anvuew.ckpt</code>，ov2）→ anvuew 去混响 → <code>pitch_engine</code> 轻修 → DDSP-SVC 6.3 换声 <strong>25 步、chunkSec 60</strong> → 分析 → 混音 → 听词/歌词（不再是 Logic 六轨 / 50 步）。</li>
 <li>修音默认轻修 <strong>10 / 0.2 / 30、保留颤音开、不自动移调</strong>；降噪、去齿音、OpenTune 默认关。</li>
-<li>音高提取默认<strong>三裁判 F0（judge）</strong>；UVR6 默认用推荐共享三件套（<code>MB-Roformer-Kim</code> / <code>mel_band_roformer_karaoke_becruily.ckpt</code> / <code>dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt</code>）。</li>
-<li>推荐一键准备含听词组件（约 3.6GB，Qwen3-ASR 优先、Whisper 可选兜底）；三档体积约 13.0 / 6.5 / 7.6GB；歌词后台补写。</li>
+<li>音高提取默认<strong>三裁判 F0（judge）</strong>；UVR6 默认用共享三件套（<code>MB-Roformer-Kim</code> / <code>mel_band_roformer_karaoke_becruily.ckpt</code> / <code>dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt</code>）。</li>
+<li>推荐一键准备含听词组件（约 3.6GB，Qwen3-ASR 优先、Whisper 可选兜底）；三档体积约 11.0 / 6.5 / 7.6GB；歌词后台补写。</li>
 <li>新用户弹窗（三步、三档差异、默认女声局限、四大功能、常见坑、许可与匿名计数三按钮，只出现一次）。</li>
 <li>
 <p>换声桥 v4 按需启停/单实例/多宿主复用；下载校验大小+SHA-256；数据目录统一到用户目录；节点工作流/单节点重跑/缓存瘦身（只保留最新 1 首完整中间产物、上限约 5GB）；多人合唱警告条；混音默认和声 0.4、伴奏 0.8；Rust 壳原生托盘/单实例/自启/迷你条。</p>
@@ -710,8 +712,8 @@ img { max-width: 100%; height: auto; }
 <ul>
 <li><strong>Rust 壳（Tauri 2）/ 内嵌插件</strong>：桌面外壳（服务、窗口、托盘、单实例、迷你条）+ 内置 <code>dsh-xiaoman-cover</code>。</li>
 <li><strong>数据目录</strong>：默认 <code>%USERPROFILE%\.dsh\dsh-xiaoman-cover</code>，可用 <code>XIAOMAN_DATA_DIR</code> 精确指定；换目录不自动搬数据。</li>
-<li><strong>MSST / UVR6</strong>：默认分离引擎 / 内置可选后端（复用学歌环境，只接管分离、拆主唱、去混响）。<strong>共用模型</strong>两套都能用（推荐 Kim/becruily/anvuew）；<strong>专用</strong>仅 MSST 或仅 UVR6。</li>
-<li><strong>Mel-RoFormer / BS-RoFormer</strong>：分离架构；推荐用 Mel-RoFormer（Kim/becruily/anvuew）。</li>
+<li><strong>MSST / UVR6</strong>：默认分离引擎 / 内置可选后端（复用学歌环境，只接管分离、拆主唱、去混响）。<strong>共用模型</strong>两套都能用（如 Kim/becruily/anvuew）；<strong>专用</strong>仅 MSST 或仅 UVR6。</li>
+<li><strong>Mel-RoFormer / BS-RoFormer</strong>：分离架构；当前推荐用 BS-RoFormer（Resurrection 分离 + anvuew 拆主唱），去混响用 Mel-RoFormer（anvuew）。</li>
 <li><strong>DDSP-SVC 6.3</strong>：换声与训练引擎；只认它训练的 <code>.pt</code>（RVC/SoVITS 不通用）。</li>
 <li><strong>pitch_engine</strong>：独立修音引擎；默认轻修（10 音分 / 0.2 / 30 音分 / 保留颤音 / 不自动移调）。音分：半音 = 100 音分。</li>
 <li><strong>三裁判 F0（judge）</strong>：默认音高提取；RMVPE+FCPE 粗测，差 &gt;300 音分时 SwiftF0/Pitchy-Sing/PESTO 投票。可选 RMVPE（稳）/ FCPE（快）/ SwiftF0、PESTO、Pitchy-Sing（实验）。</li>

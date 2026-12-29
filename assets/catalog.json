@@ -510,7 +510,7 @@
         {
           "name": "BS-Roformer-Resurrection.ckpt",
           "size": 204510749,
-          "sha256": "",
+          "sha256": "9dbfe5cb572e4ed32a15ec727d7bd06c8d7aba97509e6fda5bc008bb1e0b2dd5",
           "sources": [
             "https://hf-mirror.com/pcunwa/BS-Roformer-Resurrection/resolve/main/BS-Roformer-Resurrection.ckpt",
             "https://huggingface.co/pcunwa/BS-Roformer-Resurrection/resolve/main/BS-Roformer-Resurrection.ckpt"
@@ -519,7 +519,7 @@
         {
           "name": "BS-Roformer-Resurrection-Config.yaml",
           "size": 2633,
-          "sha256": "",
+          "sha256": "79c65b6158c8e9236c9f02247cbb2fb6eb0007c42c47799e9de8e86f474556c6",
           "sources": [
             "https://hf-mirror.com/pcunwa/BS-Roformer-Resurrection/resolve/main/BS-Roformer-Resurrection-Config.yaml",
             "https://huggingface.co/pcunwa/BS-Roformer-Resurrection/resolve/main/BS-Roformer-Resurrection-Config.yaml"
@@ -2993,7 +2993,7 @@
           ]
         }
       ],
-      "desc": "对唱 / 双声部歌曲用：把整条人声轨拆成男声、女声两轨（先用 Kim 分离人声）。自动模式：两轨都有连续唱段才启用，单人歌自动回退老链路。"
+      "desc": "对唱 / 双声部歌曲用：把整条人声轨拆成男声、女声两轨（先用分离模型分出人声）。自动模式：两轨都有连续唱段才启用，单人歌自动回退老链路。"
     }
   ],
   "steps": [
@@ -3052,7 +3052,7 @@
     {
       "id": "recommended",
       "name": "推荐",
-      "note": "质量最好，推荐：Kim 人声分离（Mel-RoFormer）+ becruily 拆主唱 + anvuew 去混响 + 听词；默认轻修（容差10/强度0.2/最大修正30）、不自动移调；换声 25 步；降噪/去齿音默认关；音高提取默认三裁判 F0。",
+      "note": "质量最好，推荐：Resurrection 人声分离（BS-RoFormer Resurrection）+ anvuew 拆主唱（BS-RoFormer，ov2 加速）+ anvuew 去混响 + 听词；默认轻修（容差10/强度0.2/最大修正30）、不自动移调；换声 25 步；降噪/去齿音默认关；音高提取默认三裁判 F0。",
       "use": {
         "separate": "sep-resurrection",
         "karaoke": "kara-anvuew",
