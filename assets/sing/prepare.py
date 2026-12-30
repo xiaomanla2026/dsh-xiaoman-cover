@@ -740,6 +740,17 @@ def validated_chain(cfg: dict) -> list[str]:
         raise SystemExit(str(err))
 
 
+def is_duet_cfg(cfg: dict) -> bool:
+    """2026-12-30：这首歌是不是对唱/拆男女声（歌词对齐要用完整人声，不能只用一声部干声）。"""
+    d = cfg.get("duet") or {}
+    if not isinstance(d, dict):
+        return False
+    mode = str(d.get("mode") or "off").lower()
+    if mode == "off":
+        return False
+    return bool(d.get("checkpoint") or d.get("ckptMale") or d.get("ckptFemale") or d.get("target") or d.get("enabled"))
+
+
 def run_lyrics(cfg: dict, a, dry, orig_sr: int) -> tuple[list, dict]:
     """对齐歌词：找官方 LRC → 核对版本 → 拟合偏移；听不出就退回 ASR 逐行对齐。
 
@@ -876,6 +887,11 @@ def main() -> None:
         src = next((p for p in candidates if p.exists() and not p.name.lower().startswith("mix.")), None)
         if src is None:
             emit(step="lyrics", state="failed", reason="找不到干声或原曲，没法补歌词"); raise SystemExit(1)
+        # 2026-12-30 对唱歌词：词是整首歌的（男女声都唱），要用含两人的完整人声 vocals.wav 听词/对齐；
+        # 只用 lead 干声（女声）只有一半歌词，行首命中率低、还会把歌词行对到错的时间（《因为爱情》）。
+        voc = out / "work" / "vocals.wav"
+        if voc.exists() and (is_duet_cfg(cfg) or ((out / "work" / "female.wav").exists() and (out / "work" / "male.wav").exists())):
+            src = voc
         dry, orig_sr = sf.read(str(src), dtype="float32", always_2d=False)
         if getattr(dry, "ndim", 1) > 1:
             dry = dry.mean(axis=1)

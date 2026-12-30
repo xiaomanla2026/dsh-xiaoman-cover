@@ -1,4 +1,4 @@
-"""Lyrics: search QQ Music and NetEase by title, first verify the words are from the song she sang, then pick the version whose line starts best match this dry vocal, align it to our audio, and compute the start time of every character.
+"""Lyrics: search QQ Music, NetEase and Kugou by title (in that order), first verify the words are from the song she sang, then pick the version whose line starts best match this dry vocal, align it to our audio, and compute the start time of every character.
 
 Rules (all use only this song's dry vocal):
 - Candidates: search by title with bracketed notes removed, take the first 12, drop ones whose title does not match, drop ones without per-line times; drop title lines like "title - artist".
@@ -10,6 +10,7 @@ Rules (all use only this song's dry vocal):
 On any error return empty; learning still completes.
 """
 
+import base64
 import json
 import os
 import re
@@ -53,20 +54,63 @@ def same_name(want: str, got: str) -> bool:
     return bool(a and b) and (a in b or b in a)
 
 
+def _artist_names(artist: str) -> list[str]:
+    """Split multi-singer strings into single names: 「陈奕迅 王菲」「陈奕迅/王菲」「周杰伦、费玉清」「A feat. B」."""
+    t = re.sub(r"\s*(?:feat\.?|ft\.?|with)\s*", " ", artist or "", flags=re.I)
+    return [b for b in (bare(x) for x in re.split(r"[\s/、,，;；&+]+", t)) if b]
+
+
+def _artist_matches(artist: str, cand_artists: list[dict] | None) -> bool:
+    """2026-12-30: 对唱/合唱歌手名匹配。库里对唱的 artist 是「陈奕迅 王菲」，候选歌手的 name 是「陈奕迅/王菲」，
+    旧的整串包含判断永远不成立 → pick 不敢用歌词（《因为爱情》因此无歌词）。现在按单个歌手名匹配，任意一位对上即可。"""
+    names = _artist_names(artist)
+    if not names:
+        return False
+    for a in (cand_artists or []):
+        got = bare(str(a.get("name") or ""))
+        if got and any(n in got for n in names):
+            return True
+    return False
+
+
 def _qq_get(url: str) -> dict:
-    """QQ Music needs a y.qq.com Referer, otherwise it returns empty"""
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://y.qq.com/"})
-    return json.loads(urllib.request.urlopen(req, timeout=10).read())
+    """QQ Music needs a y.qq.com Referer, otherwise it returns empty.
+    2026-12-30: the endpoint returns HTTP 500 intermittently (same query fails then succeeds), retry with backoff."""
+    import time
+    last = None
+    for k in range(3):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://y.qq.com/"})
+            return json.loads(urllib.request.urlopen(req, timeout=10).read())
+        except Exception as err:
+            last = err
+            if k < 2:
+                time.sleep(0.4 * (k + 1))
+    raise last
 
 
 def qq_search(q: str) -> list[dict]:
     """Search songs on QQ Music: return candidates shaped like NetEase's (id / name / artists / source)
 
     NetEase often has only covers or live versions, or no original at all; QQ Music has far more rights and the original is usually the first hit.
-    """
-    url = (f"{QQ_API}/soso/fcgi-bin/client_search_cp?w={urllib.parse.quote(q)}"
-           f"&format=json&n={CANDIDATES}&cr=1&t=0")
-    songs = _qq_get(url).get("data", {}).get("song", {}).get("list") or []
+    2026-12-30: client_search_cp now answers HTTP 500 most of the time (1/5 tries); search_for_qq_cp returns the same fields and
+    stayed 5/5, so use it first and keep client_search_cp as fallback."""
+    w = urllib.parse.quote(q)
+    urls = [
+        f"{QQ_API}/soso/fcgi-bin/search_for_qq_cp?w={w}&format=json&p=1&n={CANDIDATES}",
+        f"{QQ_API}/soso/fcgi-bin/client_search_cp?w={w}&format=json&n={CANDIDATES}&cr=1&t=0",
+    ]
+    songs, last = None, None
+    for u in urls:
+        try:
+            lst = ((_qq_get(u).get("data") or {}).get("song", {}).get("list")) or []
+            if lst:
+                songs = lst
+                break
+        except Exception as err:
+            last = err
+    if songs is None:
+        raise last or RuntimeError("QQ 音乐搜索没有结果")
     return [{"id": s.get("songmid"), "name": s.get("songname") or "",
              "artists": [{"name": a.get("name", "")} for a in (s.get("singer") or [])],
              "source": "qq"}
@@ -93,10 +137,80 @@ def net_lyric(sid: str) -> str:
     return get(f"{API}/song/lyric?id={sid}&lv=1&tv=-1").get("lrc", {}).get("lyric", "")
 
 
+_KG_HDR = "https://www.kugou.com/"
+
+
+def _kg_get(url: str) -> dict:
+    """Kugou JSON GET with a kugou Referer; retries once (intermittent errors)."""
+    import time
+    last = None
+    for k in range(2):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Referer": _KG_HDR})
+            return json.loads(urllib.request.urlopen(req, timeout=10).read())
+        except Exception as err:
+            last = err
+            if k < 1:
+                time.sleep(0.4)
+    raise last
+
+
+def kugou_search(q: str) -> list[dict]:
+    """Search songs on Kugou; the lyric API needs both hash and duration, so pack them into id as 'hash|duration_ms'.
+    The search CDN certificate is wrong on some networks (this PC's SSL hostname mismatch), try https then http."""
+    path = (f"/api/v3/search/song?format=json&keyword={urllib.parse.quote(q)}"
+            f"&page=1&pagesize={CANDIDATES}&showtype=1")
+    data, last = None, None
+    for base in ("https://mobilecdn.kugou.com", "http://mobilecdn.kugou.com"):
+        try:
+            data = _kg_get(base + path)
+            break
+        except Exception as err:
+            last = err
+    if data is None:
+        raise last
+    info = (data.get("data") or {}).get("info") or []
+    out = []
+    for s in info:
+        h = str(s.get("hash") or "")
+        if not h:
+            continue
+        name = re.sub(r"</?em>", "", str(s.get("songname") or ""))
+        sings = re.sub(r"</?em>", "", str(s.get("singername") or ""))
+        out.append({"id": f"{h}|{int(float(s.get('duration') or 0) * 1000)}", "name": name,
+                    "artists": [{"name": x.strip()} for x in re.split(r"[、,/&;]", sings) if x.strip()],
+                    "source": "kugou"})
+    return out
+
+
+def kugou_lyric(cid: str) -> str:
+    """Kugou lyric: hash|duration -> candidate (krcs) -> download fmt=lrc (base64 plain text)."""
+    h, _, dur = str(cid).partition("|")
+    if not h:
+        return ""
+    res = _kg_get(f"https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&hash={urllib.parse.quote(h)}"
+                  f"&duration={urllib.parse.quote(dur or '0')}&lrctxt=1")
+    for c in (res.get("candidates") or [])[:3]:
+        try:
+            j = _kg_get(f"https://lyrics.kugou.com/download?ver=1&client=pc&id={urllib.parse.quote(str(c.get('id') or ''))}"
+                        f"&accesskey={urllib.parse.quote(str(c.get('accesskey') or ''))}&fmt=lrc&charset=utf8")
+            txt = base64.b64decode(j.get("content") or "").decode("utf-8", "replace")
+            if txt.strip():
+                return txt
+        except Exception:
+            continue
+    return ""
+
+
 def lyric_of(report: dict) -> str:
     """Fetch the lyric version indicated by the source in the pick() report; prepare.py's second word-level pass needs it, so do not append QQ ids to NetEase URLs"""
     sid = report.get("id")
-    return qq_lyric(sid) if report.get("source") == "qq" else net_lyric(sid)
+    src = report.get("source")
+    if src == "qq":
+        return qq_lyric(sid)
+    if src == "kugou":
+        return kugou_lyric(sid)
+    return net_lyric(sid)
 
 
 def text_lines(report: dict) -> list[str]:
@@ -122,6 +236,8 @@ _MULTI_SPLIT_RE = re.compile(r"[/／、,，&]")
 _NOTICE_RE = re.compile(r"^\s*(?:未经允许|未经许可|版权所有|违者必究|禁止翻唱|不得翻唱|翻唱请联系|版权归)")
 # 2026-12-23 Batch 51b：「Produced by Max Martin」「Composed by A/B」这类无冒号的英文制作声明也要挡掉（猫伟草反馈《Immortals》《Animals》把 Composed by 当歌词）。
 _CREDIT_BY_RE = re.compile(r"^\s*(?:Composed|Produced|Arranged|Recorded|Mixed|Mastered|Performed|Engineered)\s+by\s+\S", re.I)
+# 2026-12-30：酷狗对唱 LRC 单独用一行标「男：」「女：」「合：」（没有歌词字），不是歌词正文，过滤掉免得行数/起唱对不上
+_ROLE_ONLY_RE = re.compile(r"^(?:男|女|合|合唱|对唱|伴唱|男声|女声|合声|独唱|群唱|男女|男/女)\s*[:：]?$")
 
 
 def is_credit(words: str) -> bool:
@@ -142,12 +258,12 @@ def is_credit(words: str) -> bool:
 
 
 def parse_lrc(text: str) -> list[list]:
-    """[[seconds, line text]], dropping credit lines (lyricist, arranger, ...) and blank lines"""
+    """[[seconds, line text]], dropping credit lines (lyricist, arranger, ...), role-only lines and blank lines"""
     lines = []
     for raw in text.lstrip("\ufeff").splitlines():
         stamps = re.findall(r"\[(\d+):(\d+(?:\.\d+)?)\]", raw)
         words = re.sub(r"\[[^\]]*\]", "", raw).strip()
-        if not stamps or not words or is_credit(words):
+        if not stamps or not words or is_credit(words) or _ROLE_ONLY_RE.match(words):
             continue
         for m, s in stamps:                       # multiple timestamps in front of one line means a repeated section
             lines.append([int(m) * 60 + float(s), words])
@@ -352,14 +468,15 @@ def split_artist_title(title: str) -> tuple[str, str]:
 def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str | None = None) -> tuple[list[dict], dict]:
     """Search, verify, pick, align; return (lyrics, report). heard is the words heard in this song.
 
-    QQ Music first, then NetEase: the same song often has no NetEase license, leaving only covers or no original; QQ Music's first hit is usually the original.
+    Source order: QQ Music first, then NetEase, then Kugou. The first source that has a version whose singer matches
+    and whose words match this song (hit >= 0.3) is used; only when it has nothing usable is the next source tried.
     search / lyric can be replaced with fakes for tests; when given, only that source is used.
     artist is the original singer: when several versions share a title (studio, live, cover) their line counts often differ,
-    and the wrong timeline misplaces the whole lyric, so prefer the original's version whenever it passes MIN_HIT."""
+    and the wrong timeline misplaces the whole lyric, so prefer the plain-title version of the original's."""
     if search or lyric:
         providers = [("net", search or net_search, lyric or net_lyric)]
     else:
-        providers = [("qq", qq_search, qq_lyric), ("net", net_search, net_lyric)]
+        providers = [("qq", qq_search, qq_lyric), ("net", net_search, net_lyric), ("kugou", kugou_search, kugou_lyric)]
     title = (title or "").strip()
     artist = (artist or "").strip() or None
     # 2026-12-20：先剥影视后缀再拆歌手（旧顺序把「玲珑 - 《醉玲珑》电视剧主题曲」在 artist 为空时拆成歌手=玲珑、歌名=主题曲）
@@ -372,23 +489,36 @@ def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str |
     # 2026-12-13: 专辑版源不要 Live/现场版歌词——同名不同版，行数/断句/时长都不一样，对齐只能整体错位
     _LIVE_WORDS = ("live", "现场", "演唱会", "巡演", "concert")
     _want_live = any(w in bare(title) for w in _LIVE_WORDS)
+    _SUFFIX_RE = re.compile(r"[（(\[【《「『]|\s[-－—–]\s")
     if not q:
         return [], {"found": False, "reason": "没有歌名"}
     if not sum(map(len, units(heard))):
         return [], {"found": False, "reason": "人声里听不出词，没法核对是哪一版歌词"}
     named, tried, best, best_own = [], 0, None, None
     weak = None  # 同名歌曲、歌手也对，但 ASR 听写的词覆盖率不够：它的官方行时间可以兜底
+    chosen = None  # 来源优先：第一个有「歌手对得上 + 词对得上 + 起唱命中率够用」版本的源直接采用
     for src, find, words_of in providers:
-        try:
-            # 2026-12-13: QQ 音乐用「歌名 + 歌手」搜（版权曲库更全，命中专辑版的概率高）；网易云仍用歌名
-            _q = (q + ' ' + artist) if (src == 'qq' and artist) else q
-            cands = (find(_q) or [])[:CANDIDATES]
-        except Exception:                        # one source failing does not affect the other
+        # 2026-12-13: QQ 音乐用「歌名 + 歌手」搜（版权曲库更全，命中专辑版的概率高）；网易云/酷狗用歌名
+        # 2026-12-30: QQ 搜索偶发 500 或空结果（带歌手查不到），带歌手失败/空就退回纯歌名再查一次
+        queries = [q + ' ' + artist, q] if (src == 'qq' and artist) else [q]
+        cands = None
+        for _q in queries:
+            try:
+                cands = (find(_q) or [])[:CANDIDATES]
+            except Exception:                    # one source/query failing does not affect the other
+                cands = None
+            if cands:
+                break
+        if not cands:
             continue
+        src_own = None    # 本来源：歌手匹配、词达标、hit 最高
+        src_plain = None  # 本来源：歌手匹配、歌名无后缀注释（原版/专辑版）、hit ≥0.4
+        src_best = None   # 本来源：不看歌手、词达标、hit 最高
         for c in cands:
             if not same_name(title, c.get("name", "")):
                 continue
-            _cname = str(c.get("name") or "").lower()
+            _raw_name = str(c.get("name") or "")
+            _cname = _raw_name.lower()
             if not _want_live and any(w in _cname for w in _LIVE_WORDS):
                 continue
             try:
@@ -407,25 +537,46 @@ def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str |
                     weak = (hit, off, lines, dict(c, source=src), words)
                 continue
             cand = (hit, off, lines, dict(c, source=src), words)
-            if artist and hit >= MIN_HIT and any(bare(artist) and bare(artist) in bare(a.get("name", "")) for a in c.get("artists", [])):
+            own = bool(artist) and _artist_matches(artist, c.get("artists"))
+            plain = own and bare(_raw_name) == q and not _SUFFIX_RE.search(_raw_name)
+            if own and hit >= MIN_HIT:
                 if not best_own or hit > best_own[0]:
                     best_own = cand
+            if own:
+                if not src_own or hit > src_own[0]:
+                    src_own = cand
+                if plain and hit >= 0.4 and (not src_plain or hit > src_plain[0]):
+                    src_plain = cand
+            if not src_best or hit > src_best[0]:
+                src_best = cand
             if not best or hit > best[0]:
                 best = cand
+        # 2026-12-30 来源优先（哥哥定：默认 QQ 音乐 → 网易云 → 酷狗）：
+        # 按顺序取第一个「歌手对得上 + 词对得上 + 起唱命中率 ≥0.3」的源；该源内优先无后缀注释的原版（别选
+        # 「3D环绕版」这类），其次 hit 最高。该源没有可用的（比如 QQ 歌手不对/歌词被拒）才继续试后面的源。
+        if artist:
+            here = src_plain or (src_own if (src_own and src_own[0] >= 0.3) else None)
+        else:
+            here = src_best if (src_best and src_best[0] >= 0.3) else None
+        if here is not None:
+            chosen = here
+            break
     if not tried:
-        return [], {"found": False, "reason": "QQ 音乐和网易云都没有对得上歌名、带时间的歌词"}
-    if not best and weak:
-        best = weak
-    if not best:
-        return [], {"found": False, "reason": f"两边的同名歌词都和她唱的词对不上（最多重合 {round(max(named) * 100)}%）"}
-    if best_own:
-        best = best_own
-    elif artist and best is not None:
-        owns = any(bare(artist) and bare(artist) in bare(a.get("name", "")) for a in best[3].get("artists", []))
-        if not owns:
-            other = "/".join(a.get("name", "") for a in best[3].get("artists", []))
-            return [], {"found": False, "reason": f"同名歌词里只有别的歌手的版本（{other}），没敢贴；要找 {artist} 的"}
-    hit, off, lines, c, words = best
+        return [], {"found": False, "reason": "QQ 音乐、网易云和酷狗都没有对得上歌名、带时间的歌词"}
+    if chosen is None:
+        if not best and weak:
+            best = weak
+        if not best:
+            return [], {"found": False, "reason": f"几个平台的同名歌词都和她唱的词对不上（最多重合 {round(max(named) * 100)}%）"}
+        if best_own:
+            best = best_own
+        elif artist and best is not None:
+            owns = _artist_matches(artist, best[3].get("artists"))
+            if not owns:
+                other = "/".join(a.get("name", "") for a in best[3].get("artists", []))
+                return [], {"found": False, "reason": f"同名歌词里只有别的歌手的版本（{other}），没敢贴；要找 {artist} 的"}
+        chosen = best
+    hit, off, lines, c, words = chosen
     report = {"found": hit >= MIN_HIT, "id": c["id"], "name": c.get("name"),
               "artist": "/".join(a.get("name", "") for a in c.get("artists", [])),
               "source": c.get("source"), "offsetSec": off, "hit": hit, "words": words}

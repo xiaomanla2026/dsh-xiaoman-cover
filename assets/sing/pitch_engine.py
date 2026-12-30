@@ -113,6 +113,108 @@ def repair_deep_dips(f0: np.ndarray, *, min_drop: float = 5.0, min_frames: int =
     return out, fixes
 
 
+def _pyin_probe(y, sr, a, b, pad_frames: int = 35, fmin: float = 65.0, fmax: float = 900.0):
+    """2026-12-30：对 raw 帧区间 [a, b) 在干声上用另一种提取器（pyin）独立复测，
+    返回 (有声帧中位 Hz, 有声帧数, 期望帧数)；没有干声或区间太短返回 (None, 0, 0)。"""
+    import librosa
+    hop = int(round(sr / 100.0))
+    s = max(0, int(round((a - pad_frames) / 100.0 * sr)))
+    e = min(len(y), int(round((b + pad_frames) / 100.0 * sr)))
+    seg = np.asarray(y[s:e], dtype=np.float32)
+    if len(seg) < 2048 + hop:
+        return None, 0, 0
+    f0, _vf, _vp = librosa.pyin(seg, fmin=fmin, fmax=fmax, sr=sr, frame_length=2048, hop_length=hop)
+    ka = max(0, int(round((a / 100.0 * sr - s) / hop)))
+    kb = min(len(f0), int(round((b / 100.0 * sr - s) / hop)))
+    if kb <= ka:
+        return None, 0, 0
+    v = f0[ka:kb]
+    v = v[np.isfinite(v)]
+    return (float(np.median(v)) if len(v) else None), int(len(v)), int(kb - ka)
+
+
+def repair_octave_halves(f0: np.ndarray, *, dry: np.ndarray | None = None, sr: int = 16000,
+                         side_win: int = 30, gap: int = 8, pct: float = 75.0,
+                         min_drop: float = 7.5, max_drop: float = 15.5, neighbor_diff: float = 6.0,
+                         margin: float = 4.5, min_frames: int = 3, max_frames: int = 110,
+                         ratio_lo: float = 1.7, ratio_hi: float = 2.4,
+                         min_voiced_frac: float = 0.5, min_voiced: int = 3):
+    """2026-12-30 防八度误判：对唱/合唱时女声干声里混进男声低八度，F0 提取会把高音（如《因为爱情》
+    2:16 的「爱」A4≈440Hz）误判成半频（A3≈220Hz）。只用上下文规则会把真低音也误抬（实测 205.56–205.80s
+    女声真低音 260Hz、pyin 也 226Hz），所以每段都用另一种提取器 pyin 在干声上独立复测：
+      1) 候选：连续 voiced 段（3–110 帧 ≈0.03–1.1s），两侧各 30 帧、避开近邻 8 帧，取 75 分位音高（抗低段污染），
+         左右相差 ≤6 半音，且该段中位比两侧低 7.5–15.5 半音、抬一个八度后落在上下文 ±4.5 半音内；
+      2) 复核：pyin 在该段 ≥一半帧有声且中位 / 段中位 ∈ [1.7, 2.4]（明确高一倍）→ 判为掉八度，段内 F0 ×2；
+         其余（pyin 说没高、气声/无声、帧数不够）一律不动，记进 skipped 交给 deepDip 等原有修复。
+    返回 (修复后 f0, 修复记录 fixes, 未通过复核的记录 skipped)。"""
+    raw = np.asarray(f0, dtype=np.float64)
+    out = raw.copy()
+    n = len(raw)
+    fixes: list[dict] = []
+    skipped: list[dict] = []
+    if n == 0:
+        return out, fixes, skipped
+    valid = raw > 0
+    midi = np.where(valid, 69.0 + 12.0 * np.log2(np.where(valid, np.maximum(raw, 1e-9), 1.0) / 440.0), np.nan)
+    h = np.full(n, np.nan)
+    for i in range(n):
+        if not valid[i]:
+            continue
+        lw = midi[max(0, i - side_win):max(0, i - gap)]
+        rw = midi[i + gap:min(n, i + gap + side_win)]
+        lw = lw[np.isfinite(lw)]
+        rw = rw[np.isfinite(rw)]
+        if len(lw) < 6 or len(rw) < 6:
+            continue
+        lp = float(np.percentile(lw, pct))
+        rp = float(np.percentile(rw, pct))
+        if abs(lp - rp) > neighbor_diff:
+            continue
+        h[i] = 0.5 * (lp + rp)
+    low = valid & np.isfinite(h) & (h - midi >= min_drop) & (h - midi <= max_drop)
+    i = 0
+    while i < n:
+        if not low[i]:
+            i += 1
+            continue
+        a = i
+        while i < n and low[i]:
+            i += 1
+        b = i
+        if b - a < min_frames or b - a > max_frames:
+            continue
+        seg = raw[a:b]
+        m = float(np.median(midi[a:b]))
+        mhz = float(np.median(seg))
+        hh = float(np.nanmedian(h[a:b]))
+        if abs((m + 12.0) - hh) > margin:
+            continue
+        info = {"a": int(a), "b": int(b), "fromMidi": round(m, 2), "ctxMidi": round(hh, 2),
+                "fromHz": round(mhz, 1), "dropSemitones": round(hh - m, 2)}
+        if dry is None or len(dry) == 0:
+            skipped.append({**info, "why": "没有干声可复测"})
+            continue
+        try:
+            pv, nv, ne = _pyin_probe(dry, sr, a, b)
+        except Exception as err:
+            skipped.append({**info, "why": "pyin 复测失败:" + str(err)[:60]})
+            continue
+        need = max(min_voiced, int(math.ceil(min_voiced_frac * ne)))
+        if pv is None or ne <= 0 or nv < need:
+            skipped.append({**info, "why": f"pyin 有声帧太少 {nv}/{ne}"})
+            continue
+        ratio = pv / max(mhz, 1e-9)
+        info["pyinHz"] = round(pv, 1)
+        info["pyinVoiced"] = nv
+        info["ratio"] = round(ratio, 2)
+        if not (ratio_lo <= ratio <= ratio_hi):
+            skipped.append({**info, "why": f"pyin 不支持升八度（比 {ratio:.2f}）"})
+            continue
+        out[a:b] = seg * 2.0
+        fixes.append({**info, "toMidi": round(m + 12.0, 2)})
+    return out, fixes, skipped
+
+
 def _voice_range_profile() -> dict | None:
     """2026-12-22 Batch 20：按当前声音模型读舒适音域档案（settings.voice → voices/<voice>/voice.json 的 range）。
     不再写死成小满的音域/沙哑表；没有档案的声音模型（用户自己训练/导入的）不自动移调（保持原调）。"""
@@ -151,6 +253,9 @@ _DEFAULT_PARAMS = {
         # 2026-12-22 Batch 20：这两条启发式修复在《伴你月落星沉》把正确的低音段改错（37–39 s 极端下滑被插值成坡、123.8 s 低音被抬 9.85 半音）
         # → 默认关；需要时可由 params.repairs 显式打开。
         "octaveDip": False,
+        # 2026-12-30 防八度误判：短段掉到半频（比上下文低约一个八度）且干声 pyin 复测确认高一倍 → 段内 F0 ×2。
+        # 与 octaveDip 区别：不靠插值猜，用独立提取器复核（真低音/气声不会被误抬），默认开。
+        "octaveHalf": True,
         "quietLow": True,
         "extremeGlide": False,
         "fastRebound": True,
@@ -461,6 +566,19 @@ def cmd_auto(args) -> dict:
     n = raw.size
     overrides = json.loads(Path(args.params).read_text(encoding="utf-8")) if args.params else None
     params = merge_params(overrides)
+    octave_fixes: list[dict] = []
+    octave_skipped: list[dict] = []
+    if params["repairs"].get("octaveHalf", True):
+        dry16 = None
+        if getattr(args, "dry", None) and Path(str(args.dry)).exists():
+            try:
+                import librosa as _librosa
+                dry16, _dsr = _librosa.load(str(args.dry), sr=16000, mono=True)
+            except Exception:
+                dry16 = None
+        raw_f, octave_fixes, octave_skipped = repair_octave_halves(raw, dry=dry16, sr=16000)
+        if len(octave_fixes):
+            raw = raw_f.astype(np.float64)
     deep_fixes: list[dict] = []
     if params["repairs"].get("deepDip", True):
         raw_f, deep_fixes = repair_deep_dips(raw)
@@ -555,6 +673,8 @@ def cmd_auto(args) -> dict:
         "keyTimeline": rep.get("keyTimeline", []),
         "fixes": {
             "deepDip": deep_fixes,
+            "octaveHalf": octave_fixes,
+            "octaveHalfSkipped": octave_skipped,
             "glitch": rep.get("glitchFixes", []),
             "octaveDip": rep.get("octaveDipFixes", []),
             "quietLow": rep.get("quietLowFixes", []),
