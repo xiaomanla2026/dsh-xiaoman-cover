@@ -504,16 +504,17 @@ def convert(cfg: dict, source: Path, out: Path, key: int, f0_path: Path | None =
     return once(source, out, f0_args)
 
 
-def release_engine() -> None:
+def release_engine(stop_f0: bool = False) -> None:
     """Voice for this song is done: ask the bridge to drop the model so the VRAM goes back.
-    Best effort - no bridge, an old bridge, or a timeout must never fail the song."""
+    Best effort - no bridge, an old bridge, or a timeout must never fail the song.
+    2026-12-30: 默认只停换声 engine；f0 服务保留给下一轨修音复用（对唱两轨），只有本地 CREPE 兜底前需要腾显存才停 f0（stop_f0=True → /stop-engine?f0=1）。"""
     base = (os.environ.get("DSH_SING_SVC") or "").rstrip("/")
     if not base:
         return
     root = base[:-len("/convert")] if base.endswith("/convert") else base
     try:
         req = urllib.request.Request(
-            root + "/stop-engine", method="GET",
+            root + ("/stop-engine?f0=1" if stop_f0 else "/stop-engine"), method="GET",
             headers={"x-svc-token": os.environ.get("DSH_SING_SVC_TOKEN") or ""},
         )
         with urllib.request.urlopen(req, timeout=8) as resp:
@@ -567,8 +568,9 @@ def run_pitch_engine_stage(cfg: dict, dry_path: Path, work: Path, raw_f0: Path |
             crepe_path = work / "crepe_hints.npy"
             np.save(dry_f0_path, raw.astype(np.float32))
             # bridge /f0 leaves the DDSP engine process resident; on ROCm it slows local CREPE (239s -> 52s measured)
+            # 2026-12-30: CREPE 兜底前连 f0 服务一起停（腾显存），否则只停 engine、f0 留给下一轨复用
             try:
-                release_engine()
+                release_engine(stop_f0=True)
                 time.sleep(1.0)
             except Exception:
                 pass

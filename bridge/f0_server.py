@@ -142,43 +142,114 @@ class _PitchTracker:
         f0[f0 < self.fmin] = self.fmin
         return f0
 
+    @staticmethod
+    def _judge_segments(active, gap=129, min_len=258):
+        """2026-12-30：把 RMVPE/FCPE 分歧（active）的帧合并成段（间隔 <= gap 帧的并一起、短段补到 min_len），
+        三位裁判只在段上跑，不再每次整首全跑（SwiftF0/Pitchy/PESTO 全曲 ~14s/轨，其实只给分歧帧投票）。
+        段要给足上下文（~1.5s 间隔合并、短段 >=3s），否则 1s 左右的裁剪会让 Pitchy 在段内掉八度（2:16.7 实测）。"""
+        idx = np.flatnonzero(active)
+        if idx.size == 0:
+            return []
+        raw = []
+        a = b = int(idx[0])
+        for i in idx[1:]:
+            i = int(i)
+            if i - b <= gap:
+                b = i
+            else:
+                raw.append((a, b + 1)); a = b = i
+        raw.append((a, b + 1))
+        total = len(active)
+        segs = []
+        for (a, b) in raw:
+            if b - a < min_len:
+                mid = (a + b) // 2
+                a = max(0, mid - min_len // 2); b = a + min_len
+                if b > total:
+                    b = total; a = max(0, b - min_len)
+            if segs and a <= segs[-1][1]:
+                segs[-1] = (segs[-1][0], max(segs[-1][1], b))
+            else:
+                segs.append((a, b))
+        return segs
+
+    def _referee_seg_f0(self, audio, segs, m, run):
+        """在分歧段上跑一位裁判。run(seg) -> (ts_seconds, pitch_hz, voiced)，ts 相对段起点。
+        段两端各带 0.12s 上下文；未覆盖的帧保持 fmin（与原先整首跑时“裁判没听出音高”的语义相同）。"""
+        out = np.full(m, float(self.fmin), dtype=np.float64)
+        n = len(audio)
+        pad_s = 0.25
+        for (a, b) in segs:
+            t0 = max(0.0, a * HOP / SR - pad_s)
+            t1 = min(n / float(SR), b * HOP / SR + pad_s)
+            s0 = int(round(t0 * SR)); s1 = int(round(t1 * SR))
+            seg = audio[s0:s1]
+            if len(seg) < 2048:
+                continue
+            ts, pitch, voiced = run(seg)
+            ts = np.asarray(ts, dtype=np.float64) + (s0 / float(SR))
+            ph = np.asarray(pitch, dtype=np.float64).copy()
+            vo = np.asarray(voiced, dtype=bool) & (ph > 0)
+            ph[~vo] = 0.0
+            if vo.any():
+                ph[~vo] = np.interp(np.where(~vo)[0], np.where(vo)[0], ph[vo])
+            else:
+                ph[:] = self.fmin
+            tgt = (HOP / SR) * np.arange(a, b)
+            out[a:b] = np.interp(tgt, ts, ph)
+        out[out < self.fmin] = self.fmin
+        return out
+
     def extract(self, audio, uv_interp=True, device=None):
         if self.name in ("fcpe", "rmvpe", "crepe", "harvest", "pm"):
             return self.ddsp.extract(audio, uv_interp=uv_interp, device=DEVICE)
         n_frames = int(len(audio) // HOP) + 1
         if self.name == "judge":
+            import time as _time
+            _t0 = _time.perf_counter()
             r = np.asarray(self.rm.extract(audio, uv_interp=True, device=DEVICE), dtype=np.float64)
+            _t1 = _time.perf_counter()
             c = np.asarray(self.fc.extract(audio, uv_interp=True, device=DEVICE), dtype=np.float64)
-            res = self.model.detect(audio, SR, fmin=self.fmin, fmax=self.fmax)
-            voiced = (res.confidence >= 0.5) & (res.pitch_hz > 0)
-            s = np.asarray(self._grid(res.timestamps, res.pitch_hz, voiced, n_frames), dtype=np.float64)
-            m = min(n_frames, len(r), len(c), len(s))
-            r = np.maximum(r[:m], 1.0); c = np.maximum(c[:m], 1.0); s = np.maximum(s[:m], 1.0)
+            _t2 = _time.perf_counter()
+            m = min(n_frames, len(r), len(c))
+            r = np.maximum(r[:m], 1.0); c = np.maximum(c[:m], 1.0)
             diff = np.abs(np.log2(r / c)) * 1200.0
             active = diff > 300.0
-            votes = (np.abs(np.log2(s / c)) < np.abs(np.log2(s / r))).astype(np.int8)
-            n_voters = 1
-            if getattr(self, "pitchy", None) is not None:
-                x16 = librosa.resample(audio, orig_sr=SR, target_sr=16000).astype(np.float32)
-                py_raw, py_voiced, _py_conf = self.pitchy(x16)
-                py_ts = np.arange(len(py_raw)) * 0.01
-                p = np.asarray(self._grid(py_ts, py_raw, py_voiced, n_frames), dtype=np.float64)
-                p = np.maximum(p[:m], 1.0)
-                votes += (np.abs(np.log2(p / c)) < np.abs(np.log2(p / r))).astype(np.int8)
+            segs = self._judge_segments(active)
+            _t3 = _time.perf_counter()
+            votes = np.zeros(m, dtype=np.int32)
+            n_voters = 0
+            if segs:
+                def _swift(seg):
+                    res = self.model.detect(seg, SR, fmin=self.fmin, fmax=self.fmax)
+                    return np.asarray(res.timestamps), np.asarray(res.pitch_hz), (np.asarray(res.confidence) >= 0.5) & (np.asarray(res.pitch_hz) > 0)
+                s = np.maximum(self._referee_seg_f0(audio, segs, m, _swift), 1.0)
+                votes += (np.abs(np.log2(s / c)) < np.abs(np.log2(s / r))).astype(np.int32)
                 n_voters += 1
-            if getattr(self, "pesto", None) is not None:
-                try:
-                    ts_p, preds_p, conf_p, _ = self.pesto.predict(torch.from_numpy(np.ascontiguousarray(audio, dtype=np.float32)), SR, step_size=10.0)
-                    ts_p = np.asarray(ts_p.cpu()); preds_p = np.asarray(preds_p.cpu()); conf_p = np.asarray(conf_p.cpu())
-                    if ts_p.size and float(np.max(ts_p)) > len(audio) / float(SR) * 2:
-                        ts_p = ts_p / 1000.0
-                    pv = np.asarray(self._grid(ts_p, preds_p, conf_p >= 0.5, n_frames), dtype=np.float64)
-                    pv = np.maximum(pv[:m], 1.0)
-                    votes += (np.abs(np.log2(pv / c)) < np.abs(np.log2(pv / r))).astype(np.int8)
+                if getattr(self, "pitchy", None) is not None:
+                    def _py(seg):
+                        x16 = librosa.resample(seg, orig_sr=SR, target_sr=16000).astype(np.float32)
+                        py_raw, py_voiced, _py_conf = self.pitchy(x16)
+                        return np.arange(len(py_raw)) * 0.01, py_raw, py_voiced
+                    p = np.maximum(self._referee_seg_f0(audio, segs, m, _py), 1.0)
+                    votes += (np.abs(np.log2(p / c)) < np.abs(np.log2(p / r))).astype(np.int32)
                     n_voters += 1
-                except Exception as _e:
-                    print("[f0-server] pesto referee skipped: " + str(_e), flush=True)
-            choose_c = active & (votes.astype(np.int32) * 2 > n_voters)
+                if getattr(self, "pesto", None) is not None:
+                    try:
+                        def _pesto(seg):
+                            ts_p, preds_p, conf_p, _ = self.pesto.predict(torch.from_numpy(np.ascontiguousarray(seg, dtype=np.float32)), SR, step_size=10.0)
+                            ts_p = np.asarray(ts_p.cpu()); preds_p = np.asarray(preds_p.cpu()); conf_p = np.asarray(conf_p.cpu())
+                            if ts_p.size and float(np.max(ts_p)) > len(seg) / float(SR) * 2:
+                                ts_p = ts_p / 1000.0
+                            return ts_p, preds_p, conf_p >= 0.5
+                        pv = np.maximum(self._referee_seg_f0(audio, segs, m, _pesto), 1.0)
+                        votes += (np.abs(np.log2(pv / c)) < np.abs(np.log2(pv / r))).astype(np.int32)
+                        n_voters += 1
+                    except Exception as _e:
+                        print("[f0-server] pesto referee skipped: " + str(_e), flush=True)
+            _t4 = _time.perf_counter()
+            print("[f0-judge] rm=" + format(_t1 - _t0, ".2f") + "s fc=" + format(_t2 - _t1, ".2f") + "s prep=" + format(_t3 - _t2, ".2f") + "s referees=" + format(_t4 - _t3, ".2f") + "s active=" + str(int(active.sum())) + "/" + str(m) + " segs=" + str(len(segs)), flush=True)
+            choose_c = active & (votes * 2 > n_voters)
             out = np.where(choose_c, c, r).astype(np.float32)
             if len(out) < n_frames:
                 out = np.pad(out, (0, n_frames - len(out)), mode="edge")

@@ -31,7 +31,7 @@ const ENGINE = 'http://127.0.0.1:6844';
 const F0 = `http://127.0.0.1:${F0_PORT}`;
 /** 闲置多久就把引擎停掉（释放显存）。 */
 const IDLE_MS = Number(process.env.SVC_IDLE_MS || 10 * 60 * 1000);   // 空闲这么久就把引擎退掉、把显存还回去（下次换声再花十几秒加载）
-const F0_IDLE_MS = Number(process.env.SVC_F0_IDLE_MS || 60 * 1000);
+const F0_IDLE_MS = Number(process.env.SVC_F0_IDLE_MS || 5 * 60 * 1000); // 2026-12-30: 5 分钟（原 60s）：对唱两轨复用同一个热 f0 进程
 /** 引擎首次加载模型的等待上限。 */
 const LOAD_WAIT_MS = Number(process.env.SVC_LOAD_WAIT_MS || 240000);
 
@@ -399,8 +399,9 @@ const server = createServer(async (req, res) => {
   }
 
   if ((req.method === 'GET' || req.method === 'POST') && url === '/stop-engine') {
+    // 2026-12-30：默认只停换声 engine；f0 服务留给同一首歌下一轨修音复用（?f0=1 才连 f0 一起停，本地 CREPE 兜底前用）
     await enqueue(() => stopEngine('stopped by request'));
-    await enqueue(() => stopF0('stopped by request'));
+    if (String(req.url || '').includes('f0=1')) await enqueue(() => stopF0('stopped by request'));
     return json(200, { ok: true });
   }
 
