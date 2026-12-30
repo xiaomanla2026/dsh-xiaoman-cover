@@ -244,6 +244,26 @@ def _acc_sig(d: Path, hm: float, am: float) -> str:
     return hashlib.md5(raw.encode("utf-8")).hexdigest()[:10]
 
 
+def _duet_back(d: Path, bs: int) -> np.ndarray | None:
+    """2026-12-30：对唱「两个声部都换」（recipe.duet.target == both）时，修音页重唱要混回第二轨（男声）换声。
+    之前 save 只重渲染第一轨（女声）+ 伴奏，重唱后男声整轨消失（第二轨 duet2/cover.wav 不进混音）。"""
+    try:
+        rc = json.loads((d.parent / "recipe.json").read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    dj = rc.get("duet") if isinstance(rc.get("duet"), dict) else {}
+    if str(dj.get("mode") or "off").lower() == "off" or str(dj.get("target") or "").lower() != "both":
+        return None
+    cv2 = d.parent / "work" / "duet2" / "cover.wav"
+    if not cv2.exists():
+        return None
+    y = load44(cv2)
+    if bs:
+        from pedalboard import Pedalboard, PitchShift  # noqa: E402
+        y = Pedalboard([PitchShift(semitones=bs)])(y.T, P.SR).T
+    return y.astype(np.float32)
+
+
 def _get_acc(d: Path, bs: int, key: int) -> np.ndarray:
     # same mix levels as prepare.mix_song (recipe.json harmonyMix/accompanimentMix; 2026-12-23 默认与学歌一致 0.4 / 0.8)
     hm, am = 0.4, 0.8
@@ -384,7 +404,19 @@ def save(d: Path, cfg_path: str, f0: np.ndarray, key: int) -> dict:
         sf.write(cover, voc, sr, subtype="PCM_16")
         _postfx(cover, cfg, work)  # Batch 17：降噪/去齿音/增强（同学歌成品），再混音
         acc = work / "acc.wav"
-        sf.write(acc, np.clip(_get_acc(d, P.backing_shift(int(key)), key), -1, 1), P.SR, subtype="PCM_16")
+        _bs = P.backing_shift(int(key))
+        _duet = _duet_back(d, _bs)
+        if _duet is not None:
+            # 2026-12-30：对唱「两个声部都换」重唱带上第二轨（男声）换声；学歌混音 duet_on = 第一轨 + 伴奏×0.9 + 第二轨×1.0
+            _inst = load44(d / "inst.mp3") * 0.9
+            if _bs:
+                from pedalboard import Pedalboard, PitchShift  # noqa: E402
+                _inst = Pedalboard([PitchShift(semitones=_bs)])(_inst.T, P.SR).T
+            _n = max(len(_inst), len(_duet))
+            _acc = np.pad(_inst, ((0, _n - len(_inst)), (0, 0))) + np.pad(_duet, ((0, _n - len(_duet)), (0, 0)))
+            sf.write(acc, np.clip(_acc, -1, 1), P.SR, subtype="PCM_16")
+        else:
+            sf.write(acc, np.clip(_get_acc(d, _bs, key), -1, 1), P.SR, subtype="PCM_16")
         song_p = song_dir / "song.json"
         song_meta = json.loads(song_p.read_text(encoding="utf-8")) if song_p.exists() else {}
         mix_name = str(song_meta.get("audio") or "mix.mp3")
