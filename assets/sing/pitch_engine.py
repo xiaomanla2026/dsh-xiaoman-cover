@@ -46,26 +46,42 @@ def _hoarse_arr(midi: np.ndarray) -> np.ndarray:
 
 
 def repair_deep_dips(f0: np.ndarray, *, min_drop: float = 5.0, min_frames: int = 6, max_frames: int = 45,
-                     max_side_diff: float = 4.0, side_win: int = 30, gap: int = 6) -> tuple[np.ndarray, list[dict]]:
+                     max_side_diff: float = 4.0, side_win: int = 30, gap: int = 6,
+                     dry: np.ndarray | None = None, sr: int = 16000, max_weak_rms: float = 0.08) -> tuple[np.ndarray, list[dict]]:
     """2026-12-22 Batch 25：短促深滑坑修复。只处理孤立、短促（0.06–0.45 s）、比两侧紧邻音高低 ≥5 半音、随后回到原音高附近
     （两侧中位差 ≤4 半音）的 U 型坑：用两侧音高的线性坡填平。不碰长低音/收尾下滑/真实转调（两侧差大）。
     例：《爱就爱》281.15–281.38 s（「部」尾→「我」起）从 midi 65 掉到 56.9 再回 68.5，old rules 都没抓到。"""
     raw = np.asarray(f0, dtype=np.float64)
     out = raw.copy()
     n = len(raw)
+    dry_rms = None
+    if dry is not None:
+        hop = max(1, int(round(sr / 100.0)))
+        y = np.asarray(dry, dtype=np.float32)
+        rr = np.zeros(n, dtype=np.float64)
+        for k in range(n):
+            c = k * hop
+            seg = y[max(0, c - hop):min(len(y), c + hop)]
+            if seg.size:
+                rr[k] = float(np.sqrt(np.mean(seg.astype(np.float64) ** 2)))
+        dry_rms = rr
     valid = raw > 0
     midi = np.where(valid, 69.0 + 12.0 * np.log2(np.where(valid, raw, 1.0) / 440.0), np.nan)
     low = np.zeros(n, dtype=bool)
+    done = np.zeros(n, dtype=bool)
     for i in range(n):
         if not valid[i]:
             continue
-        lw = midi[max(0, i - side_win):max(0, i - 1)]
-        rw = midi[i + 2:i + 2 + side_win]
+        # 2026-12-30：「我」字尾这类 U 型深坑（392→236→392 Hz，坑长 0.3 s）用 ±0.3 s 的中位会被坑本身污染
+        # （左窗一半落在坑里 → 左中位跟着变低 → 判不出 low）。逐帧判定改用 ±0.6 s 宽窗的 65 分位（代表窗内非坑的基线音高），
+        # 只要求比左右基线都低 >= min_drop；「两侧音高一致（不是真转调/收尾下滑）」仍由段级的 ±0.3 s 中位且差 <=4 半音把关。
+        lw = midi[max(0, i - side_win * 2):i]
+        rw = midi[i + 1:i + 1 + side_win * 2]
         lw = lw[np.isfinite(lw)]; rw = rw[np.isfinite(rw)]
-        if len(lw) < 6 or len(rw) < 6:
+        if len(lw) < 12 or len(rw) < 12:
             continue
-        lm = float(np.median(lw)); rm = float(np.median(rw))
-        if abs(lm - rm) <= max_side_diff and midi[i] < min(lm, rm) - min_drop:
+        lm = float(np.percentile(lw, 65)); rm = float(np.percentile(rw, 65))
+        if midi[i] < min(lm, rm) - min_drop:
             low[i] = True
     fixes = []
     i = 0
@@ -74,9 +90,24 @@ def repair_deep_dips(f0: np.ndarray, *, min_drop: float = 5.0, min_frames: int =
             i += 1
             continue
         a = i
-        while i < n and (low[i] or (i + 1 < n and low[i + 1])):
-            i += 1
-        b = i - 1
+        b = i
+        j = i + 1
+        while j < n:
+            if low[j]:
+                b = j
+                j += 1
+                continue
+            # 2026-12-30：两截 low 中间隔了几帧「回升中间值」时合并成一段（gap 帧内），一次性填平；
+            # 否则 206.56–206.62 与 206.69–206.80 会被拆成两截分别修，中间留下 348 Hz 的小凹。
+            k = j
+            while k < n and not low[k] and (k - j) < gap:
+                k += 1
+            if k < n and low[k] and (k - a + 1) <= max_frames:
+                b = k
+                j = k + 1
+            else:
+                break
+        i = b + 1
         if not (min_frames <= (b - a + 1) <= max_frames):
             continue
         lw = midi[max(0, a - side_win):a]; lw = lw[np.isfinite(lw)]
@@ -89,9 +120,9 @@ def repair_deep_dips(f0: np.ndarray, *, min_drop: float = 5.0, min_frames: int =
         # 2026-12-22 Batch 26：把区间向两侧扩展到「回到基线（min(lm,rm)−1 半音）」为止——下掉段与回升段都要包进来，
         # 否则回升段（如《爱就爱》281.34–281.38 s raw 60–63）留在外面，修音后 plan 仍是 W 形（降-升-再降-再升）。
         floor_m = min(lm, rm) - 1.0
-        while a > 0 and valid[a - 1] and midi[a - 1] < floor_m and (b - a + 2) <= max_frames:
+        while a > 0 and valid[a - 1] and not done[a - 1] and midi[a - 1] < floor_m and (b - a + 2) <= max_frames:
             a -= 1
-        while b + 1 < n and valid[b + 1] and midi[b + 1] < floor_m and (b - a + 2) <= max_frames:
+        while b + 1 < n and valid[b + 1] and not done[b + 1] and midi[b + 1] < floor_m and (b - a + 2) <= max_frames:
             b += 1
         lw = midi[max(0, a - side_win):a]; lw = lw[np.isfinite(lw)]
         rw = midi[b + 1:b + 1 + side_win]; rw = rw[np.isfinite(rw)]
@@ -101,9 +132,17 @@ def repair_deep_dips(f0: np.ndarray, *, min_drop: float = 5.0, min_frames: int =
         lowm = float(np.nanmin(midi[a:b + 1])); drop = min(lm, rm) - lowm
         if abs(lm - rm) > max_side_diff or drop < min_drop:
             continue
+        if dry_rms is not None:
+            # 2026-12-30：只修「弱音/气声里的假坑」。干声能量充足的真低音（如 126.88–127.19 s 处 294 Hz 的短低音）
+            # 是真唱，不能填平 → 段内干声中位 RMS 超过阈值就跳过。
+            ev = dry_rms[a:b + 1]
+            if ev.size and float(np.median(ev)) > max_weak_rms:
+                continue
         lh = 440.0 * 2.0 ** ((lm - 69.0) / 12.0); rh = 440.0 * 2.0 ** ((rm - 69.0) / 12.0)
         seg = np.linspace(lh, rh, b - a + 1)
         out[a:b + 1] = seg
+        low[a:b + 1] = False  # 2026-12-30：同一段不要被后续帧的 low 判定二次修补（之前 206.55–206.80 被修了两遍）
+        done[a:b + 1] = True
         for k in range(min(3, (b - a) // 4)):
             w = (k + 1) / 4.0
             if raw[a + k] > 0: out[a + k] = raw[a + k] * (1 - w) + seg[k] * w
@@ -568,20 +607,20 @@ def cmd_auto(args) -> dict:
     params = merge_params(overrides)
     octave_fixes: list[dict] = []
     octave_skipped: list[dict] = []
+    dry16 = None
+    if getattr(args, "dry", None) and Path(str(args.dry)).exists():
+        try:
+            import librosa as _librosa
+            dry16, _dsr = _librosa.load(str(args.dry), sr=16000, mono=True)
+        except Exception:
+            dry16 = None
     if params["repairs"].get("octaveHalf", True):
-        dry16 = None
-        if getattr(args, "dry", None) and Path(str(args.dry)).exists():
-            try:
-                import librosa as _librosa
-                dry16, _dsr = _librosa.load(str(args.dry), sr=16000, mono=True)
-            except Exception:
-                dry16 = None
         raw_f, octave_fixes, octave_skipped = repair_octave_halves(raw, dry=dry16, sr=16000)
         if len(octave_fixes):
             raw = raw_f.astype(np.float64)
     deep_fixes: list[dict] = []
     if params["repairs"].get("deepDip", True):
-        raw_f, deep_fixes = repair_deep_dips(raw)
+        raw_f, deep_fixes = repair_deep_dips(raw, dry=dry16, sr=16000)
         if len(deep_fixes):
             raw = raw_f.astype(np.float64)
     energy = None
