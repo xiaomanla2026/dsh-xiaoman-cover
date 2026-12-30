@@ -223,7 +223,7 @@ def _audio(data):
     return a.astype(np.float32), int(sr)
 
 
-def _convert(raw, raw_sr, key, speed_up, f0_b64, infer_step: int = 0):
+def _convert(raw, raw_sr, key, speed_up, f0_b64, infer_step: int = 0, method: str = "", t_start: str = ""):
     audio, sr = _audio(raw)
     if raw_sr <= 0:
         raw_sr = sr
@@ -251,11 +251,23 @@ def _convert(raw, raw_sr, key, speed_up, f0_b64, infer_step: int = 0):
     step = int(args.infer.infer_step) or max(1, int(round(1000.0 / max(1, speed_up))))
     if infer_step and int(infer_step) > 0:
         step = int(infer_step)
+    # 2026-12-30: optional inference sampler override from the bridge (method euler/rk4, t_start 0-1); auto/empty → config defaults
+    _m = str(method or "").strip().lower()
+    sampler = _m if _m in ("euler", "rk4") else args.infer.method
+    _ts_s = str(t_start or "").strip().lower()
+    if _ts_s in ("", "auto"):
+        _ts = float(args.model.t_start) if getattr(args.model, "t_start", None) is not None else 0.0
+    else:
+        try:
+            _ts = float(_ts_s)
+        except (TypeError, ValueError):
+            _ts = float(args.model.t_start) if getattr(args.model, "t_start", None) is not None else 0.0
+        _ts = min(1.0, max(0.0, _ts))
     with torch.no_grad():
         aug = torch.from_numpy(np.array([[0.0]])).float().to(DEVICE)
         out = model(units, f0_t, volume, spk_id=torch.LongTensor(np.array([[1]])).to(DEVICE),
                     aug_shift=aug, vocoder=vocoder, infer=True, return_wav=True, use_tqdm=False,
-                    infer_step=step, method=args.infer.method, t_start=args.model.t_start)
+                    infer_step=step, method=sampler, t_start=_ts)
         out = out * mask_t
     wav = out.squeeze().cpu().numpy().astype(np.float32)
     if int(raw_sr) != int(SR):
@@ -295,12 +307,12 @@ async def convert(sample: UploadFile = File(...), sampleRate: str = Form("0"),
                   fPitchChange: str = Form("0"), sample_interval: str = Form("10"),
                   f0: str = Form(""), sample_method: str = Form("None"),
                   skip_steps: str = Form("0"), sSpeakId: str = Form("0"),
-                  inferStep: str = Form("0")):
+                  inferStep: str = Form("0"), method: str = Form(""), tStart: str = Form("")):
     raw = await sample.read()
     try:
         wav = await run_in_threadpool(_convert, raw, int(float(sampleRate or 0)),
                                       float(fPitchChange or 0), int(float(sample_interval or 10)), f0 or "",
-                                      int(float(inferStep or 0)))
+                                      int(float(inferStep or 0)), method, tStart)
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     return Response(content=wav, media_type="audio/wav",

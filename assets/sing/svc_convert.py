@@ -25,6 +25,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--input", required=True); ap.add_argument("--output", required=True)
 ap.add_argument("--key", type=int, default=0)
 ap.add_argument("--step", type=int, default=0)
+ap.add_argument("--method", default="auto", help="reflow sampler: auto/euler/rk4 (auto = engine config default)")
+ap.add_argument("--t-start", dest="t_start", default="auto", help="reflow t_start 0-1 or auto (auto = engine config default)")
 ap.add_argument("--f0", default="", help="optional .npy target F0 plan (10ms frames, Hz, 0=unvoiced) computed by auto_pitch/pitch page")
 args = ap.parse_args()
 
@@ -66,9 +68,23 @@ if args.f0:
         sys.stderr.write("外部 F0 计划读取失败，改用桥自提 F0：" + str(exc)[:200] + "\n")
 
 # The bridge expects fields file / pitch (see bridge/server.mjs /convert), not Applio's sample/fPitchChange
+# 2026-12-30: optional inference sampler overrides (method / tStart); omitted when auto → engine config defaults
+_opt_fields = {}
+_m = str(getattr(args, "method", "") or "").strip().lower()
+if _m in ("euler", "rk4"):
+    _opt_fields["method"] = _m
+_ts_raw = str(getattr(args, "t_start", "") or "").strip().lower()
+if _ts_raw not in ("", "auto"):
+    try:
+        _ts = float(_ts_raw)
+        if 0.0 <= _ts <= 1.0:
+            _opt_fields["tStart"] = _ts_raw
+    except (TypeError, ValueError):
+        pass
+
 engine = "dsvc"
 try:
-    audio = post_multipart(SVC, {"pitch": str(int(args.key)), **({"inferStep": str(args.step)} if getattr(args, "step", 0) else {}), **f0_fields}, "file", "input.wav", raw)
+    audio = post_multipart(SVC, {"pitch": str(int(args.key)), **({"inferStep": str(args.step)} if getattr(args, "step", 0) else {}), **f0_fields, **_opt_fields}, "file", "input.wav", raw)
 except Exception as exc:  # Bridge down / timeout / 5xx: degrade to no voice conversion
     # 5xx 时 urllib 只给一句 "HTTP Error 500"，真正原因在响应体里（桥返回 {"error": "..."}）
     detail = ""

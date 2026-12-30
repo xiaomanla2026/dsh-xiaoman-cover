@@ -51,7 +51,7 @@ class TestStepsSchema(unittest.TestCase):
         expect = {
             "load": {"maxSec"},
             "pitch": {"toleranceCents", "strength", "maxCorrectionCents", "preserveVibrato"},
-            "convert": {"step", "chunkSec"},
+            "convert": {"step", "chunkSec", "method", "tStart"},
             "mix": {"harmonyMix", "accompanimentMix"},
             "denoise": {"nf"},
             "deess": {"intensity"},
@@ -76,6 +76,8 @@ class TestStepsSchema(unittest.TestCase):
         self.assertEqual(d("loudnorm", "TP"), -1.5)
         self.assertEqual(d("loudnorm", "LRA"), 11)
         self.assertEqual(d("load", "maxSec"), 600)
+        self.assertEqual(d("convert", "method"), "auto")
+        self.assertEqual(d("convert", "tStart"), "auto")
 
 
 class TestStepParamsValidation(unittest.TestCase):
@@ -123,7 +125,7 @@ class TestStepParamsValidation(unittest.TestCase):
         cfg = {"steps": [
             {"id": "load", "params": {"maxSec": 300}},
             {"id": "pitch", "params": {"toleranceCents": 20, "strength": 0.5, "maxCorrectionCents": 80, "preserveVibrato": False}},
-            {"id": "convert", "params": {"step": 30, "chunkSec": 0}},
+            {"id": "convert", "params": {"step": 30, "chunkSec": 0, "method": "rk4", "tStart": "0.4"}},
             {"id": "mix", "params": {"harmonyMix": 0.3, "accompanimentMix": 0.7}},
             {"id": "denoise", "params": {"nf": -35}},
             {"id": "deess", "params": {"intensity": 0.8}},
@@ -138,6 +140,8 @@ class TestStepParamsValidation(unittest.TestCase):
         })
         self.assertEqual(cfg["svc"]["step"], 30)
         self.assertEqual(cfg["svc"]["chunkSec"], 0)
+        self.assertEqual(cfg["svc"]["method"], "rk4")
+        self.assertEqual(cfg["svc"]["tStart"], "0.4")
         self.assertEqual(cfg["harmonyMix"], 0.3)
         self.assertEqual(cfg["accompanimentMix"], 0.7)
         self.assertEqual(cfg["denoiseNf"], -35)

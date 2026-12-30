@@ -176,7 +176,7 @@ def apply_step_params_to_cfg(cfg: dict, params_by_step: dict[str, dict]) -> None
 
     与 assets/steps.json 的 params 一一对应：
     load.maxSec → maxSec；pitch.* → pitchParams.tuning.*；
-    convert.step/chunkSec → svc.step/chunkSec；mix.* → harmonyMix/accompanimentMix；
+    convert.step/chunkSec/method/tStart → svc.*；mix.* → harmonyMix/accompanimentMix；
     denoise.nf → denoiseNf；deess.intensity → deessIntensity；
     enhance.* → enhanceParams.*；loudnorm.* → loudnormParams.*。
     """
@@ -184,12 +184,11 @@ def apply_step_params_to_cfg(cfg: dict, params_by_step: dict[str, dict]) -> None
     if "maxSec" in load:
         cfg["maxSec"] = load["maxSec"]
     cv = params_by_step.get("convert") or {}
-    if "step" in cv or "chunkSec" in cv:
+    if any(k in cv for k in ("step", "chunkSec", "method", "tStart")):
         svc = dict(cfg.get("svc") or {})
-        if "step" in cv:
-            svc["step"] = cv["step"]
-        if "chunkSec" in cv:
-            svc["chunkSec"] = cv["chunkSec"]
+        for _k in ("step", "chunkSec", "method", "tStart"):
+            if _k in cv:
+                svc[_k] = cv[_k]
         cfg["svc"] = svc
     mix = params_by_step.get("mix") or {}
     if "harmonyMix" in mix:

@@ -298,7 +298,7 @@ function enginePost(fields, fileField, filename, payload, timeoutMs = 900000) {
   });
 }
 
-async function convert(buf, key, f0, step = 0) {
+async function convert(buf, key, f0, step = 0, method = '', tStart = '') {
   await ensureEngine();
   lastUsed = Date.now();
   const fd = new FormData();
@@ -310,10 +310,14 @@ async function convert(buf, key, f0, step = 0) {
   fd.append('fPitchChange', String(key || 0));
   fd.append('sSpeakId', '0');
   if (step) fd.append('inferStep', String(step));
+  if (method === 'euler' || method === 'rk4') fd.append('method', method);
+  if (tStart !== '' && Number.isFinite(Number(tStart)) && Number(tStart) >= 0 && Number(tStart) <= 1) fd.append('tStart', String(Number(tStart)));
   fd.append('sample', new Blob([buf], { type: 'audio/wav' }), 'in.wav');
 const fields = { sampleRate: '44100', sample_method: 'None', sample_interval: '10', skip_steps: '0', fPitchChange: String(key || 0), sSpeakId: '0' };
   if (f0) fields.f0 = String(f0);
   if (step) fields.inferStep = String(step);
+  if (method === 'euler' || method === 'rk4') fields.method = method;
+  if (tStart !== '' && Number.isFinite(Number(tStart)) && Number(tStart) >= 0 && Number(tStart) <= 1) fields.tStart = String(Number(tStart));
   return enginePost(fields, 'sample', 'in.wav', buf);
 }
 
@@ -489,9 +493,12 @@ const server = createServer(async (req, res) => {
       if (!file || !file.data.length) return json(400, { error: '没收到 file 字段' });
       const pitch = Number((parts.find((p) => p.name === 'pitch') || {}).data?.toString() || 0) || 0;
       const step = Number((parts.find((p) => p.name === 'inferStep') || {}).data?.toString() || 0) || 0;
+      const method = String((parts.find((p) => p.name === 'method') || {}).data?.toString() || '').trim().toLowerCase();
+      const tStartRaw = String((parts.find((p) => p.name === 'tStart') || {}).data?.toString() || '').trim();
+      const tStart = (tStartRaw !== '' && Number.isFinite(Number(tStartRaw)) && Number(tStartRaw) >= 0 && Number(tStartRaw) <= 1) ? tStartRaw : '';
       const f0 = (parts.find((p) => p.name === 'f0') || {}).data?.toString() || '';
       log('convert in bytes=' + file.data.length + ' pitch=' + pitch + ' f0=' + (f0 ? f0.length : 0) + ' warm=' + engineReady);
-      const audio = await enqueue(() => convert(file.data, pitch, f0, step));
+      const audio = await enqueue(() => convert(file.data, pitch, f0, step, method, tStart));
       lastError = null;
       log('convert ok bytes=' + audio.length + ' ms=' + (Date.now() - started));
       res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': audio.length });

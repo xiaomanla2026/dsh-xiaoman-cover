@@ -383,6 +383,18 @@ def convert(cfg: dict, source: Path, out: Path, key: int, f0_path: Path | None =
     base = [enginePython(cfg), str(Path(__file__).with_name("svc_convert.py")), "--key", str(key)]
     if step > 0:
         base += ["--step", str(step)]
+    # 2026-12-30: 推理采样器 method（euler/rk4）与起点 t_start（0–1）——没设/auto 时用引擎配置默认（euler / 0.0）
+    _m = str(svc.get("method") or "").strip().lower()
+    if _m in ("euler", "rk4"):
+        base += ["--method", _m]
+    _ts_raw = str(svc.get("tStart") if svc.get("tStart") is not None else "").strip().lower()
+    if _ts_raw not in ("", "auto"):
+        try:
+            _ts = float(_ts_raw)
+            if 0.0 <= _ts <= 1.0:
+                base += ["--t-start", ("%.4f" % _ts).rstrip("0").rstrip(".") or "0"]
+        except (TypeError, ValueError):
+            pass
     f0_args = ["--f0", str(f0_path)] if (f0_path and Path(f0_path).exists()) else []
 
     def fit_rate(dst: Path, want: int) -> None:

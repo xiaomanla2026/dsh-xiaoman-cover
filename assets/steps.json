@@ -268,6 +268,60 @@
           "unit": "秒",
           "inherit": true,
           "desc": "0 = 整首一次换声；显存小的卡会自动分段"
+        },
+        {
+          "key": "method",
+          "label": "采样方法",
+          "type": "select",
+          "default": "auto",
+          "options": [
+            {
+              "value": "auto",
+              "label": "自动（跟随引擎默认）"
+            },
+            {
+              "value": "euler",
+              "label": "euler（快，默认）"
+            },
+            {
+              "value": "rk4",
+              "label": "rk4（更细，更慢）"
+            }
+          ],
+          "desc": "换声时 ReFlow 的采样器：自动 = 用引擎默认（euler）；euler 快、rk4 更细但慢"
+        },
+        {
+          "key": "tStart",
+          "label": "采样起点 t_start",
+          "type": "select",
+          "default": "auto",
+          "options": [
+            {
+              "value": "auto",
+              "label": "自动（跟随引擎默认 0.0）"
+            },
+            {
+              "value": "0",
+              "label": "0.0（默认）"
+            },
+            {
+              "value": "0.2",
+              "label": "0.2"
+            },
+            {
+              "value": "0.4",
+              "label": "0.4"
+            },
+            {
+              "value": "0.6",
+              "label": "0.6"
+            },
+            {
+              "value": "0.8",
+              "label": "0.8"
+            }
+          ],
+          "desc": "ReFlow 起点时间（0–1）：0 = 从纯噪声开始；往上更稳但可塑性变低，一般保持自动"
         }
       ]
     },

@@ -146,6 +146,18 @@ def render(cfg: dict, y16: np.ndarray, plan: np.ndarray, key: int, timeout: floa
     }
     if int((cfg.get("svc") or {}).get("step") or 0) > 0:
         fields["inferStep"] = str(int(cfg["svc"]["step"]))
+    # 2026-12-30: 采样器 / t_start 与学歌同一套（重唱也走）；auto/未设时不发，用引擎默认
+    _svc = cfg.get("svc") or {}
+    _m = str(_svc.get("method") or "").strip().lower()
+    if _m in ("euler", "rk4"):
+        fields["method"] = _m
+    _ts_raw = str(_svc.get("tStart") if _svc.get("tStart") is not None else "").strip().lower()
+    if _ts_raw not in ("", "auto"):
+        try:
+            if 0.0 <= float(_ts_raw) <= 1.0:
+                fields["tStart"] = _ts_raw
+        except (TypeError, ValueError):
+            pass
     data = post_svc("/convert", wav_bytes(x, SR16), fields, timeout=timeout)
     out, sr = sf.read(io.BytesIO(data), dtype="float32", always_2d=False)
     if getattr(out, "ndim", 1) > 1:
