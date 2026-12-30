@@ -57,6 +57,9 @@ def same_name(want: str, got: str) -> bool:
 def _artist_names(artist: str) -> list[str]:
     """Split multi-singer strings into single names: 「陈奕迅 王菲」「陈奕迅/王菲」「周杰伦、费玉清」「A feat. B」."""
     t = re.sub(r"\s*(?:feat\.?|ft\.?|with)\s*", " ", artist or "", flags=re.I)
+    # 2026-12-30: 「张靓颖-韩庚」这种连字符并列的中文歌手名也要拆开（否则整串去比「张靓颖/韩庚」永远不匹配 →
+    # 后台补词拿不到 QQ 歌词，退到 ASR 只剩 0 行）。英文名自带的连字符（A-Lin）不拆：只在连字符一侧是汉字时拆。
+    t = re.sub(r"(?<=[\u3400-\u9fff])\s*[-－—–]\s*|\s*[-－—–]\s*(?=[\u3400-\u9fff])", " ", t)
     return [b for b in (bare(x) for x in re.split(r"[\s/、,，;；&+]+", t)) if b]
 
 

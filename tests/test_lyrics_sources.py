@@ -47,6 +47,12 @@ class TestLyricsSources(unittest.TestCase):
         self.assertTrue(lyrics._artist_matches("陈奕迅/王菲", ARTISTS))
         self.assertTrue(lyrics._artist_matches("周杰伦 费玉清", [{"name": "费玉清"}]))
         self.assertTrue(lyrics._artist_matches("Taylor Swift feat. Ed Sheeran", [{"name": "Taylor Swift"}]))
+        # 2026-12-30: 歌手串用连字符/横线并列（歌曲元数据常见「张靓颖-韩庚」）
+        self.assertTrue(lyrics._artist_matches("张靓颖-韩庚", [{"name": "张靓颖"}, {"name": "韩庚"}]))
+        self.assertTrue(lyrics._artist_matches("张靓颖-韩庚", [{"name": "张靓颖/韩庚"}]))
+        self.assertTrue(lyrics._artist_matches("张靓颖—韩庚", [{"name": "韩庚"}]))
+        self.assertEqual(lyrics._artist_names("A-Lin"), ["a-lin"])
+        self.assertEqual(lyrics._artist_names("张靓颖-A-Lin"), ["张靓颖", "a-lin"])
         self.assertFalse(lyrics._artist_matches("周杰伦", ARTISTS))
         self.assertFalse(lyrics._artist_matches("", ARTISTS))
 
