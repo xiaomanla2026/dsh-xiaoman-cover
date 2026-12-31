@@ -23,19 +23,27 @@ def _load_mono(path):
     return y.mean(axis=1), sr
 
 
-def _segs(mask, min_frames=10):
-    cnt = 0
+def _spans(mask, min_frames=10):
+    """连续 True 段的 [起, 止) 帧索引（≥ min_frames 帧才算一段）。"""
+    out = []
     run = 0
-    for x in mask:
+    st = 0
+    for i, x in enumerate(mask):
         if x:
+            if run == 0:
+                st = i
             run += 1
         else:
             if run >= min_frames:
-                cnt += 1
+                out.append((st, i))
             run = 0
     if run >= min_frames:
-        cnt += 1
-    return cnt
+        out.append((st, len(mask)))
+    return out
+
+
+def _segs(mask, min_frames=10):
+    return len(_spans(mask, min_frames))
 
 
 def _median_f0(path, seconds: float = 30.0) -> float:
@@ -44,6 +52,35 @@ def _median_f0(path, seconds: float = 30.0) -> float:
         import librosa
         y, sr = librosa.load(str(path), sr=16000, mono=True, duration=seconds)
         f0, _, _ = librosa.pyin(y, fmin=60.0, fmax=800.0, sr=sr, frame_length=2048, hop_length=160)
+        ok = np.isfinite(f0) & (f0 > 0)
+        return float(np.median(f0[ok])) if ok.any() else 0.0
+    except Exception:
+        return 0.0
+
+
+def _median_f0_spans(path, spans, frame_s: float, max_seconds: float = 45.0) -> float:
+    """只在指定时间段（女声主导段 / 男声主导段）里取中位基频。
+    整轨前 30 秒可能全是男声主歌（如《因为爱情》前 30 秒是陈奕迅独唱，女声轨里也带着男声），
+    按整轨前 30 秒算中位会被拉低到 175Hz，把真对唱误判成独唱。所以按「女声响、男声不响」的
+    独唱段拼起来再算中位（最多取 max_seconds 秒）。"""
+    try:
+        import librosa
+        y, sr = librosa.load(str(path), sr=16000, mono=True)
+        chunks = []
+        got = 0
+        for a, b in spans:
+            i = int(a * frame_s * sr)
+            j = int(b * frame_s * sr)
+            if j <= i:
+                continue
+            chunks.append(y[i:j])
+            got += j - i
+            if got >= max_seconds * sr:
+                break
+        if not chunks:
+            return 0.0
+        z = np.concatenate(chunks)[: int(max_seconds * sr)]
+        f0, _, _ = librosa.pyin(z, fmin=60.0, fmax=800.0, sr=sr, frame_length=2048, hop_length=160)
         ok = np.isfinite(f0) & (f0 > 0)
         return float(np.median(f0[ok])) if ok.any() else 0.0
     except Exception:
@@ -82,18 +119,31 @@ def detect_duet(voc_path, male_path, female_path) -> dict:
     # 多人/齐唱保护：两轨同时发声占「有歌声帧」一半以上 → 更像多人合唱/齐唱，不启用对唱（回退原拆主唱链路）
     choir_like = bool(both >= 0.5)
     is_duet = bool(share_m >= 0.15 and share_f >= 0.15 and seg_m >= 2 and seg_f >= 2 and not choir_like)
-    # 2026-12-31：男声独唱（如《晴天》周杰伦）会被 aufr33 拆成 male/female 两份（女声轨中位音高只有 ~147Hz，
-    # 不是女声）→ 按占比会误判成对唱，结果把原唱男声满量混回、只换了一个「假女声轨」。加音高保护：
-    # 女声轨中位基频低于 180Hz（女声没这么低；周杰伦等男声的误拆轨 / 低音男声都在 100–160Hz）→ 判不是对唱。
+    # 2026-12-31：男声独唱（如《晴天》周杰伦）会被 aufr33 拆成 male/female 两份（假女声轨并不是真的女声）
+    # → 按占比会误判成对唱，结果把原唱男声满量混回、只换了一个「假女声轨」。加音高保护：
+    # ① 只看女声主导段（女声响、男声不响）的基频中位，整轨前 30 秒可能是男声主歌，不能代表女声；
+    # ② 真对唱的女声轨要明显高于男声轨（实测《因为爱情》女 403 vs 男 218；《晴天》误拆轨女 201 vs 男 249，
+    #    假女声轨甚至比男声轨还低）→ 女声低于 180Hz、或不到男声中位的 1.25 倍 → 判不是对唱。
     fm = 0.0
+    mm = 0.0
+    reason = ""
     if is_duet:
-        fm = _median_f0(female_path)
+        frame_s = hop / float(sr)
+        fsp = _spans(sf_ & ~sm)
+        msp = _spans(sm & ~sf_)
+        fm = _median_f0_spans(female_path, fsp, frame_s) if fsp else _median_f0(female_path)
+        mm = _median_f0_spans(male_path, msp, frame_s) if msp else 0.0
         if fm and fm < 180.0:
             is_duet = False
+            reason = "female-range-too-low"
+        elif fm and mm and fm < mm * 1.25:
+            is_duet = False
+            reason = "female-not-higher"
     return {"isDuet": is_duet, "shareMale": round(share_m, 3), "shareFemale": round(share_f, 3),
             "bothShare": round(both, 3), "segMale": seg_m, "segFemale": seg_f, "frames": nf,
             "choirLike": choir_like, "femaleMedHz": round(fm, 1) if fm else None,
-            **({"reason": "female-range-too-low"} if (not is_duet and fm and fm < 180.0) else {})}
+            "maleMedHz": round(mm, 1) if mm else None,
+            **({"reason": reason} if reason else {})}
 
 
 def run(ctx, spec=None) -> dict:

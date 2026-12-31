@@ -19,6 +19,7 @@ torch-einops-utils==0.2.0
 ml_collections==1.1.0
 omegaconf==2.4.0
 matplotlib==3.11.0
+tensorboard==2.20.0
 PyYAML==6.0.3
 tqdm==4.68.4
 requests==2.34.2
