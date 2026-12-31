@@ -241,11 +241,14 @@ def load44(path: Path) -> np.ndarray:
     return y
 
 
-def _acc_sig(d: Path, hm: float, am: float) -> str:
+def _acc_sig(d: Path, hm: float, am: float, extra: Path | None = None) -> str:
     # 2026-12-23 Batch 46：缓存签名包含比例 + inst.mp3/back.mp3 的 mtime/size（重混/重学/删除和声后素材变了要重算，之前 accomp*.mp3 一直用旧的）。
+    # 2026-12-31：对唱另一路（男声原唱/女声原唱/duet2 第二轨换声）也算进签名，素材变动要重算。
     parts = []
-    for n in ("inst.mp3", "back.mp3"):
-        p = d / n
+    files = [("inst.mp3", d / "inst.mp3"), ("back.mp3", d / "back.mp3")]
+    if extra is not None:
+        files.append((extra.name, extra))
+    for n, p in files:
         try:
             st = p.stat()
             parts.append(f"{n}:{st.st_size}:{st.st_mtime_ns}")
@@ -256,24 +259,45 @@ def _acc_sig(d: Path, hm: float, am: float) -> str:
     return hashlib.md5(raw.encode("utf-8")).hexdigest()[:10]
 
 
-def _duet_back(d: Path, bs: int) -> np.ndarray | None:
-    """2026-12-30：对唱「两个声部都换」（recipe.duet.target == both）时，修音页重唱要混回第二轨（男声）换声。
-    之前 save 只重渲染第一轨（女声）+ 伴奏，重唱后男声整轨消失（第二轨 duet2/cover.wav 不进混音）。"""
+def _duet_back_path(d: Path) -> Path | None:
+    """对唱时重唱/试听要满量混回的另一路（2026-12-31）：
+    - 只换女声（target=female）→ 男声原唱 work/male.wav（不换声，保留原唱）
+    - 只换男声（target=male）→ 女声原唱 work/female.wav
+    - 两个声部一起换（target=both）→ 第二轨换声 work/duet2/cover.wav
+    自动检测没判成对唱（enabled=false）时返回 None（按普通和声轨处理）。"""
     try:
         rc = json.loads((d.parent / "recipe.json").read_text(encoding="utf-8"))
     except Exception:
         return None
     dj = rc.get("duet") if isinstance(rc.get("duet"), dict) else {}
-    if str(dj.get("mode") or "off").lower() == "off" or str(dj.get("target") or "").lower() != "both":
+    mode = str(dj.get("mode") or "off").lower()
+    if mode == "off":
         return None
-    cv2 = d.parent / "work" / "duet2" / "cover.wav"
-    if not cv2.exists():
+    det = {}
+    try:
+        det = json.loads((d.parent / "work" / "duet_detect.json").read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    if det:
+        if not det.get("enabled"):
+            return None
+    elif mode != "on":
         return None
-    y = load44(cv2)
-    if bs:
-        from pedalboard import Pedalboard, PitchShift  # noqa: E402
-        y = Pedalboard([PitchShift(semitones=bs)])(y.T, P.SR).T
-    return y.astype(np.float32)
+    tgt = str(dj.get("target") or det.get("target") or "female").lower()
+    if tgt == "both":
+        p = d.parent / "work" / "duet2" / "cover.wav"
+    elif tgt == "female":
+        p = d.parent / "work" / "male.wav"
+    elif tgt == "male":
+        p = d.parent / "work" / "female.wav"
+    else:
+        return None
+    try:
+        if p.exists() and p.stat().st_size > 1000:
+            return p
+    except OSError:
+        pass
+    return None
 
 
 def _get_acc(d: Path, bs: int, key: int) -> np.ndarray:
@@ -284,11 +308,16 @@ def _get_acc(d: Path, bs: int, key: int) -> np.ndarray:
         hm, am = float(rc.get("harmonyMix", 0.4)), float(rc.get("accompanimentMix", 0.8))
     except Exception:
         pass
-    k = ("acc", str(d), bs, round(hm, 3), round(am, 3), _acc_sig(d, hm, am))
+    other = _duet_back_path(d)
+    if other is not None:
+        # 对唱：与学歌 stages/mix.py 一致——另一声部满量 1.0、伴奏 0.9（之前重唱只混 inst×0.8 + 和声，男声整轨消失）
+        hm, am = 1.0, 0.9
+    k = ("acc", str(d), bs, round(hm, 3), round(am, 3), _acc_sig(d, hm, am, other))
     if k not in _cache:
         inst = load44(d / "inst.mp3") * am
-        if (d / "back.mp3").exists() and hm > 0.02:
-            back = load44(d / "back.mp3") * hm
+        back_src = other if other is not None else ((d / "back.mp3") if (d / "back.mp3").exists() and hm > 0.02 else None)
+        if back_src is not None:
+            back = load44(back_src) * hm
             n = max(len(inst), len(back))
             inst = np.pad(inst, ((0, n - len(inst)), (0, 0))) + np.pad(back, ((0, n - len(back)), (0, 0)))
         if bs:
@@ -307,7 +336,10 @@ def accomp(d: Path, key: int) -> dict:
         hm, am = float(rc.get("harmonyMix", 0.4)), float(rc.get("accompanimentMix", 0.8))
     except Exception:
         hm, am = 0.4, 0.8
-    sig = _acc_sig(d, hm, am)
+    other = _duet_back_path(d)
+    if other is not None:
+        hm, am = 1.0, 0.9
+    sig = _acc_sig(d, hm, am, other)
     out = d / f"accomp{bs:+d}-{sig}.mp3"
     if not out.exists():
         y = _get_acc(d, bs, key)
@@ -417,18 +449,8 @@ def save(d: Path, cfg_path: str, f0: np.ndarray, key: int) -> dict:
         _postfx(cover, cfg, work)  # Batch 17：降噪/去齿音/增强（同学歌成品），再混音
         acc = work / "acc.wav"
         _bs = P.backing_shift(int(key))
-        _duet = _duet_back(d, _bs)
-        if _duet is not None:
-            # 2026-12-30：对唱「两个声部都换」重唱带上第二轨（男声）换声；学歌混音 duet_on = 第一轨 + 伴奏×0.9 + 第二轨×1.0
-            _inst = load44(d / "inst.mp3") * 0.9
-            if _bs:
-                from pedalboard import Pedalboard, PitchShift  # noqa: E402
-                _inst = Pedalboard([PitchShift(semitones=_bs)])(_inst.T, P.SR).T
-            _n = max(len(_inst), len(_duet))
-            _acc = np.pad(_inst, ((0, _n - len(_inst)), (0, 0))) + np.pad(_duet, ((0, _n - len(_duet)), (0, 0)))
-            sf.write(acc, np.clip(_acc, -1, 1), P.SR, subtype="PCM_16")
-        else:
-            sf.write(acc, np.clip(_get_acc(d, _bs, key), -1, 1), P.SR, subtype="PCM_16")
+        # 2026-12-31：`_get_acc` 已按对唱模式混入另一路（只换女声→男声原唱 1.0；只换男声→女声原唱 1.0；两边都换→duet2/cover.wav 1.0；伴奏 0.9）
+        sf.write(acc, np.clip(_get_acc(d, _bs, key), -1, 1), P.SR, subtype="PCM_16")
         song_p = song_dir / "song.json"
         song_meta = json.loads(song_p.read_text(encoding="utf-8")) if song_p.exists() else {}
         mix_name = str(song_meta.get("audio") or "mix.mp3")

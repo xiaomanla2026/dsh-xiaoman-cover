@@ -764,14 +764,17 @@ def cmd_auto(args) -> dict:
         raw_f, short_octave_fixes = repair_short_octave_dips(raw, dry=dry16, sr=16000)
         if len(short_octave_fixes):
             raw = raw_f.astype(np.float64)
+    # 2026-12-31：短深刺先于 deepDip 修（原来 shortSpike 在 deepDip 之后）：deepDip 的 ±0.3s 侧窗中位数会被
+    # 205.41–43 这种 3 帧深刺拉低 ~0.7 半音 → 205.55–87 填坡偏低（《因为爱情》3:25「我」仍不自然）。先按两端桥接尖刺，
+    # 侧窗中位数恢复成前后真实音高，填坡回到 415→394Hz，与旧好版一致。
     deep_fixes: list[dict] = []
-    if params["repairs"].get("deepDip", True):
-        raw_f, deep_fixes = repair_deep_dips(raw, dry=dry16, sr=16000)
-        if len(deep_fixes):
-            raw = raw_f.astype(np.float64)
     if params["repairs"].get("glitchRepair", True):
         raw_f, short_spike_fixes = repair_short_down_spikes(raw)
         if len(short_spike_fixes):
+            raw = raw_f.astype(np.float64)
+    if params["repairs"].get("deepDip", True):
+        raw_f, deep_fixes = repair_deep_dips(raw, dry=dry16, sr=16000)
+        if len(deep_fixes):
             raw = raw_f.astype(np.float64)
     energy = None
     if args.energy:

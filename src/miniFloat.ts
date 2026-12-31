@@ -417,6 +417,24 @@ export function mountMiniPlayer(): () => void {
     window.addEventListener('pointerup', onUp);
   });
 
+  // 2026-12-31：原来只判断 .xm-root 是否存在就藏起全局悬浮条。DSH 切到别的会话/面板时插件面板可能仍留在 DOM 里（被隐藏），
+  // 于是全局小浮动条永远不出来。改成「面板真的可见」时才躲（面板自己有播放条），面板被隐藏/移除就显示全局浮动条。
+  function panelUiVisible(): boolean {
+    const roots = Array.from(document.querySelectorAll<HTMLElement>('.xm-root'));
+    for (const el of roots) {
+      try {
+        const cv = (el as unknown as { checkVisibility?: (o: { checkOpacity: boolean; checkVisibilityCSS: boolean }) => boolean }).checkVisibility;
+        if (typeof cv === 'function') {
+          if (cv.call(el, { checkOpacity: true, checkVisibilityCSS: true })) return true;
+        } else {
+          const r = el.getBoundingClientRect();
+          if (r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== 'hidden') return true;
+        }
+      } catch { /* ignore */ }
+    }
+    return false;
+  }
+
   let lastCover = '';
   function paint(): void {
     const s = engine.getState();
@@ -430,7 +448,7 @@ export function mountMiniPlayer(): () => void {
     lastPlaying = !!s.playing;
     if (dismissedId && curId === dismissedId && !s.playing) hidden = true;
     // 插件面板里有自己的播放条（.xm-mini），这里躲开；PiP 桌面小窗始终显示
-    host.style.display = hidden && !inPip ? 'none' : (inPip || !document.querySelector('.xm-root')) ? 'flex' : 'none';
+    host.style.display = hidden && !inPip ? 'none' : (inPip || !panelUiVisible()) ? 'flex' : 'none';
     title.textContent = s.current.title || '正在播放';
     currentArtist = s.current.artist || '本地';
     play.innerHTML = s.playing ? ICON.pause : ICON.play;
