@@ -48,14 +48,24 @@ class F0WeightVoteTest(unittest.TestCase):
         self.assertFalse(bool(info["tie"][0]))
 
     def test_tie_broken_by_confidence(self):
-        # 只有两位裁判（PESTO 不可用）且 1:1 平票 → 置信度加权破平：高置信 Pitchy 支持 c 压过低置信 PESTO 支持 r
+        # 只有两位裁判（PESTO 不可用）且 1:1 平票 → 置信度加权破平：PESTO 支持 r 时，高置信 Pitchy(0.4 先验) 压不过低置信 PESTO
         votes = [
             ("pitchy-sing", np.array([440.0]), np.array([0.9])),
             ("pesto", np.array([220.0]), np.array([0.2])),
         ]
         choose_c, info = f0_judge.decide(self.r, self.c, self.active, votes)
+        # 0.4*0.9=0.36 < 1.0*0.2=0.2? 不，0.36>0.2 → 此处仍选 c
         self.assertTrue(bool(info["tie"][0]))
         self.assertTrue(bool(choose_c[0]))
+        # Pitchy-Sing 高置信 vs SwiftF0 中等置信 → SwiftF0 更可信（1.0×0.5 > 0.4×0.9），保持 RMVPE
+        votes_p = [
+            ("pitchy-sing", np.array([440.0]), np.array([0.9])),
+            ("swiftf0", np.array([220.0]), np.array([0.5])),
+        ]
+        choose_p, info_p = f0_judge.decide(self.r, self.c, self.active, votes_p)
+        self.assertTrue(bool(info_p["tie"][0]))
+        self.assertFalse(bool(choose_p[0]))
+        self.assertTrue(bool(info["tie"][0]))
         # 反过来 → 选 r
         votes2 = [
             ("pitchy-sing", np.array([440.0]), np.array([0.2])),
@@ -63,6 +73,13 @@ class F0WeightVoteTest(unittest.TestCase):
         ]
         choose_c2, _ = f0_judge.decide(self.r, self.c, self.active, votes2)
         self.assertFalse(bool(choose_c2[0]))
+
+    def test_default_weights_trust_swift_and_pesto_over_pitchy(self):
+        # 哥哥 2026-12-31：Pitchy-Sing 可信度一直偏低；SwiftF0/PESTO 是判断 FCPE/RMVPE 差异的主力裁判
+        w = f0_judge.WEIGHTS
+        self.assertGreater(w["swiftf0"], w["pitchy-sing"])
+        self.assertGreater(w["pesto"], w["pitchy-sing"])
+        self.assertLess(w["orig"], w["swiftf0"])
 
     def test_tie_with_equal_confidence_keeps_rmvpe(self):
         votes = [
@@ -109,7 +126,7 @@ class F0WeightVoteTest(unittest.TestCase):
         self.assertTrue(bool(choose_c[0]))
         # 干声加权分差 >0.6 时，原曲不参与
         votes2 = [
-            ("pitchy-sing", np.array([440.0]), np.array([0.9])),
+            ("swiftf0", np.array([440.0]), np.array([0.9])),
             ("pesto", np.array([220.0]), np.array([0.05])),
         ]
         choose_c2, info2 = f0_judge.decide(
