@@ -1,16 +1,8 @@
 /** 2026-12-31 清理：任务相关类型从已退役的 TS 学歌器 learner.ts 里搬出来（Rust 核心返回同结构；只留类型，不再带运行逻辑）。 */
 export type JobState = 'queued' | 'running' | 'done' | 'failed';
 
-/** M4-1（2026-12-20）：学歌任务里每个节点（阶段）的运行态 */
 export type JobNodeState = 'waiting' | 'running' | 'done' | 'cached' | 'skipped' | 'failed';
-export interface JobNode {
-  id: string;
-  state: JobNodeState;
-  /** 该节点耗时（秒；run_pipeline 的 done 事件给出） */
-  sec?: number;
-  /** 失败原因（失败节点才有） */
-  reason?: string;
-}
+export interface JobNode { id: string; state: JobNodeState; sec?: number; reason?: string; }
 
 export interface Job {
   /** 2026-12-24：任务来源（QQ 群/私聊点歌时由点歌插件写入 job.origin）；普通学歌没有。桌面主页据此提示「哪个群递交的、要翻唱哪首歌」 */
@@ -47,8 +39,23 @@ export interface Job {
   queuedAt: number;
   startedAt?: number;
   endedAt?: number;
-  /** M4-1：本次学歌每个节点的运行态（按执行链顺序） */
+  /** M4-1：每个节点的运行态 */
   nodes?: JobNode[];
-  /** M4-2：单节点重跑任务——对哪首歌、从哪个节点起重算（该节点+下游，上游用缓存） */
+  /** 2026-12-31：拆男女声检测结果（duet stage 的 report 事件；主页灵动岛气泡据此提示「识别到双人合唱」） */
+  duet?: {
+    enabled?: boolean;
+    mode?: string;
+    target?: string;
+    shareMale?: number;
+    shareFemale?: number;
+    bothShare?: number;
+    segMale?: number;
+    segFemale?: number;
+    choirLike?: boolean;
+    femaleMedHz?: number;
+    reason?: string;
+    [k: string]: unknown;
+  };
+  /** M4-2：单节点重跑任务——对哪首歌、从哪个节点起重算 */
   rerun?: { songId: string; step: string };
 }
