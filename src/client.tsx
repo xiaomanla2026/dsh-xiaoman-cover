@@ -78,7 +78,7 @@ function makeToolCard(open: () => void, openEditor: (id: string) => void) {
     const shown = more ? text : lines[0] ?? '';
     const pitchSong = PITCH_TOOLS.has(props.toolName) ? songIdIn(text) : null;
     return (
-      <div className={`xm-toolcard${props.block.isError ? ' is-error' : ''}`}>
+      <div className={`xm-toolcard${props.block.isError ? ' xm-tc-err' : ''}`}>
         <span className="xm-toolcard-icon"><DiscIcon size={16} /></span>
         <div className="xm-toolcard-body">
           <div className="xm-toolcard-title">{headline(props.toolName, args, done)}{done ? null : <span className="xm-toolcard-dots" />}</div>
