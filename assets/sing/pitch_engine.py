@@ -703,7 +703,22 @@ def cmd_analyze(args) -> dict:
         import librosa
         import f0_extract
         y, _ = librosa.load(str(p), sr=16000, mono=True)
-        raw = np.asarray(f0_extract.bridge_f0(y.astype(np.float32)), dtype=np.float64).reshape(-1)
+        orig_y = None
+        if getattr(args, "orig", None):
+            op = Path(args.orig)
+            if op.exists():
+                try:
+                    oy, _ = librosa.load(str(op), sr=16000, mono=True)
+                    if oy.size != y.size:
+                        n = min(oy.size, y.size)
+                        o2 = np.zeros(y.size, dtype=np.float32)
+                        if n > 0:
+                            o2[:n] = oy[:n]
+                        oy = o2
+                    orig_y = oy.astype(np.float32)
+                except Exception as err:
+                    print("orig referee audio load failed: " + str(err)[-160:], file=sys.stderr, flush=True)
+        raw = np.asarray(f0_extract.bridge_f0(y.astype(np.float32), orig=orig_y), dtype=np.float64).reshape(-1)
         raw = np.where(np.isfinite(raw) & (raw > 0), raw, 0.0)
     else:
         raise ValueError("analyze 需要 --f0 或 --audio")
@@ -1341,6 +1356,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("analyze")
     p.add_argument("--f0", default=None)
     p.add_argument("--audio", default=None)
+    p.add_argument("--orig", default=None, help="未分离原曲音频（可选，作为 f0 裁判的原曲参考）")
     p.add_argument("--out", default=None)
     p = sub.add_parser("auto")
     p.add_argument("--raw", required=True)

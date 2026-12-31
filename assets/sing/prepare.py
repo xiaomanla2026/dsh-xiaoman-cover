@@ -556,7 +556,13 @@ def run_pitch_engine_stage(cfg: dict, dry_path: Path, work: Path, raw_f0: Path |
     plan_path = work / "pitch.npy"
     report_path = work / "pitch_engine_report.json"
     if raw_f0 is None:
-        out = run([py, script, "analyze", "--audio", str(dry_path), "--out", str(raw_path)])
+        ana_args = [py, script, "analyze", "--audio", str(dry_path), "--out", str(raw_path)]
+        # 2026-12-31：原曲（未分离）作为 f0 裁判的原曲参考（可选；没有就照旧只靠干声）
+        orig_candidates = [work / "mix.wav", work.parent / "edit" / "orig.mp3", work.parent / "orig.mp3"]
+        orig_path = next((p for p in orig_candidates if p.exists()), None)
+        if orig_path is not None:
+            ana_args += ["--orig", str(orig_path)]
+        out = run(ana_args)
         try:
             aj = json.loads([line for line in out.splitlines() if line.strip().startswith("{")][-1])
         except Exception as err:

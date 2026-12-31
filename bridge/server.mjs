@@ -446,8 +446,10 @@ const server = createServer(async (req, res) => {
       const buf = Buffer.concat(chunks);
       const bm = /boundary=(.+)$/.exec(String(req.headers['content-type'] || ''));
       if (!bm) return json(400, { error: '不是 multipart 请求' });
-      const file = parseMultipart(buf, bm[1].trim()).find((p) => p.name === 'file');
+      const parts = parseMultipart(buf, bm[1].trim());
+      const file = parts.find((p) => p.name === 'file');
       if (!file || !file.data.length) return json(400, { error: '没收到 file 字段' });
+      const orig = parts.find((p) => p.name === 'orig' && p.data && p.data.length);
       // /f0 uses the lightweight F0-only service, never the DDSP voice engine
       const body = await enqueue(async () => {
         f0LastUsed = Date.now();
@@ -464,7 +466,8 @@ const server = createServer(async (req, res) => {
         await ensureF0();
         const fd = new FormData();
         fd.append('sample', new Blob([file.data], { type: 'audio/wav' }), 'in.wav');
-        const r = await fetch(F0 + '/f0', { method: 'POST', body: fd, headers: engineHeaders, signal: AbortSignal.timeout(180000) });
+        if (orig) fd.append('orig', new Blob([orig.data], { type: 'audio/wav' }), 'orig.wav');
+        const r = await fetch(F0 + '/f0', { method: 'POST', body: fd, headers: engineHeaders, signal: AbortSignal.timeout(300000) });
         if (!r.ok) throw new Error('f0 ' + r.status + ' ' + (await r.text()).slice(0, 200));
         return await r.text();
       });
