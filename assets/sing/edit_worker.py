@@ -300,7 +300,36 @@ def _duet_back_path(d: Path) -> Path | None:
     return None
 
 
-def _get_acc(d: Path, bs: int, key: int) -> np.ndarray:
+def _mix_auto_cfg(d: Path) -> tuple[bool, float]:
+    """读 recipe 的自动压伴奏设置（2026-12-31）：autoAccomp 默认开、accompUnderDb 默认 3.5。"""
+    auto, under = True, 3.5
+    try:
+        rc = json.loads((d.parent / "recipe.json").read_text(encoding="utf-8"))
+        if "autoAccomp" in rc:
+            auto = bool(rc.get("autoAccomp"))
+        if "accompUnderDb" in rc:
+            under = float(rc.get("accompUnderDb"))
+        for st in rc.get("steps") or []:
+            if isinstance(st, dict) and st.get("id") == "mix":
+                pr = st.get("params") or {}
+                if "autoAccomp" in pr:
+                    auto = bool(pr["autoAccomp"])
+                if "accompUnderDb" in pr:
+                    under = float(pr["accompUnderDb"])
+    except Exception:
+        pass
+    return auto, under
+
+
+def _mix_trim_am(d: Path) -> float:
+    try:
+        rc = json.loads((d.parent / "recipe.json").read_text(encoding="utf-8"))
+        return float(rc.get("accompanimentMix", 0.8))
+    except Exception:
+        return 0.8
+
+
+def _get_acc(d: Path, bs: int, key: int, inst_gain: float | None = None) -> np.ndarray:
     # same mix levels as prepare.mix_song (recipe.json harmonyMix/accompanimentMix; 2026-12-23 默认与学歌一致 0.4 / 0.8)
     hm, am = 0.4, 0.8
     try:
@@ -312,9 +341,11 @@ def _get_acc(d: Path, bs: int, key: int) -> np.ndarray:
     if other is not None:
         # 对唱：与学歌 stages/mix.py 一致——另一声部满量 1.0、伴奏 0.9（之前重唱只混 inst×0.8 + 和声，男声整轨消失）
         hm, am = 1.0, 0.9
-    k = ("acc", str(d), bs, round(hm, 3), round(am, 3), _acc_sig(d, hm, am, other))
+        inst_gain = None  # 对唱保持原比例：另一路是原唱/第二轨人声，不跟伴奏一起压
+    ig = am if inst_gain is None else float(inst_gain)
+    k = ("acc", str(d), bs, round(hm, 3), round(am, 3), round(ig, 4), _acc_sig(d, hm, am, other))
     if k not in _cache:
-        inst = load44(d / "inst.mp3") * am
+        inst = load44(d / "inst.mp3") * ig
         back_src = other if other is not None else ((d / "back.mp3") if (d / "back.mp3").exists() and hm > 0.02 else None)
         if back_src is not None:
             back = load44(back_src) * hm
@@ -384,7 +415,17 @@ def phrase(d: Path, cfg_path: str, start: float, end: float, f0: np.ndarray, key
     active = voc[np.abs(voc) > 0.01]
     if len(active):
         voc = voc * (10 ** (VOICE_RMS_DB / 20) / max(float(np.sqrt(np.mean(active ** 2))), 1e-4))
-    acc = _get_acc(d, P.backing_shift(int(key)), key)[int(a * P.SR):int(b * P.SR)]
+    _bs = P.backing_shift(int(key))
+    _ig = None
+    if _duet_back_path(d) is None:
+        _auto_on, _under = _mix_auto_cfg(d)
+        if _auto_on:
+            try:
+                _inst_seg = load44(d / "inst.mp3")[int(a * P.SR):int(b * P.SR)]
+                _ig, _minfo = P.auto_accomp_gain(voc, _inst_seg, _under, _mix_trim_am(d))
+            except Exception:
+                _ig = None
+    acc = _get_acc(d, _bs, key, inst_gain=_ig)[int(a * P.SR):int(b * P.SR)]
     n = min(len(acc), len(voc))
     mix = acc[:n] + voc[:n, None]
     peak = float(np.abs(mix).max())
@@ -450,22 +491,37 @@ def save(d: Path, cfg_path: str, f0: np.ndarray, key: int) -> dict:
         acc = work / "acc.wav"
         _bs = P.backing_shift(int(key))
         # 2026-12-31：`_get_acc` 已按对唱模式混入另一路（只换女声→男声原唱 1.0；只换男声→女声原唱 1.0；两边都换→duet2/cover.wav 1.0；伴奏 0.9）
-        sf.write(acc, np.clip(_get_acc(d, _bs, key), -1, 1), P.SR, subtype="PCM_16")
+        _auto_on, _under = _mix_auto_cfg(d)
+        _cover_mix = cover
+        if _auto_on and _duet_back_path(d) is None:
+            # 自动压伴奏：先按成品同一 loudnorm 规范女声，再量唱段人声/伴奏响度，自动定伴奏增益
+            _cover_mix = work / "cover_norm.wav"
+            P.run([FFMPEG, "-v", "error", "-y", "-i", str(cover), "-af",
+                   "aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo",
+                   "-ar", "44100", "-c:a", "pcm_s24le", str(_cover_mix)])
+            _vv, _ = sf.read(str(_cover_mix), dtype="float32")
+            _inst_raw = load44(d / "inst.mp3")
+            _g, _ginfo = P.auto_accomp_gain(_vv, _inst_raw, _under, _mix_trim_am(d))
+            sf.write(acc, np.clip(_get_acc(d, _bs, key, inst_gain=_g), -1, 1), P.SR, subtype="PCM_16")
+            graph = ("[0:a]anull[v];"
+                     "[v][1:a]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]")
+        else:
+            sf.write(acc, np.clip(_get_acc(d, _bs, key), -1, 1), P.SR, subtype="PCM_16")
+            graph = ("[0:a]aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo[v];"
+                     "[v][1:a]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]")  # same loudness/limiter as prepare.mix_song; accomp track already has recipe levels
         song_p = song_dir / "song.json"
         song_meta = json.loads(song_p.read_text(encoding="utf-8")) if song_p.exists() else {}
         mix_name = str(song_meta.get("audio") or "mix.mp3")
         fmt = "flac" if mix_name.lower().endswith(".flac") else "mp3"
         tmp = work / f"mix.{fmt}"
-        graph = ("[0:a]aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo[v];"
-                 "[v][1:a]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]")  # same loudness/limiter as prepare.mix_song; accomp track already has recipe levels
         codec = (["-c:a", "flac", "-ar", "44100", "-sample_fmt", "s16"] if fmt == "flac" else ["-c:a", "libmp3lame", "-q:a", "2"])
         # 2026-12-22 Batch 25：与学歌 mix_song 一样裁尾（原曲结尾常带几秒留白/淡出；只保留真实结尾 + 0.35 s）
         try:
-            _tail = float(P._last_sound_sec([cover, acc])) + 0.35
+            _tail = float(P._last_sound_sec([_cover_mix, acc])) + 0.35
         except Exception:
             _tail = 0.0
         _tail_args = ["-t", f"{_tail:.3f}"] if _tail > 1.0 else []
-        P.run([FFMPEG, "-v", "error", "-y", "-i", str(cover), "-i", str(acc), "-filter_complex", graph, "-map", "[m]", *_tail_args, *codec, str(tmp)])
+        P.run([FFMPEG, "-v", "error", "-y", "-i", str(_cover_mix), "-i", str(acc), "-filter_complex", graph, "-map", "[m]", *_tail_args, *codec, str(tmp)])
         target = song_dir / mix_name
         staged = song_dir / (mix_name + ".new")
         shutil.copy(tmp, staged)

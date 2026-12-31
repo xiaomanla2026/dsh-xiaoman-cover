@@ -19,6 +19,7 @@ import shutil
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -678,31 +679,96 @@ def _last_sound_sec(paths: list, floor_db: float = -60.0, win: float = 0.05) -> 
     return last
 
 
-def mix_song(cover: Path, inst: Path, back: Path | None, out: Path, harmony: float = 0.0, out_format: str = "mp3", accomp: float = 0.8) -> None:
+def auto_accomp_gain(voice, inst, under_db: float = 3.5, trim: float = 0.8) -> tuple[float, dict]:
+    """人声-伴奏自动响度匹配（2026-12-31）：返回伴奏应乘的增益，让人声在唱段比伴奏高 under_db dB。
+
+    voice / inst：44.1k 音频数组（单声道或立体声皆可；内部转单声道）；只需时间对齐。
+    只在「人声真正在唱」的 50ms 帧上分别量 RMS（避免长前奏/间奏把伴奏量得偏轻），按相对电平算增益；
+    trim = 手动微调倍率（0.8 为默认中性：调小 → 伴奏更轻、人声更靠前）。没有足够唱段时退回 trim（旧手动行为）。"""
+    v = np.asarray(voice, dtype=np.float32)
+    a = np.asarray(inst, dtype=np.float32)
+    if v.ndim > 1:
+        v = v.mean(axis=1)
+    if a.ndim > 1:
+        a = a.mean(axis=1)
+    n = min(len(v), len(a))
+    info = {"enabled": True, "underDb": float(under_db), "trim": float(trim), "gain": float(trim), "used": False, "activeSec": 0.0}
+    hop = int(0.05 * SR)
+    if n < hop * 4:
+        return float(trim), info
+    nf = n // hop
+    vf = v[: nf * hop].reshape(nf, hop)
+    af = a[: nf * hop].reshape(nf, hop)
+    vr = np.sqrt(np.mean(vf * vf, axis=1))
+    ar = np.sqrt(np.mean(af * af, axis=1))
+    p95 = float(np.percentile(vr, 95))
+    active = vr > max(0.08 * p95, 1e-4)
+    if int(active.sum()) < 4:
+        return float(trim), info
+    vdb = 20.0 * math.log10(max(float(np.sqrt(np.mean(vr[active] ** 2))), 1e-6))
+    adb = 20.0 * math.log10(max(float(np.sqrt(np.mean(ar[active] ** 2))), 1e-6))
+    raw = 10.0 ** ((vdb - float(under_db) - adb) / 20.0) * (float(trim) / 0.8)
+    gain = float(min(1.5, max(0.05, raw)))
+    info.update({"gain": gain, "rawGain": float(raw), "used": True, "activeSec": round(float(active.sum()) * 0.05, 2),
+                 "voiceActiveDb": round(vdb, 2), "instActiveDb": round(adb, 2)})
+    return gain, info
+
+
+def mix_song(cover: Path, inst: Path, back: Path | None, out: Path, harmony: float = 0.0, out_format: str = "mp3", accomp: float = 0.8,
+             auto_accomp: bool = False, accomp_under_db: float = 3.5) -> None:
     """Her voice + accompaniment + harmonies -> mix.mp3 / mix.flac (accompaniment and harmonies must already be transposed).
 
     harmony: backing-vocal mix level (0 = leave the original singer's harmonies out, which is the default:
     harmonies are the same person's voice and are not converted, so mixing them in makes the chorus sound like two singers)"""
-    inputs = ["-i", str(cover), "-i", str(inst)]
-    # 2026-12-23 默认比例：人声 1 : 伴奏 0.8（哥哥听感：0.9 时伴奏略压人声）；伴唱 harmonyMix 默认 0.4；不额外做软削波（tanh 会失真）。
-    # 合轨后必须限幅到 -1dBFS：amix 直接相加会让峰值超过 0dBFS（整首削顶，"在人"这种叠合处最先听破）
-    graph = f"[0:a]aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo[v];[1:a]volume={accomp:.3f}[b];"
-    with_harmony = bool(back and back.exists() and harmony > 0.02)
-    if with_harmony:
-        inputs += ["-i", str(back)]
-        graph += f"[2:a]volume={harmony:.3f}[h];[v][b][h]amix=inputs=3:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]"
-    else:
-        graph += "[v][b]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]"
-    # 原曲结尾常带几秒淡出和留白，整首保留会让播放器空转：只保留 0.35 秒收尾
-    tail = _last_sound_sec([cover, inst, back if with_harmony else None]) + 0.35
-    args = ["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[m]"]
-    if tail > 1.0:
-        args += ["-t", f"{tail:.3f}"]
-    if out_format == "flac":
-        # 2026-12-13: loudnorm 会把输出抬到 32bit/192kHz（比原曲还大 3 倍）；成品固定回 CD 规格 44.1k/16bit
-        run([*args, "-ar", "44100", "-sample_fmt", "s16", "-c:a", "flac", str(out)])
-    else:
-        run([*args, "-c:a", "libmp3lame", "-q:a", "2", str(out)])
+    # 2026-12-31：自动压伴奏（默认在链路步骤 mix 里开）：先按与成品相同的 loudnorm 把女声规范化，再在「唱段」上量
+    # 人声与伴奏的 RMS；自动算伴奏增益，让人声在唱段比伴奏高 accomp_under_db（默认 3.5）dB。修音页试听/重唱也走同一算法。
+    tmp_dir: Path | None = None
+    voice_in = cover
+    inst_gain = float(accomp)
+    use_auto = bool(auto_accomp)
+    try:
+        if use_auto:
+            try:
+                tmp_dir = Path(tempfile.mkdtemp(prefix="xm-mix-"))
+                vnorm = tmp_dir / "vnorm.wav"
+                run(["ffmpeg", "-v", "error", "-y", "-i", str(cover), "-af",
+                     "aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo",
+                     "-ar", "44100", "-c:a", "pcm_s24le", str(vnorm)])
+                vv, _ = sf.read(str(vnorm), dtype="float32")
+                ia, _ = sf.read(str(inst), dtype="float32")
+                g, _info = auto_accomp_gain(vv, ia, accomp_under_db, accomp)
+                inst_gain = float(g)
+                voice_in = vnorm
+            except Exception:
+                use_auto = False
+                inst_gain = float(accomp)
+                voice_in = cover
+        inputs = ["-i", str(voice_in), "-i", str(inst)]
+        # 2026-12-23 默认比例：人声 1 : 伴奏 0.8（哥哥听感：0.9 时伴奏略压人声）；伴唱 harmonyMix 默认 0.4；不额外做软削波（tanh 会失真）。
+        # 合轨后必须限幅到 -1dBFS：amix 直接相加会让峰值超过 0dBFS（整首削顶，"在人"这种叠合处最先听破）
+        if use_auto:
+            graph = f"[0:a]anull[v];[1:a]volume={inst_gain:.4f}[b];"
+        else:
+            graph = f"[0:a]aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo[v];[1:a]volume={inst_gain:.3f}[b];"
+        with_harmony = bool(back and back.exists() and harmony > 0.02)
+        if with_harmony:
+            inputs += ["-i", str(back)]
+            graph += f"[2:a]volume={harmony:.3f}[h];[v][b][h]amix=inputs=3:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]"
+        else:
+            graph += "[v][b]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]"
+        # 原曲结尾常带几秒淡出和留白，整首保留会让播放器空转：只保留 0.35 秒收尾
+        tail = _last_sound_sec([voice_in, inst, back if with_harmony else None]) + 0.35
+        args = ["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[m]"]
+        if tail > 1.0:
+            args += ["-t", f"{tail:.3f}"]
+        if out_format == "flac":
+            # 2026-12-13: loudnorm 会把输出抬到 32bit/192kHz（比原曲还大 3 倍）；成品固定回 CD 规格 44.1k/16bit
+            run([*args, "-ar", "44100", "-sample_fmt", "s16", "-c:a", "flac", str(out)])
+        else:
+            run([*args, "-ar", "44100", "-c:a", "libmp3lame", "-q:a", "2", str(out)])
+    finally:
+        if tmp_dir is not None:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def keep_edit(work: Path, out: Path, key: int, scores: dict, f0_transposed: bool = False) -> None:

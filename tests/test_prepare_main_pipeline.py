@@ -55,7 +55,7 @@ class TestPrepareMainPipeline(unittest.TestCase):
                 _wav(cv, sec=1.0)
                 return {"engine": "dsvc"}
 
-            def fake_mix_song(cover, inst, back, dst, harmony=0.0, fmt="flac", accomp=0.9):
+            def fake_mix_song(cover, inst, back, dst, harmony=0.0, fmt="flac", accomp=0.9, **kwargs):
                 _wav(dst, sec=1.0, sr=44100)
 
             argv = ["prepare.py", "--config", str(cfp), "--audio", str(audio), "--out", str(out),
@@ -104,7 +104,7 @@ class TestWorkflowRunAndRerun(unittest.TestCase):
             _wav(cv, sec=1.0)
             return {"engine": "dsvc"}
 
-        def fake_mix_song(cover, inst, back, dst, harmony=0.0, fmt="flac", accomp=0.9):
+        def fake_mix_song(cover, inst, back, dst, harmony=0.0, fmt="flac", accomp=0.9, **kwargs):
             calls["mix"] = calls.get("mix", 0) + 1
             _wav(dst, sec=1.0, sr=44100)
 

@@ -38,6 +38,18 @@ def _segs(mask, min_frames=10):
     return cnt
 
 
+def _median_f0(path, seconds: float = 30.0) -> float:
+    """人声轨有声帧的中位基频（Hz）；只取前 seconds 秒，给「女声轨是不是真的女声」做保护。"""
+    try:
+        import librosa
+        y, sr = librosa.load(str(path), sr=16000, mono=True, duration=seconds)
+        f0, _, _ = librosa.pyin(y, fmin=60.0, fmax=800.0, sr=sr, frame_length=2048, hop_length=160)
+        ok = np.isfinite(f0) & (f0 > 0)
+        return float(np.median(f0[ok])) if ok.any() else 0.0
+    except Exception:
+        return 0.0
+
+
 def detect_duet(voc_path, male_path, female_path) -> dict:
     """按 50ms 帧能量判断是否男女对唱/双声部：
     有歌声的帧里 male / female 各 >= 15%，且各至少 2 段 >= 0.5s 的连续演唱 → 对唱；否则单人/非对唱。"""
@@ -70,9 +82,18 @@ def detect_duet(voc_path, male_path, female_path) -> dict:
     # 多人/齐唱保护：两轨同时发声占「有歌声帧」一半以上 → 更像多人合唱/齐唱，不启用对唱（回退原拆主唱链路）
     choir_like = bool(both >= 0.5)
     is_duet = bool(share_m >= 0.15 and share_f >= 0.15 and seg_m >= 2 and seg_f >= 2 and not choir_like)
+    # 2026-12-31：男声独唱（如《晴天》周杰伦）会被 aufr33 拆成 male/female 两份（女声轨中位音高只有 ~147Hz，
+    # 不是女声）→ 按占比会误判成对唱，结果把原唱男声满量混回、只换了一个「假女声轨」。加音高保护：
+    # 女声轨中位基频低于 180Hz（女声没这么低；周杰伦等男声的误拆轨 / 低音男声都在 100–160Hz）→ 判不是对唱。
+    fm = 0.0
+    if is_duet:
+        fm = _median_f0(female_path)
+        if fm and fm < 180.0:
+            is_duet = False
     return {"isDuet": is_duet, "shareMale": round(share_m, 3), "shareFemale": round(share_f, 3),
             "bothShare": round(both, 3), "segMale": seg_m, "segFemale": seg_f, "frames": nf,
-            "choirLike": choir_like}
+            "choirLike": choir_like, "femaleMedHz": round(fm, 1) if fm else None,
+            **({"reason": "female-range-too-low"} if (not is_duet and fm and fm < 180.0) else {})}
 
 
 def run(ctx, spec=None) -> dict:

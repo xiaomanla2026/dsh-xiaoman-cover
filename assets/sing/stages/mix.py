@@ -83,12 +83,17 @@ def run(ctx, spec=None) -> dict:
         # 对唱模式：另一路（原唱或第二轨换声）满量混入，伴奏 0.9
         harmony = 1.0 if back_path.exists() else 0.0
         accomp = 0.9
+        auto_accomp, accomp_under = False, 3.5
     else:
         harmony = float(mp["harmonyMix"]) if "harmonyMix" in mp else float(cfg.get("harmonyMix", 0.4 if back_path.exists() else 0.0))
         accomp = float(mp["accompanimentMix"]) if "accompanimentMix" in mp else float(cfg.get("accompanimentMix", 0.8))
+        # 2026-12-31 自动压伴奏：按唱段实测人声/伴奏响度自动定伴奏增益（不再盲乘固定 0.8）
+        auto_accomp = bool(mp["autoAccomp"]) if "autoAccomp" in mp else bool(cfg.get("autoAccomp", True))
+        accomp_under = float(mp["accompUnderDb"]) if "accompUnderDb" in mp else float(cfg.get("accompUnderDb", 3.5))
     out_format = "flac" if getattr(a, "out_format", "mp3") == "flac" else "mp3"
     mix_name = f"mix.{out_format}"
-    p.mix_song(cv_path, inst_path, back_path, out / mix_name, harmony, out_format, accomp)
+    p.mix_song(cv_path, inst_path, back_path, out / mix_name, harmony, out_format, accomp,
+               auto_accomp=auto_accomp, accomp_under_db=accomp_under)
     ctx.state["out_format"] = out_format
     ctx.state["mix_name"] = mix_name
     return {"mix_name": mix_name, "out_format": out_format}

@@ -52,7 +52,7 @@ class TestStepsSchema(unittest.TestCase):
             "load": {"maxSec"},
             "pitch": {"toleranceCents", "strength", "maxCorrectionCents", "preserveVibrato"},
             "convert": {"step", "chunkSec", "method", "tStart"},
-            "mix": {"harmonyMix", "accompanimentMix"},
+            "mix": {"harmonyMix", "accompanimentMix", "autoAccomp", "accompUnderDb"},
             "denoise": {"nf"},
             "deess": {"intensity"},
             "enhance": {"highpassHz", "presenceGainDb", "compressorRatio"},
@@ -70,6 +70,8 @@ class TestStepsSchema(unittest.TestCase):
         self.assertEqual(d("pitch", "maxCorrectionCents"), 30)
         self.assertEqual(d("mix", "harmonyMix"), 0.4)
         self.assertEqual(d("mix", "accompanimentMix"), 0.8)
+        self.assertIs(d("mix", "autoAccomp"), True)
+        self.assertEqual(d("mix", "accompUnderDb"), 3.5)
         self.assertEqual(d("denoise", "nf"), -25)
         self.assertEqual(d("deess", "intensity"), 0.5)
         self.assertEqual(d("loudnorm", "I"), -14)
@@ -290,8 +292,8 @@ class TestStagesReadParams(unittest.TestCase):
                         params={"mix": {"harmonyMix": 0.3, "accompanimentMix": 0.7}})
         ctx.state.update({"mix_path": self.work / "mix.wav", "voc_path": self.work / "vocals.wav"})
         seen = {}
-        def fake_mix(cv, inst, back, out, harmony, out_format, accomp):
-            seen.update(harmony=harmony, accomp=accomp, out_format=out_format)
+        def fake_mix(cv, inst, back, out, harmony, out_format, accomp, **kwargs):
+            seen.update(harmony=harmony, accomp=accomp, out_format=out_format, **kwargs)
         with patch.object(prepare, "mix_song", side_effect=fake_mix):
             mix_stage.run(ctx)
         self.assertEqual((seen["harmony"], seen["accomp"]), (0.3, 0.7))

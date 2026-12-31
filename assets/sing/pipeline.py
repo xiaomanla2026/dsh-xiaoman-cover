@@ -195,6 +195,10 @@ def apply_step_params_to_cfg(cfg: dict, params_by_step: dict[str, dict]) -> None
         cfg["harmonyMix"] = mix["harmonyMix"]
     if "accompanimentMix" in mix:
         cfg["accompanimentMix"] = mix["accompanimentMix"]
+    if "autoAccomp" in mix:
+        cfg["autoAccomp"] = bool(mix["autoAccomp"])
+    if "accompUnderDb" in mix:
+        cfg["accompUnderDb"] = mix["accompUnderDb"]
     pitch = params_by_step.get("pitch") or {}
     if pitch:
         cur = cfg.get("pitchParams") if isinstance(cfg.get("pitchParams"), dict) else {}
