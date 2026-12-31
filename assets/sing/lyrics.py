@@ -489,6 +489,10 @@ def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str |
         if _t != title and _a:
             artist, title = _a, strip_title_suffix(_t)
     q = bare(title)
+    # 2026-12-31：歌名是「歌名《影视名》主题曲」这种没空格的写法时，bare(title) 会把括号内容直接删掉变成
+    # 「歌名主题曲」；而 LRC 头行的标题是「歌名 (《影视名》主题曲) - 歌手」，bare() 后括号残缺，q 不是子串 →
+    # 头行过滤不掉，会作为第 0 句歌词在 1~15 秒显示。多算一个把括号换成空格的版本用来认头行。
+    q_loose = bare(re.sub(r"[（(【\[《「『].*?[）)】\]》」』]", " ", title))
     # 2026-12-13: 专辑版源不要 Live/现场版歌词——同名不同版，行数/断句/时长都不一样，对齐只能整体错位
     _LIVE_WORDS = ("live", "现场", "演唱会", "巡演", "concert")
     _want_live = any(w in bare(title) for w in _LIVE_WORDS)
@@ -528,7 +532,8 @@ def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str |
                 lrc = words_of(c["id"]) or ""
             except Exception:
                 continue
-            lines = [l for l in parse_lrc(lrc) if not (" - " in l[1] and q in bare(l[1]))]
+            lines = [l for l in parse_lrc(lrc)
+                     if not (" - " in l[1] and (q in bare(l[1]) or (q_loose and q_loose in bare(l[1]))))]
             if len(lines) < 4:
                 continue
             words, kind = text_score(heard, " ".join(w for _, w in lines))
@@ -585,12 +590,20 @@ def pick(title: str, f: dict, heard: str, search=None, lyric=None, artist: str |
               "source": c.get("source"), "offsetSec": off, "hit": hit, "words": words}
     sc = span_scale(lines, f)
     if abs(sc - 1.0) > 0.02:
-        report["scale"] = round(sc, 4)
         # 2026-12-14: 之前的 fit 偏移是对未缩放的行算的，缩放后要按缩放后的行重新拟合偏移
         base = lines[0][0]
         scaled = [[base + (s - base) * sc, t] for s, t in lines]
-        off, hit = fit(scaled, f, span=3)
-        report["offsetSec"], report["hit"] = off, hit
+        off2, hit2 = fit(scaled, f, span=3)
+        # 2026-12-31：缩放必须是「有用才用」——实测《请让爱情相信你》不缩放 hit=0.857（官方时间轴本来就对），
+        # 仅因人声尾段静音把 span_scale 压成 0.9356 后 fit 掉到 0.429，反而触发 whisper 词级对齐把整首
+        # 时间轴改坏（行间 18 秒空档、token 全挤在一起）。缩放后命中率没有明显变好就保持原时间轴。
+        if hit2 > hit + 0.05:
+            report["scale"] = round(sc, 4)
+            off, hit = off2, hit2
+            report["offsetSec"], report["hit"] = off, hit
+            report["found"] = hit >= MIN_HIT   # 缩放后的命中率才是最终判定依据
+        else:
+            sc = 1.0
     if hit < MIN_HIT:
         report["reason"] = f"词对上了，但这一版只有 {round(hit * 100)}% 的行对得上起唱，用它的时间轴偏移校准后再对"
         return timed(lines, off, f, sc), report
