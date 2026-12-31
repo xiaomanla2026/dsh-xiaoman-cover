@@ -575,7 +575,17 @@ def run_pitch_engine_stage(cfg: dict, dry_path: Path, work: Path, raw_f0: Path |
         args += ["--params", str(params_path)]
     try:
         import auto_pitch
-        if auto_pitch.find_extreme_glides(raw):
+        # 2026-12-31：只有修音参数真开了 extremeGlide 时 CREPE hints 才会被用（默认关，12-22 起）。
+        # 此前只看 raw 有没有极端滑落就无条件跑 CREPE —— 学《请让爱情相信你》白等 ~97s
+        # （实测带去/不带去 hints 的 pitch plan 逐帧一致）。参数文件读不出来时保守照旧跑。
+        glide_on = True
+        try:
+            import pitch_engine
+            over = json.loads(Path(params_path).read_text(encoding="utf-8")) if params_path and Path(params_path).exists() else None
+            glide_on = bool(pitch_engine.merge_params(over)["repairs"].get("extremeGlide", True))
+        except Exception:
+            glide_on = True
+        if glide_on and auto_pitch.find_extreme_glides(raw):
             dry_f0_path = work / "dry_f0_for_crepe.npy"
             crepe_path = work / "crepe_hints.npy"
             np.save(dry_f0_path, raw.astype(np.float32))
@@ -587,8 +597,12 @@ def run_pitch_engine_stage(cfg: dict, dry_path: Path, work: Path, raw_f0: Path |
             except Exception:
                 pass
             crepe_home = Path(cfg.get("home") or os.environ.get("XIAOMAN_SING_HOME") or os.environ.get("DSH_SING_HOME") or "~/.dsh/dsh-xiaoman-cover").expanduser()
+            # 2026-12-31：MIOpen 卷积调优库按输入形状逐条存，CREPE 段长每首不同 → 新歌常要现场调优
+            # ~70–270s（GPU 满载）。FAST 跳过调优直接走启发式：实测 23.6s（对比空库 268s）、
+            # 轨迹与调优版差均值 1.17Hz / 最大 4.44Hz，最终修音 plan 差 mean 0.0135 音分、最大 7.7 音分（无可听差）。
             run([py, str(Path(__file__).with_name("crepe_refine.py")), "--dry", str(dry_path),
-                 "--f0", str(dry_f0_path), "--out", str(crepe_path), "--home", str(crepe_home)])
+                 "--f0", str(dry_f0_path), "--out", str(crepe_path), "--home", str(crepe_home)],
+                env={"MIOPEN_FIND_MODE": "FAST"})
             if crepe_path.exists():
                 args += ["--crepe-hints", str(crepe_path)]
                 emit(step="pitch", state="log", message="自动修音：发现极端八度滑落段，已用局部 CREPE 轨迹兜底")
