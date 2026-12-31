@@ -24,7 +24,6 @@
     "bridge/server.mjs",
     "bridge/ddsp63_server.py",
     "bridge/f0_server.py",
-    "bridge/dsvc_server.py",
     "bridge/ddsp_server.py",
     "bridge/preprocess_one.py",
     "bridge/README.md",

@@ -10,7 +10,6 @@
   - `POST /reload`：JSON `{"ckpt": "…/model_xxxx.pt"}`，换音色模型（杀掉旧引擎、用新模型后台预热）。插件里「路径 → 换声模型 → 换上」就是打这个，不用重启桥
   - `GET /health`：`{"ready":true,"engine":"ddsp63","ckpt":"…","engineWarm":false}`；没配 `DSVC_HOME` 也能起，这时它只当转发器（把 `/convert` 转给 `ENGINE` 地址上已有的服务）
 - `ddsp_server.py` —— **默认引擎**：包住官方 DDSP-SVC 6.3（`github.com/yxlllc/DDSP-SVC` 的 `6.3` 分支），FastAPI，监听 6844；第一次请求时拉起来，闲置 5 分钟自动退出释放显存
-- `dsvc_server.py` —— 老路线（CNChTu/Diffusion-SVC + Flask），兼容保留
 
 ## 准备
 

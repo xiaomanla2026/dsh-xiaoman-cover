@@ -8,7 +8,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { dataDir, ensureService, proxyToCore, svcJson } from './backend';
+import { dataDir, proxyToCore, svcJson } from './backend';
 
 export const name = 'dsh-xiaoman-cover';
 /** 0.2.2 及以前宿主原生提供 connection；0.2.3+ 由 dsh-connection-bridge 基于 webServer 补回来 */

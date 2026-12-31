@@ -6,7 +6,7 @@
  * 用到的是 DSH 网页端的公开服务：slots（main、sidebar.panellist、tool.call.toolview）、layout（selectPanel）。
  */
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { App2 } from './ui2/App';
 import { TOOLCARD_CSS } from './ui2/style';
 import { getEngine } from './core/engine';

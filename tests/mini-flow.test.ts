@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildMiniFlow } from '../src/ui2/miniFlow';
-import type { JobNode } from '../src/learner';
+import type { JobNode } from '../src/core/jobTypes';
 
 const chain = (over: Partial<Record<string, Partial<JobNode>>> = {}): JobNode[] => ([
   { id: 'load', state: 'done', sec: 0.159 },
