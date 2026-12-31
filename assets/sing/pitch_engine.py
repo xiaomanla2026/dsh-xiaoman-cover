@@ -47,7 +47,8 @@ def _hoarse_arr(midi: np.ndarray) -> np.ndarray:
 
 def repair_deep_dips(f0: np.ndarray, *, min_drop: float = 5.0, min_frames: int = 6, max_frames: int = 45,
                      max_side_diff: float = 4.0, side_win: int = 30, gap: int = 6,
-                     dry: np.ndarray | None = None, sr: int = 16000, max_weak_rms: float = 0.08) -> tuple[np.ndarray, list[dict]]:
+                     dry: np.ndarray | None = None, sr: int = 16000, max_weak_rms: float = 0.08,
+                     gap_near: int = 12, near_margin: float = 0.25) -> tuple[np.ndarray, list[dict]]:
     """2026-12-22 Batch 25：短促深滑坑修复。只处理孤立、短促（0.06–0.45 s）、比两侧紧邻音高低 ≥5 半音、随后回到原音高附近
     （两侧中位差 ≤4 半音）的 U 型坑：用两侧音高的线性坡填平。不碰长低音/收尾下滑/真实转调（两侧差大）。
     例：《爱就爱》281.15–281.38 s（「部」尾→「我」起）从 midi 65 掉到 56.9 再回 68.5，old rules 都没抓到。"""
@@ -68,6 +69,7 @@ def repair_deep_dips(f0: np.ndarray, *, min_drop: float = 5.0, min_frames: int =
     valid = raw > 0
     midi = np.where(valid, 69.0 + 12.0 * np.log2(np.where(valid, raw, 1.0) / 440.0), np.nan)
     low = np.zeros(n, dtype=bool)
+    near = np.zeros(n, dtype=bool)
     done = np.zeros(n, dtype=bool)
     for i in range(n):
         if not valid[i]:
@@ -81,8 +83,14 @@ def repair_deep_dips(f0: np.ndarray, *, min_drop: float = 5.0, min_frames: int =
         if len(lw) < 12 or len(rw) < 12:
             continue
         lm = float(np.percentile(lw, 65)); rm = float(np.percentile(rw, 65))
-        if midi[i] < min(lm, rm) - min_drop:
+        d = min(lm, rm) - midi[i]
+        if d > min_drop:
             low[i] = True
+        # 2026-12-31：《因为爱情》3:25「我」长坑里，中间十几帧只比阈值高 0.2 半音，
+        # 被切成两段（各不够 min_frames 或侧窗被坑污染）→ 整段漏修。记下「贴阈值」帧，
+        # 只用来把相邻两截 low 中间的窄缝接上（不降低 min_drop，不碰真滑音）。
+        if d > min_drop - near_margin:
+            near[i] = True
     fixes = []
     i = 0
     while i < n:
@@ -105,8 +113,16 @@ def repair_deep_dips(f0: np.ndarray, *, min_drop: float = 5.0, min_frames: int =
             if k < n and low[k] and (k - a + 1) <= max_frames:
                 b = k
                 j = k + 1
-            else:
-                break
+                continue
+            # 窄缝（全是贴阈值帧、宽度 < gap_near）桥接：把被中间「刚过线」帧切开的 low 连成一段
+            k = j
+            while k < n and not low[k] and (k - j) < gap_near and near[k]:
+                k += 1
+            if k < n and low[k] and (k - j) < gap_near and (k - a + 1) <= max_frames:
+                b = k
+                j = k + 1
+                continue
+            break
         i = b + 1
         if not (min_frames <= (b - a + 1) <= max_frames):
             continue
@@ -253,6 +269,125 @@ def repair_octave_halves(f0: np.ndarray, *, dry: np.ndarray | None = None, sr: i
         fixes.append({**info, "toMidi": round(m + 12.0, 2)})
     return out, fixes, skipped
 
+
+
+def repair_short_octave_dips(f0: np.ndarray, *, dry: np.ndarray | None = None, sr: int = 16000,
+                             side_win: int = 30, gap: int = 8, pct: float = 75.0,
+                             min_drop: float = 4.0, max_drop: float = 15.5,
+                             min_frames: int = 1, max_frames: int = 10) -> tuple[np.ndarray, list[dict]]:
+    """2026-12-31：短/过渡型的半频碎裂段（1–10 帧）抢救。
+
+    repair_octave_halves 只认「整段正好半频」且 >=3 帧的连续段；《因为爱情》2:16「爱着」
+    的 raw 在正确高音里夹了 1–3 帧半频/过渡值（只比周围低 4–8 半音，不够 7.5 半音门槛），
+    修完长段后上下文干净了，再用干声 pyin 复测：只在 pyin 明确落在高音上下文（+-3.5 半音）
+    且明显高于 raw（>=1.25x）时，才把这几帧填成 pyin 值。3:25「我」pyin 也测到低音（比 0.87），
+    不会被动；真正的下滑/转音 pyin 跟着 raw 走，也不会被动。
+    """
+    raw = np.asarray(f0, dtype=np.float64)
+    out = raw.copy()
+    n = len(raw)
+    valid = raw > 0
+    md = np.where(valid, 69.0 + 12.0 * np.log2(np.where(valid, np.maximum(raw, 1e-9), 1.0) / 440.0), np.nan)
+    h = np.full(n, np.nan)
+    for i in range(n):
+        if not valid[i]:
+            continue
+        lw = md[max(0, i - side_win):max(0, i - gap)]
+        rw = md[i + gap:min(n, i + gap + side_win)]
+        lw = lw[np.isfinite(lw)]
+        rw = rw[np.isfinite(rw)]
+        if len(lw) < 6 or len(rw) < 6:
+            continue
+        lp = float(np.percentile(lw, pct))
+        rp = float(np.percentile(rw, pct))
+        if abs(lp - rp) > 6.0:
+            continue
+        h[i] = 0.5 * (lp + rp)
+    low = valid & np.isfinite(h) & (h - md >= min_drop) & (h - md <= max_drop)
+    fixes: list[dict] = []
+    if dry is None or len(dry) == 0:
+        return out, fixes
+    i = 0
+    while i < n:
+        if not low[i]:
+            i += 1
+            continue
+        a = i
+        while i < n and low[i]:
+            i += 1
+        b = i
+        if b - a < min_frames or b - a > max_frames:
+            continue
+        hh = float(np.nanmedian(h[a:b]))
+        mhz = float(np.median(raw[a:b]))
+        if not (hh > 0):
+            continue
+        try:
+            pv, nv, ne = _pyin_probe(dry, sr, a, b)
+        except Exception:
+            continue
+        need = max(1, min(3, int(math.ceil(0.5 * ne))))
+        if pv is None or ne <= 0 or nv < need:
+            continue
+        pvm = 69.0 + 12.0 * math.log2(max(pv, 1e-9) / 440.0)
+        if abs(pvm - hh) > 3.5:
+            continue
+        if pv < mhz * 1.25:
+            continue
+        out[a:b] = pv
+        fixes.append({"a": int(a), "b": int(b), "fromHz": round(mhz, 1), "pyinHz": round(pv, 1),
+                      "ctxMidi": round(hh, 2), "toMidi": round(pvm, 2)})
+    return out, fixes
+
+
+def repair_short_down_spikes(f0: np.ndarray, *, max_frames: int = 3, down: float = 3.0,
+                             endpoint_tol: float = 1.8) -> tuple[np.ndarray, list[dict]]:
+    """2026-12-31：极短（1–3 帧）的深下陷尖刺，只看紧挨着的两端，不用局部中位基线。
+
+    《因为爱情》3:25「我」起音处 205.41–205.43 raw 掉到 319/223/285 Hz、两侧 430/450 Hz；
+    原来的 repair_f0_glitches 用 +-0.25 s 中位基线，而这句在往上滑（340→445 Hz），
+    高音平台本身也离中位 >1.2 半音 → 被并成一大段超过 3 帧而拒修。这里要求：两端有声且相差
+    <=1.8 半音、中间每一帧都比两端都低 >=3 半音、总长 <=3 帧 → 按两端线性桥接（midi 域）。
+    """
+    raw = np.asarray(f0, dtype=np.float64)
+    out = raw.copy()
+    n = len(raw)
+    fixes: list[dict] = []
+    if n < 5:
+        return out, fixes
+    m = np.where(raw > 0, 69.0 + 12.0 * np.log2(np.maximum(raw, 1e-9) / 440.0), np.nan)
+    i = 1
+    while i < n - 1:
+        if not (raw[i] > 0 and raw[i - 1] > 0):
+            i += 1
+            continue
+        fixed = False
+        for L in range(1, max_frames + 1):
+            j = i + L
+            if j >= n or not (raw[j] > 0):
+                break
+            left = m[i - 1]
+            right = m[j]
+            if not (np.isfinite(left) and np.isfinite(right)):
+                break
+            if abs(left - right) > endpoint_tol:
+                continue
+            seg = m[i:j]
+            if not (np.all(np.isfinite(seg)) and np.all(seg < min(left, right) - down)):
+                continue
+            new = np.linspace(left, right, L + 2)[1:-1]
+            out[i:j] = 440.0 * 2.0 ** ((new - 69.0) / 12.0)
+            m[i:j] = new
+            fixes.append({"a": int(i), "b": int(j), "frames": int(L),
+                          "fromMidiMin": round(float(np.nanmin(seg)), 2),
+                          "fromMidiMax": round(float(np.nanmax(seg)), 2),
+                          "toMidi": round(float(np.median(new)), 2)})
+            i = j
+            fixed = True
+            break
+        if not fixed:
+            i += 1
+    return out, fixes
 
 def _voice_range_profile() -> dict | None:
     """2026-12-22 Batch 20：按当前声音模型读舒适音域档案（settings.voice → voices/<voice>/voice.json 的 range）。
@@ -607,6 +742,8 @@ def cmd_auto(args) -> dict:
     params = merge_params(overrides)
     octave_fixes: list[dict] = []
     octave_skipped: list[dict] = []
+    short_octave_fixes: list[dict] = []
+    short_spike_fixes: list[dict] = []
     dry16 = None
     if getattr(args, "dry", None) and Path(str(args.dry)).exists():
         try:
@@ -615,13 +752,26 @@ def cmd_auto(args) -> dict:
         except Exception:
             dry16 = None
     if params["repairs"].get("octaveHalf", True):
-        raw_f, octave_fixes, octave_skipped = repair_octave_halves(raw, dry=dry16, sr=16000)
-        if len(octave_fixes):
+        # 2026-12-31：迭代到没有新修复（最多 3 遍）。修掉前一段长半频后，上下文分位恢复，
+        # 紧跟着的短半频段（之前被前一段把左窗 75 分位拉低而判不出）第二遍才能抓到。
+        for _pass in range(3):
+            raw_f, fixes_p, skipped_p = repair_octave_halves(raw, dry=dry16, sr=16000)
+            octave_skipped.extend(skipped_p)
+            if not len(fixes_p):
+                break
+            octave_fixes.extend(fixes_p)
+            raw = raw_f.astype(np.float64)
+        raw_f, short_octave_fixes = repair_short_octave_dips(raw, dry=dry16, sr=16000)
+        if len(short_octave_fixes):
             raw = raw_f.astype(np.float64)
     deep_fixes: list[dict] = []
     if params["repairs"].get("deepDip", True):
         raw_f, deep_fixes = repair_deep_dips(raw, dry=dry16, sr=16000)
         if len(deep_fixes):
+            raw = raw_f.astype(np.float64)
+    if params["repairs"].get("glitchRepair", True):
+        raw_f, short_spike_fixes = repair_short_down_spikes(raw)
+        if len(short_spike_fixes):
             raw = raw_f.astype(np.float64)
     energy = None
     if args.energy:
@@ -714,6 +864,8 @@ def cmd_auto(args) -> dict:
             "deepDip": deep_fixes,
             "octaveHalf": octave_fixes,
             "octaveHalfSkipped": octave_skipped,
+            "shortOctave": short_octave_fixes,
+            "shortSpike": short_spike_fixes,
             "glitch": rep.get("glitchFixes", []),
             "octaveDip": rep.get("octaveDipFixes", []),
             "quietLow": rep.get("quietLowFixes", []),
