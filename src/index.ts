@@ -39,7 +39,7 @@ const ROUTES: Array<[string, string[]]> = [
   ['asset', ['GET']], ['telemetry', ['GET', 'POST']], ['tour', ['POST']], ['img', ['GET']], ['search', ['POST']], ['browse', ['GET']],
   ['update', ['GET']], ['lyrics-fill', ['POST']], ['lyrics-match', ['POST']], ['local-scan', ['POST']], ['local-audio', ['GET']], ['local-lyrics', ['POST']],
   ['song-delete', ['POST']], ['song-slim', ['POST']], ['song-import', ['POST']], ['open-dir', ['POST']], ['open-song-dir', ['POST']],
-  ['reveal', ['POST']], ['two-track', ['POST']], ['two-track-status', ['GET']],
+  ['reveal', ['POST']], ['export', ['POST']], ['two-track', ['POST']], ['two-track-status', ['GET']],
   ['voice-check', ['POST']], ['voice-import', ['POST']], ['voice-use', ['POST']], ['voice-remove', ['POST']], ['voice-rename', ['POST']], ['voice-sync', ['POST']],
   ['voice-profile', ['GET']], ['voice-range', ['POST']], ['svc-model', ['POST']],
   ['prepare', ['POST']], ['pretrain', ['GET']], ['pretrain-download', ['POST']], ['recipe', ['POST']], ['model', ['POST']], ['import', ['POST']],
