@@ -9,11 +9,14 @@
 **Windows 独立桌面软件 + DeepSeek Harness（DSH）插件，同一套学歌引擎**
 
 [![license](https://img.shields.io/badge/license-PolyForm%20NC%201.0.0%20%2B%20NO%20CLAUDE-2f3f74)](./LICENSE)
-[![version](https://img.shields.io/badge/version-0.4.10-4356b4)](./package.json)
+[![version](https://img.shields.io/badge/version-0.4.11-4356b4)](./package.json)
 [![platform](https://img.shields.io/badge/platform-Windows%20desktop%20%7C%20DSH%20plugin-3f9b88)](https://github.com/xiaomanla2026/xiaoman-sing-app/releases)
 
-**当前版本：`0.4.10`（正式版，2026-12-31 发布）**
-**线上最新正式版：`0.4.10`（2026-12-31）**
+**当前版本：`0.4.11`（正式版，2027-01-02 发布）**
+**线上最新正式版：`0.4.11`（2027-01-02）**
+
+> **0.4.11 说明（2027-01-02）**：UX 首批（首次引导/简洁主页/学歌直达/作品卡导出到 exports）、默认音色小满、人声模型 7 个（货架分组下载/选用）、本机接入默认放行、对唱双轨修音、中间文件保留最近 3 首/上限 5GB、DSH 浮动播放条修复、换声桥 f0_judge 漏装修复与测音高前自动起桥、NSF 魔搭镜像/下载超时与并行；详见 CHANGELOG.json 与 docs/说明书-0.4.11-详细版.html。
+
 > **0.4.10 说明**：① 主页左上角「小满的歌」LOGO 条可点开快捷条「我的声音 / 双人合唱」：直接切换当前音色、双人合唱（自动识别 / 双人合唱 / 独唱）、换哪个声部（女声 / 男声 / 两个一起换），缺官方音色可原地下载；学歌 / 重唱时 LOGO 条上标出「独唱 / 对唱」，自动识别到双人合唱会弹气泡约 5.5 秒。② 对唱检测修正：按女声主导段 / 男声主导段的中位音高比较（女声 ≥180Hz 且 ≥ 男声 ×1.25 才算对唱），不再把男声独唱误判成对唱，也不会因前 30 秒是男声主歌把真对唱误判成独唱；默认只换女声。③ 默认女声换成「opencpop-专业女声（1500步）」（voice id `opencpop-1500`），男声 `nansheng-tenor2` 改为按需下载（默认对唱只换女声，选男声 / 两个一起换且缺男声时才提示下载）。④ 混音新增「自动压伴奏」（默认开）：按人声实际在唱的片段匹配响度，自动让伴奏低于人声约 3.5 dB，可在混音步骤调或关；对唱保持原比例。⑤ 修音引擎修掉局部半频、深坑与短尖刺造成的音高跳变；F0 裁判（judge）以 FCPE / RMVPE 为主候选（默认 RMVPE）、增加置信度加权，原曲参考只作平票 tie-break。⑥ 歌词时间轴缩放只在命中率明显变好时采用，并过滤标题行；歌词多源 QQ → 网易云 → 酷狗、连字符歌手名拆分。⑦ 训练页新增三个选项：验证间隔（默认 150 步）、随机变调增强（默认开）、优化器（默认 Muon，可选 AdamW）；同时修掉「点开始训练立刻失败：ModuleNotFoundError: No module named 'tensorboard'」（引擎依赖补 tensorboard，一键准备自动补装，并给官方 saver.py 打幂等容错补丁）。⑧ 换声推理新增 method（euler / rk4，auto = 默认 euler）与 t_start（0–1，默认 0.0）；界面弹层提升到 top layer。⑨ 学歌提速：默认关的局部 CREPE 兜底不再白跑（省约 80–100 秒），真正运行时用 FAST；学歌配置页探测换声桥超时 1200ms → 200ms。⑩ 关于页更新源下拉改短标签 + 说明行；瘦身清理已退役代码与旧副本。桌面软件 0.4.10 同样支持「立即更新」与 4 项更新源（自动 / 仅连接 GitHub / 仅使用 ModelScope / 仅使用加速代理），Linux 仍手动下载 AppImage / deb。Windows 安装包 `xiaoman-sing-0.4.10-windows-x64-setup.exe`、Linux `XiaomanSing_0.4.10_linux-x64.AppImage` / `.deb`、DSH 主插件 `dsh-xiaoman-cover-0.4.10.tgz`（附件与校验信息见 release 页）；更新后重启 DSH 一次。
 > **0.4.9 说明**：修 AI 访问入口——0.4.8 的「AI 访问（MCP）」卡片原来放在已不用的旧页面（界面上点不到），0.4.9 起单独成「更多 → 其他工具 → AI 访问」一页：打开开关，复制 MCP 配置到 AI 客户端即可；DSH 插件本身仍在 DSH 插件页更新。桌面软件 0.4.9 另加了「立即更新」（关于页/更新弹窗：下载 → SHA-256 校验 → 静默安装 → 自动重启）和「更新源」下拉。
 > **0.4.8 说明**：① 新增「AI 访问（MCP）」——同一份 `xiaoman-rust-shell.exe --mcp` 提供标准 stdio MCP 服务（不用另装一套），12 个工具与 DSH 主插件的 `music_*` 一一对应；开关默认关，可复制 MCP 配置（0.4.9 起入口为「更多 → 其他工具 → AI 访问」独立页）。② 推荐配方更新：人声分离换 `sep-resurrection`（二胡等乐器串进人声更少）、拆主唱换 `kara-anvuew`（ov2 加速配置，质量一样、快约 1/3）。③ 拆主唱质检修复：主唱轨完全静音（≤−80 dB）的纯和声段不再算坏帧（《木兰星》这类和声重的歌不再误回退整轨），警告措辞改为「主唱分轨异常」。④ 清理旧代码与 `dsh-xiaoman-qq` 启动报错。更新后重启 DSH 一次。
