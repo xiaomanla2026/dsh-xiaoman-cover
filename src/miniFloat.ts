@@ -423,13 +423,16 @@ export function mountMiniPlayer(): () => void {
     const roots = Array.from(document.querySelectorAll<HTMLElement>('.xm-root'));
     for (const el of roots) {
       try {
-        const cv = (el as unknown as { checkVisibility?: (o: { checkOpacity: boolean; checkVisibilityCSS: boolean }) => boolean }).checkVisibility;
-        if (typeof cv === 'function') {
-          if (cv.call(el, { checkOpacity: true, checkVisibilityCSS: true })) return true;
-        } else {
-          const r = el.getBoundingClientRect();
-          if (r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== 'hidden') return true;
-        }
+        // 2027-01-02：DSH 0.4.0-rc.2 里 checkVisibility() 会把已经隐藏/零尺寸的插件容器也判成「可见」，
+        // 于是全局浮动播放条被当成「面板可见，面板自己有播放条」永远藏起来（后台学完自动播放时 DSH 不跳浮条）。
+        // 改成看真实几何：必须有尺寸、与视口有交叠、且没有被 display/visibility/opacity 隐藏。
+        const r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) continue;
+        if (r.right <= 0 || r.bottom <= 0 || r.left >= window.innerWidth || r.top >= window.innerHeight) continue;
+        if (!el.getClientRects().length) continue;
+        const st = getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) < 0.05) continue;
+        return true;
       } catch { /* ignore */ }
     }
     return false;
