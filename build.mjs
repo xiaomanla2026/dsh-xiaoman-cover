@@ -34,6 +34,8 @@ await build({
   platform: 'browser',
   format: 'cjs',
   target: 'es2022',
+  // 2027-01-01 UX 首批：示例试听 mp3 内嵌进 client bundle（DSH 页面下没有独立静态路由）
+  loader: { '.mp3': 'dataurl' },
   jsx: 'automatic',
   external: ['react', 'react/jsx-runtime'],
   minify: true,
