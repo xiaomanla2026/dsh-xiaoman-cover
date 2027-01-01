@@ -423,16 +423,27 @@ export function mountMiniPlayer(): () => void {
     const roots = Array.from(document.querySelectorAll<HTMLElement>('.xm-root'));
     for (const el of roots) {
       try {
-        // 2027-01-02：DSH 0.4.0-rc.2 里 checkVisibility() 会把已经隐藏/零尺寸的插件容器也判成「可见」，
-        // 于是全局浮动播放条被当成「面板可见，面板自己有播放条」永远藏起来（后台学完自动播放时 DSH 不跳浮条）。
-        // 改成看真实几何：必须有尺寸、与视口有交叠、且没有被 display/visibility/opacity 隐藏。
+        // 2027-01-02：DSH 0.4.0-rc.2 里 checkVisibility() / 单纯看 rect 都不可靠（切走的插件容器可能仍留在 DOM 里、
+        // 有尺寸、在视口内，只是被别的面板盖住/祖先被隐藏）→ 浮条误以为「面板可见」一直不显示。
+        // 改成：祖先链不能有隐藏；有尺寸且在视口内；再用 elementFromPoint 确认面板真的盖在最上面（采样点命中面板才算可见）。
+        let shown = true;
+        for (let n: HTMLElement | null = el; n && n !== document.body; n = n.parentElement) {
+          const cs = getComputedStyle(n);
+          if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse' || Number(cs.opacity) < 0.05) { shown = false; break; }
+        }
+        if (!shown) continue;
         const r = el.getBoundingClientRect();
-        if (r.width < 2 || r.height < 2) continue;
+        if (r.width < 40 || r.height < 40) continue;
         if (r.right <= 0 || r.bottom <= 0 || r.left >= window.innerWidth || r.top >= window.innerHeight) continue;
-        if (!el.getClientRects().length) continue;
-        const st = getComputedStyle(el);
-        if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) < 0.05) continue;
-        return true;
+        const pts: Array<[number, number]> = [[0.5, 0.12], [0.5, 0.5], [0.5, 0.88], [0.15, 0.5], [0.85, 0.5]];
+        let hits = 0;
+        for (const [fx, fy] of pts) {
+          const x = Math.max(0, Math.min(window.innerWidth - 1, r.left + r.width * fx));
+          const y = Math.max(8, Math.min(window.innerHeight - 1, r.top + r.height * fy));
+          const top = document.elementFromPoint(x, y);
+          if (top && (top === el || el.contains(top))) hits++;
+        }
+        if (hits >= 2) return true;
       } catch { /* ignore */ }
     }
     return false;
