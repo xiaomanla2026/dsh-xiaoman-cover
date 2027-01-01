@@ -70,7 +70,14 @@ def run(ctx, spec=None) -> dict:
         sf.write(str(inst_path), mix[:n] - voc[:n], p.SR, subtype="PCM_16")
     ctx.state["inst_path"] = inst_path
     if cfg.get("keepEdit", True):
-        p.keep_edit(work, out, key, scores, f0_transposed=bool(ctx.state.get("f0_transposed")))
+        _second = None
+        if ctx.state.get("duet_cover2_path"):
+            _second = {
+                "dir": str(work / "duet2"),
+                "key": int(ctx.state.get("duet_second_key") or 0),
+                "transposed": bool(ctx.state.get("duet_second_transposed")),
+            }
+        p.keep_edit(work, out, key, scores, f0_transposed=bool(ctx.state.get("f0_transposed")), second=_second)
     if p.backing_shift(key):
         p.shift_backing(inst_path, p.backing_shift(key))
     if back_path.exists():

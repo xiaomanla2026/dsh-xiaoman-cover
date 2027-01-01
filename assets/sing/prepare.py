@@ -771,7 +771,7 @@ def mix_song(cover: Path, inst: Path, back: Path | None, out: Path, harmony: flo
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
-def keep_edit(work: Path, out: Path, key: int, scores: dict, f0_transposed: bool = False) -> None:
+def keep_edit(work: Path, out: Path, key: int, scores: dict, f0_transposed: bool = False, second: dict | None = None) -> None:
     """What the pitch page needs: the stems of every learning step (original, accompaniment, vocals, lead, harmony, dry vocal, for spectrograms and A/B listening), the untransposed accompaniment, measured and fixed pitch. Dry vocal is lossless (used to re-convert her voice)"""
     edit = out / "edit"; edit.mkdir(parents=True, exist_ok=True)
     mp3 = lambda src, dst: run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-c:a", "libmp3lame", "-q:a", "2", str(dst)])
@@ -807,6 +807,31 @@ def keep_edit(work: Path, out: Path, key: int, scores: dict, f0_transposed: bool
     keep_ops = prev.get("ops") if isinstance(prev.get("ops"), list) else []
     keep_key = prev.get("key") if isinstance(prev.get("key"), (int, float)) else key
     _write_text_atomic(ej, json.dumps({"format": 1, "autoKey": key, "key": int(keep_key), "keyScores": scores, "ops": keep_ops}, ensure_ascii=False))
+    # 2026-01-01：对唱「两边都换」时把第二轨（男声）的修音素材也留在 edit/duet2/，修音页可切轨编辑、重唱两轨一起重新修音换声。
+    _sec_work = work / "duet2"
+    _sec_edit = edit / "duet2"
+    if second and (Path(second.get("dir") or "") == _sec_work) and (_sec_work / "dry.wav").exists():
+        _sec_edit.mkdir(parents=True, exist_ok=True)
+        run(["ffmpeg", "-v", "error", "-y", "-i", str(_sec_work / "dry.wav"), "-ac", "1", "-c:a", "flac", str(_sec_edit / "dry.flac")])
+        for name in ("raw.npy", "pitch.npy"):
+            if (_sec_work / name).exists():
+                if name == "pitch.npy" and second.get("transposed"):
+                    _pl2 = np.load(_sec_work / name).astype(np.float32)
+                    _k2 = int(second.get("key") or 0)
+                    _g2 = np.float32(2.0 ** (-_k2 / 12.0))
+                    _pl2 = np.where(_pl2 > 0, _pl2 * _g2, _pl2).astype(np.float32)
+                    np.save(_sec_edit / "plan.npy", _pl2)
+                else:
+                    shutil.copy(_sec_work / name, _sec_edit / ("plan.npy" if name == "pitch.npy" else name))
+        try:
+            _prev2 = json.loads((_sec_edit / "edit.json").read_text(encoding="utf-8")) if (_sec_edit / "edit.json").exists() else {}
+        except Exception:
+            _prev2 = {}
+        _ops2 = _prev2.get("ops") if isinstance(_prev2.get("ops"), list) else []
+        _key2 = _prev2.get("key") if isinstance(_prev2.get("key"), (int, float)) else key
+        _write_text_atomic(_sec_edit / "edit.json", json.dumps({"format": 1, "autoKey": key, "key": int(_key2), "ops": _ops2}, ensure_ascii=False))
+    elif _sec_edit.exists():
+        shutil.rmtree(_sec_edit, ignore_errors=True)
     # 2026-12-23 Batch 46：back.wav 不在（无伴唱 / karaoke 质检回退删掉了）时清掉旧 edit/back.mp3，修音页就不会再把旧和声混回来。
     if not (work / "back.wav").exists():
         try:

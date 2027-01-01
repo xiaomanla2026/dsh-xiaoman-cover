@@ -42,6 +42,8 @@ def run(ctx, spec=None) -> dict:
         raise RuntimeError("duet2: 第二轨换声没有产出 cover.wav")
     ctx.state["duet_cover2_path"] = str(cv2)
     ctx.state["duet_second_key"] = int(sub.state.get("key") or 0)
+    # 2026-01-01：第二轨修音页的基准 plan 需要知道它当时是否已被整首移调（keep_edit 里除回 2^(-k/12)）
+    ctx.state["duet_second_transposed"] = bool(sub.state.get("f0_transposed"))
     ctx.state["duet_second_conv"] = sub.state.get("conv_info") or {}
     ctx.state["back_path"] = cv2
     return {"duet_cover2": str(cv2)}

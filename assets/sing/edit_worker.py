@@ -329,7 +329,7 @@ def _mix_trim_am(d: Path) -> float:
         return 0.8
 
 
-def _get_acc(d: Path, bs: int, key: int, inst_gain: float | None = None) -> np.ndarray:
+def _get_acc(d: Path, bs: int, key: int, inst_gain: float | None = None, use_default_other: bool = True, other_path: Path | None = None) -> np.ndarray:
     # same mix levels as prepare.mix_song (recipe.json harmonyMix/accompanimentMix; 2026-12-23 默认与学歌一致 0.4 / 0.8)
     hm, am = 0.4, 0.8
     try:
@@ -337,7 +337,7 @@ def _get_acc(d: Path, bs: int, key: int, inst_gain: float | None = None) -> np.n
         hm, am = float(rc.get("harmonyMix", 0.4)), float(rc.get("accompanimentMix", 0.8))
     except Exception:
         pass
-    other = _duet_back_path(d)
+    other = _duet_back_path(d) if use_default_other else other_path
     if other is not None:
         # 对唱：与学歌 stages/mix.py 一致——另一声部满量 1.0、伴奏 0.9（之前重唱只混 inst×0.8 + 和声，男声整轨消失）
         hm, am = 1.0, 0.9
@@ -358,6 +358,28 @@ def _get_acc(d: Path, bs: int, key: int, inst_gain: float | None = None) -> np.n
             del _cache[old]  # keep only one key's accompaniment in memory per song
         _cache[k] = inst.astype(np.float32)
     return _cache[k]
+
+
+def _duet_second_voice(cfg: dict) -> str:
+    """对唱「两边都换」时第二轨（男声）用的音色 ckpt（recipe.duet.ckptMale；空 = 跟随当前音色）。"""
+    dj = cfg.get("duet") if isinstance(cfg.get("duet"), dict) else {}
+    return str(dj.get("ckptMale") or "")
+
+
+def _ensure_voice(cfg: dict, ckpt: str) -> None:
+    if not ckpt:
+        return
+    from stages import voice_switch
+    voice_switch.ensure_voice(cfg, ckpt)
+
+
+def _inst_layer(d: Path, bs: int, am: float) -> np.ndarray:
+    """只含伴奏 inst.mp3 的一层（按 am 缩放并按 bs 移调）；对唱重唱时第二轨单独重新渲染后混入，不再和伴奏一起被 DSP 移调。"""
+    inst = load44(d / "inst.mp3") * am
+    if bs:
+        from pedalboard import Pedalboard, PitchShift  # noqa: E402
+        inst = Pedalboard([PitchShift(semitones=bs)])(inst.T, P.SR).T
+    return inst.astype(np.float32)
 
 
 def accomp(d: Path, key: int) -> dict:
@@ -391,12 +413,17 @@ def to44(y: np.ndarray, sr: int) -> np.ndarray:
     return librosa.resample(y, orig_sr=sr, target_sr=P.SR) if sr != P.SR else y
 
 
-def phrase(d: Path, cfg_path: str, start: float, end: float, f0: np.ndarray, key: int) -> dict:
+def phrase(d: Path, cfg_path: str, start: float, end: float, f0: np.ndarray, key: int, track: str = "main") -> dict:
     cfg = json.loads(Path(cfg_path).read_text(encoding="utf-8"))
-    y = dry16(d)
+    td = d / "duet2" if track == "second" else d
+    if not (td / "dry.flac").exists():
+        raise RuntimeError("这首没有第二声部的修音素材")
+    y = dry16(td)
     dur = len(y) / SR16
     a, b = max(0.0, start - PAD), min(dur, end + PAD)
     t = time.time()
+    if track == "second":
+        _ensure_voice(cfg, _duet_second_voice(cfg))
     voc, sr = render(cfg, y[int(a * SR16):int(b * SR16)], f0[int(a * 100):int(b * 100)], key)
     voc = to44(voc, sr)
     # 2026-12-22 Batch 25：试听片段也走学歌/保存重唱同一套 postfx（afftdn 降噪 / deesser 去齿音 / 可选 enhance），音色一致
@@ -417,7 +444,7 @@ def phrase(d: Path, cfg_path: str, start: float, end: float, f0: np.ndarray, key
         voc = voc * (10 ** (VOICE_RMS_DB / 20) / max(float(np.sqrt(np.mean(active ** 2))), 1e-4))
     _bs = P.backing_shift(int(key))
     _ig = None
-    if _duet_back_path(d) is None:
+    if track == "main" and _duet_back_path(d) is None:
         _auto_on, _under = _mix_auto_cfg(d)
         if _auto_on:
             try:
@@ -425,7 +452,13 @@ def phrase(d: Path, cfg_path: str, start: float, end: float, f0: np.ndarray, key
                 _ig, _minfo = P.auto_accomp_gain(voc, _inst_seg, _under, _mix_trim_am(d))
             except Exception:
                 _ig = None
-    acc = _get_acc(d, _bs, key, inst_gain=_ig)[int(a * P.SR):int(b * P.SR)]
+    if track == "second":
+        # 试听第二轨：伴奏 + 学歌时的第一轨换声（若有）；第一轨的旧版本只作试听参照，保存时两轨都重新生成
+        _first = d.parent / "work" / "cover.wav"
+        _other = _first if (_first.exists() and _first.stat().st_size > 1000) else None
+        acc = _get_acc(d, _bs, key, inst_gain=None, use_default_other=False, other_path=_other)[int(a * P.SR):int(b * P.SR)]
+    else:
+        acc = _get_acc(d, _bs, key, inst_gain=_ig)[int(a * P.SR):int(b * P.SR)]
     n = min(len(acc), len(voc))
     mix = acc[:n] + voc[:n, None]
     peak = float(np.abs(mix).max())
@@ -475,25 +508,34 @@ def _postfx(cover: Path, cfg: dict, work: Path) -> None:
         tmp.replace(cover)
 
 
-def save(d: Path, cfg_path: str, f0: np.ndarray, key: int) -> dict:
+def save(d: Path, cfg_path: str, f0: np.ndarray, key: int, second: dict | None = None) -> dict:
     """Re-convert the whole song and mix it with the same accompaniment used for previews (already transposed, harmony mixed at learning volume).
     Intermediate files go to the local temp dir: song libraries often live on Windows drives (slow inside WSL)"""
     cfg = json.loads(Path(cfg_path).read_text(encoding="utf-8"))
     song_dir = d.parent
     t = time.time()
     # whole-song conversion can take well over the 300s phrase timeout; bridge allows 900s
+    has_second = bool(second and (Path(second.get("dir") or "") / "dry.flac").exists())
     voc, sr = render(cfg, dry16(d), f0, key, timeout=900.0)
     work = Path(tempfile.mkdtemp(prefix="singinglab-save-"))
     try:
         cover = work / "cover.wav"
         sf.write(cover, voc, sr, subtype="PCM_16")
         _postfx(cover, cfg, work)  # Batch 17：降噪/去齿音/增强（同学歌成品），再混音
+        cover2 = work / "cover2.wav"
+        if has_second:
+            # 2026-01-01 对唱「两边都换」：第二轨（男声）也重新跑一遍换声（修音后的 f0 由修音页传来），不再沿用学歌时旧文件
+            sd = Path(second["dir"])
+            _ensure_voice(cfg, _duet_second_voice(cfg))
+            voc2, sr2 = render(cfg, dry16(sd), second["f0"], key, timeout=900.0)
+            sf.write(cover2, voc2, sr2, subtype="PCM_16")
+            _postfx(cover2, cfg, work)
         acc = work / "acc.wav"
         _bs = P.backing_shift(int(key))
         # 2026-12-31：`_get_acc` 已按对唱模式混入另一路（只换女声→男声原唱 1.0；只换男声→女声原唱 1.0；两边都换→duet2/cover.wav 1.0；伴奏 0.9）
         _auto_on, _under = _mix_auto_cfg(d)
         _cover_mix = cover
-        if _auto_on and _duet_back_path(d) is None:
+        if _auto_on and _duet_back_path(d) is None and not has_second:
             # 自动压伴奏：先按成品同一 loudnorm 规范女声，再量唱段人声/伴奏响度，自动定伴奏增益
             _cover_mix = work / "cover_norm.wav"
             P.run([FFMPEG, "-v", "error", "-y", "-i", str(cover), "-af",
@@ -506,7 +548,26 @@ def save(d: Path, cfg_path: str, f0: np.ndarray, key: int) -> dict:
             graph = ("[0:a]anull[v];"
                      "[v][1:a]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]")
         else:
-            sf.write(acc, np.clip(_get_acc(d, _bs, key), -1, 1), P.SR, subtype="PCM_16")
+            if has_second:
+                # 伴奏×0.9（移调）+ 重新换声的第二轨×1.0（已按 key 渲染）；第一轨由下方 loudnorm 混入
+                _acc2 = _inst_layer(d, _bs, 0.9)
+                _y2, _sr2 = sf.read(cover2, dtype="float32", always_2d=True)
+                if _sr2 != P.SR:
+                    _y2 = librosa.resample(_y2.T, orig_sr=_sr2, target_sr=P.SR).T
+                if _y2.shape[1] == 1:
+                    _y2 = np.repeat(_y2, 2, axis=1)
+                _n2 = max(len(_acc2), len(_y2))
+                _mix2 = np.pad(_acc2, ((0, _n2 - len(_acc2)), (0, 0))) + np.pad(_y2, ((0, _n2 - len(_y2)), (0, 0)))
+                sf.write(acc, np.clip(_mix2, -1, 1), P.SR, subtype="PCM_16")
+                try:
+                    # 新第二轨写回 work/duet2/cover.wav，后续试听/再保存混回的是这次重新修音换声的版本
+                    _dst2 = d.parent / "work" / "duet2" / "cover.wav"
+                    _dst2.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(cover2, _dst2)
+                except Exception as _err:  # noqa: BLE001
+                    log("[save] 第二轨写回缓存失败：" + str(_err)[:160])
+            else:
+                sf.write(acc, np.clip(_get_acc(d, _bs, key), -1, 1), P.SR, subtype="PCM_16")
             graph = ("[0:a]aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo[v];"
                      "[v][1:a]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]")  # same loudness/limiter as prepare.mix_song; accomp track already has recipe levels
         song_p = song_dir / "song.json"
@@ -563,9 +624,16 @@ def handle(msg: dict) -> dict:
     if cmd == "accomp":
         return accomp(d, int(msg.get("key", 0)))
     if cmd == "phrase":
-        return phrase(d, msg["cfg"], float(msg["start"]), float(msg["end"]), checked_f0(d, msg["f0"]), int(msg.get("key", 0)))
+        _tr = str(msg.get("track") or "main")
+        _td = d / "duet2" if _tr == "second" else d
+        return phrase(d, msg["cfg"], float(msg["start"]), float(msg["end"]), checked_f0(_td, msg["f0"]), int(msg.get("key", 0)), track=_tr)
     if cmd == "save":
-        return save(d, msg["cfg"], checked_f0(d, msg["f0"]), int(msg.get("key", 0)))
+        _sec = msg.get("second")
+        _sec_arg = None
+        if isinstance(_sec, dict) and _sec.get("dir") and _sec.get("f0"):
+            _sd = Path(_sec["dir"])
+            _sec_arg = {"dir": _sd, "f0": checked_f0(_sd, _sec["f0"])}
+        return save(d, msg["cfg"], checked_f0(d, msg["f0"]), int(msg.get("key", 0)), second=_sec_arg)
     raise RuntimeError(f"不认识的命令 {cmd}")
 
 
