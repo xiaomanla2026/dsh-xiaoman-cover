@@ -237,8 +237,15 @@ export function mountMiniPlayer(): () => void {
     try {
       const saved = JSON.parse(localStorage.getItem(KEY_POS) || 'null');
       if (saved && typeof saved.x === 'number' && typeof saved.y === 'number') {
-        host.style.left = saved.x + 'px'; host.style.top = saved.y + 'px';
-        host.style.right = 'auto'; host.style.bottom = 'auto';
+        // 2027-01-02：旧坐标可能来自别的窗口尺寸/屏幕——若落在当前视口外（会「已显示但看不见」），丢弃回默认右下角
+        const w = Math.max(MIN_W, Math.min(MAX_W, Number(saved.w) || 300));
+        const h = Math.max(MIN_H, Number(saved.h) || 190);
+        if (saved.x + w > 40 && saved.y + h > 40 && saved.x < window.innerWidth - 40 && saved.y < window.innerHeight - 40) {
+          host.style.left = saved.x + 'px'; host.style.top = saved.y + 'px';
+          host.style.right = 'auto'; host.style.bottom = 'auto';
+        } else {
+          localStorage.removeItem(KEY_POS);
+        }
       }
     } catch { /* ignore */ }
   };
@@ -246,8 +253,21 @@ export function mountMiniPlayer(): () => void {
     host.style.width = ''; host.style.height = '';
     try {
       const saved = JSON.parse(localStorage.getItem(KEY_SIZE) || 'null');
-      if (saved && typeof saved.w === 'number') host.style.width = Math.max(MIN_W, Math.min(MAX_W, saved.w)) + 'px';
-      if (saved && typeof saved.h === 'number') host.style.height = Math.max(MIN_H, saved.h) + 'px';
+      if (saved && typeof saved.w === 'number' && saved.w >= MIN_W && saved.w <= MAX_W) host.style.width = saved.w + 'px';
+      if (saved && typeof saved.h === 'number' && saved.h >= MIN_H && saved.h <= window.innerHeight - 20) host.style.height = saved.h + 'px';
+    } catch { /* ignore */ }
+  };
+  // 显示时再校验一次：真的在视口里、有尺寸；不在就复位（防止历史位置/窗口缩小后跑出屏幕）
+  const keepInView = (): void => {
+    if (host.style.display === 'none' || host.classList.contains('is-pip')) return;
+    try {
+      const r = host.getBoundingClientRect();
+      if (r.width < 10 || r.height < 10 || r.right <= 0 || r.bottom <= 0 || r.left >= window.innerWidth - 20 || r.top >= window.innerHeight - 20
+        || r.left < -r.width + 20 || r.top < -r.height + 20) {
+        host.style.left = ''; host.style.top = ''; host.style.right = ''; host.style.bottom = '';
+        host.style.width = ''; host.style.height = '';
+        try { localStorage.removeItem(KEY_POS); } catch { /* ignore */ }
+      }
     } catch { /* ignore */ }
   };
   restorePos();
@@ -463,6 +483,7 @@ export function mountMiniPlayer(): () => void {
     if (dismissedId && curId === dismissedId && !s.playing) hidden = true;
     // 插件面板里有自己的播放条（.xm-mini），这里躲开；PiP 桌面小窗始终显示
     host.style.display = hidden && !inPip ? 'none' : (inPip || !panelUiVisible()) ? 'flex' : 'none';
+    if (host.style.display === 'flex') { try { window.requestAnimationFrame(keepInView); } catch { /* ignore */ } }
     title.textContent = s.current.title || '正在播放';
     currentArtist = s.current.artist || '本地';
     play.innerHTML = s.playing ? ICON.pause : ICON.play;
