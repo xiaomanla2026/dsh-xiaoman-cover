@@ -58,7 +58,7 @@ class DuetMixTest(unittest.TestCase):
             edit = self._mk(Path(td), "female", enabled=False, extra="male.wav")
             self.assertIsNone(E._duet_back_path(edit))
 
-    def test_get_acc_mixes_male_full_and_inst_09(self):
+    def test_get_acc_mixes_male_full_and_inst_recipe_08(self):
         with tempfile.TemporaryDirectory() as td:
             edit = self._mk(Path(td), "female", extra="male.wav")
             n = 2000
@@ -69,8 +69,9 @@ class DuetMixTest(unittest.TestCase):
             E._cache.clear()
             with mock.patch.object(E, "load44", side_effect=fake_load):
                 acc = E._get_acc(edit, 0, 0)
-            # inst×0.9 + male×1.0 = 0.9 + 0.5 = 1.4
-            self.assertAlmostEqual(float(np.mean(acc)), 1.4, places=5)
+            # 2027-01-01 审查修复：关自动压伴奏时对唱伴奏跟 recipe.accompanimentMix（默认 0.8，和学歌 mix.py 同一口径）
+            # inst×0.8 + male×1.0×0.5 = 0.8 + 0.5 = 1.3
+            self.assertAlmostEqual(float(np.mean(acc)), 1.3, places=5)
             E._cache.clear()
 
     def test_duet_auto_gain_not_overridden(self):

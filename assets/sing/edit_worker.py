@@ -339,10 +339,8 @@ def _get_acc(d: Path, bs: int, key: int, inst_gain: float | None = None, use_def
         pass
     other = _duet_back_path(d) if use_default_other else other_path
     if other is not None:
-        # 对唱：另一声部满量 1.0；没给 inst_gain（关掉自动压伴奏）时伴奏按旧固定 0.9，给 inst_gain 时按自动算出的增益
+        # 对唱：另一声部满量 1.0；伴奏在关掉自动压伴奏时跟 recipe.accompanimentMix（默认 0.8，和学歌 mix.py 同一口径），给 inst_gain 时按自动算出的增益
         hm = 1.0
-        if inst_gain is None:
-            am = 0.9
     ig = am if inst_gain is None else float(inst_gain)
     k = ("acc", str(d), bs, round(hm, 3), round(am, 3), round(ig, 4), _acc_sig(d, hm, am, other))
     if k not in _cache:
@@ -392,7 +390,7 @@ def accomp(d: Path, key: int) -> dict:
         hm, am = 0.4, 0.8
     other = _duet_back_path(d)
     if other is not None:
-        hm, am = 1.0, 0.9
+        hm = 1.0  # 对唱另一声部满量 1.0；伴奏仍按 recipe.accompanimentMix（默认 0.8）
     sig = _acc_sig(d, hm, am, other)
     out = d / f"accomp{bs:+d}-{sig}.mp3"
     if not out.exists():
@@ -537,7 +535,7 @@ def save(d: Path, cfg_path: str, f0: np.ndarray, key: int, second: dict | None =
             _postfx(cover2, cfg, work)
         acc = work / "acc.wav"
         _bs = P.backing_shift(int(key))
-        # 2026-12-31：`_get_acc` 已按对唱模式混入另一路（只换女声→男声原唱 1.0；只换男声→女声原唱 1.0；两边都换→duet2/cover.wav 1.0；伴奏 0.9）
+        # 2026-12-31：`_get_acc` 已按对唱模式混入另一路（只换女声→男声原唱 1.0；只换男声→女声原唱 1.0；两边都换→duet2/cover.wav 1.0；伴奏按 recipe.accompanimentMix，默认 0.8）
         _auto_on, _under = _mix_auto_cfg(d)
         _cover_mix = cover
         _duet_other = _duet_back_path(d)
@@ -576,8 +574,8 @@ def save(d: Path, cfg_path: str, f0: np.ndarray, key: int, second: dict | None =
                      "[v][1:a]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]")
         else:
             if has_second:
-                # 伴奏×0.9（移调）+ 重新换声的第二轨×1.0（已按 key 渲染）；第一轨由下方 loudnorm 混入
-                _acc2 = _inst_layer(d, _bs, 0.9)
+                # 伴奏×recipe.accompanimentMix（默认 0.8，移调）+ 重新换声的第二轨×1.0（已按 key 渲染）；第一轨由下方 loudnorm 混入
+                _acc2 = _inst_layer(d, _bs, _mix_trim_am(d))
                 _y2, _sr2 = sf.read(cover2, dtype="float32", always_2d=True)
                 if _sr2 != P.SR:
                     _y2 = librosa.resample(_y2.T, orig_sr=_sr2, target_sr=P.SR).T
