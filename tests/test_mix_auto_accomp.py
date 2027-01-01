@@ -47,6 +47,30 @@ class MixAutoAccompTest(unittest.TestCase):
         self.assertFalse(info["used"])
         self.assertAlmostEqual(g, 0.8)
 
+    def test_duet_other_voice_counts_as_vocal(self):
+        """2027-01-01 ④：对唱另一路也算「人声」——只在另一路唱的那段也要算进唱段，两路合起来按目标压伴奏。"""
+        sr = prepare.SR
+        t = np.arange(sr * 4) / sr
+        voice = np.zeros_like(t)
+        other = np.zeros_like(t)
+        a1, b1 = int(sr * 0.5), int(sr * 2.0)
+        a2, b2 = int(sr * 2.0), int(sr * 3.5)
+        voice[a1:b1] = 0.20 * np.sin(2 * np.pi * 440 * t[a1:b1])
+        other[a2:b2] = 0.90 * np.sin(2 * np.pi * 550 * t[a2:b2])
+        inst = 0.6 * np.sin(2 * np.pi * 997 * t)
+        g1, info1 = prepare.auto_accomp_gain(voice, inst, 3.5, 0.8)
+        g2, info2 = prepare.auto_accomp_gain(voice, inst, 3.5, 0.8, other=other, other_gain=1.0)
+        self.assertFalse(info1["otherUsed"])
+        self.assertTrue(info2["otherUsed"])
+        self.assertTrue(info2["used"])
+        # 唱段从主轨单独唱的 ~1.5s 变成两路合起来 ~3.0s
+        self.assertGreater(info2["activeSec"], info1["activeSec"] + 1.0)
+        # 另一路更响 → 合起来的人声能量更大 → 伴奏可以相对更高（增益更大），不会把伴奏误压太低
+        self.assertGreater(g2, g1)
+        # other_gain=0 与不传 other 完全一致（关掉另一路就不参与）
+        g0, _ = prepare.auto_accomp_gain(voice, inst, 3.5, 0.8, other=other, other_gain=0.0)
+        self.assertAlmostEqual(g0, g1, delta=g1 * 0.02)
+
     def test_steps_schema_and_cfg_mapping(self):
         by_step = pipeline.step_schema()
         defs = {p["key"]: p for p in by_step["mix"]}
@@ -92,6 +116,46 @@ class MixAutoAccompTest(unittest.TestCase):
             diff = v_db - i_db
             self.assertGreater(diff, 2.3)
             self.assertLess(diff, 4.7)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "需要 ffmpeg")
+    def test_mix_song_duet_auto_balances_combined_voices(self):
+        """对唱 duet=True：成品里「两路合起来的人声」在唱段比伴奏高约 accompUnderDb dB。"""
+        sr = prepare.SR
+        t = np.arange(sr * 4) / sr
+        voice = np.zeros_like(t)
+        other = np.zeros_like(t)
+        a, b = int(sr * 0.8), int(sr * 3.2)
+        voice[a:b] = 0.20 * np.sin(2 * np.pi * 440 * t[a:b])
+        other[a:b] = 0.28 * np.sin(2 * np.pi * 660 * t[a:b])
+        inst = 0.5 * np.sin(2 * np.pi * 1000 * t)
+        tmp = Path(tempfile.mkdtemp(prefix="xm-mix-duet-test-"))
+        try:
+            vp = tmp / "cover.wav"
+            ip = tmp / "inst.wav"
+            bp = tmp / "back.wav"
+            out = tmp / "mix.flac"
+            sf.write(vp, voice.astype(np.float32), sr, subtype="PCM_16")
+            sf.write(ip, np.stack([inst, inst], axis=1).astype(np.float32), sr, subtype="PCM_16")
+            sf.write(bp, other.astype(np.float32), sr, subtype="PCM_16")
+            prepare.mix_song(vp, ip, bp, out, harmony=1.0, out_format="flac", accomp=0.8,
+                             auto_accomp=True, accomp_under_db=3.5, duet=True)
+            y, sr2 = sf.read(str(out), dtype="float32")
+            if y.ndim > 1:
+                y = y.mean(axis=1)
+            seg = y[int(1.2 * sr2):int(2.8 * sr2)]
+            n = len(seg)
+            spec = np.abs(np.fft.rfft(seg * np.hanning(n)))
+            freqs = np.fft.rfftfreq(n, 1.0 / sr2)
+            def band(f):
+                k = int(round(f / (freqs[1] - freqs[0])))
+                return float(np.sqrt(np.sum(spec[max(0, k - 3):k + 4] ** 2)))
+            v_db = 20 * np.log10(max(np.hypot(band(440.0), band(660.0)), 1e-9))
+            i_db = 20 * np.log10(max(band(1000.0), 1e-9))
+            diff = v_db - i_db
+            self.assertGreater(diff, 2.1)
+            self.assertLess(diff, 4.9)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

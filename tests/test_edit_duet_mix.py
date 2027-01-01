@@ -73,6 +73,22 @@ class DuetMixTest(unittest.TestCase):
             self.assertAlmostEqual(float(np.mean(acc)), 1.4, places=5)
             E._cache.clear()
 
+    def test_duet_auto_gain_not_overridden(self):
+        """2027-01-01 ④：对唱自动压伴奏算出的 inst_gain 要被 _get_acc 采用（旧代码对唱强行按 0.9，自动压伴奏没生效）。"""
+        with tempfile.TemporaryDirectory() as td:
+            edit = self._mk(Path(td), "female", extra="male.wav")
+            n = 2000
+            def fake_load(path):
+                if Path(path).name == "male.wav":
+                    return np.ones((n, 2), dtype=np.float32) * 0.5
+                return np.ones((n, 2), dtype=np.float32) * 1.0
+            E._cache.clear()
+            with mock.patch.object(E, "load44", side_effect=fake_load):
+                acc = E._get_acc(edit, 0, 0, inst_gain=0.3)
+            # inst×0.3 + male×1.0 = 0.3 + 0.5 = 0.8；另一路仍满量 1.0
+            self.assertAlmostEqual(float(np.mean(acc)), 0.8, places=5)
+            E._cache.clear()
+
 
 if __name__ == "__main__":
     unittest.main()

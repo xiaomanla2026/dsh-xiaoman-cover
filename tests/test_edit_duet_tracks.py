@@ -111,7 +111,12 @@ class DuetSecondSaveTest(unittest.TestCase):
                 pass
 
             def fake_run(args, *a, **k):
-                Path(args[-1]).write_bytes(b"mix")
+                dst = Path(args[-1])
+                if dst.name == "cover_norm.wav":
+                    # 自动压伴奏会先按成品同一 loudnorm 生成规范化主轨（这里写合法 wav 让自动压伴奏照常走）
+                    sf.write(dst, np.ones((4410, 2), dtype=np.float32) * 0.1, 44100, subtype="PCM_16")
+                else:
+                    dst.write_bytes(b"mix")
 
             seen = {}
             def fake_voice(cfg_, ckpt):

@@ -87,20 +87,22 @@ def run(ctx, spec=None) -> dict:
     # 2026-12-20 工作流：mix 节点自己的参数优先，其次旧 cfg 扁平键，最后原默认值
     mp = step_params(ctx, "mix")
     if ctx.state.get("duet_on"):
-        # 对唱模式：另一路（原唱或第二轨换声）满量混入，伴奏 0.9
+        # 对唱模式：另一路（原唱或第二轨换声）满量混入
         harmony = 1.0 if back_path.exists() else 0.0
-        accomp = 0.9
-        auto_accomp, accomp_under = False, 3.5
+        # 2027-01-01 ④：对唱也参与自动压伴奏——两路都算「人声」，按实际在唱的片段量；关掉自动时按手动伴奏比例
+        duet = True
+        accomp = float(mp["accompanimentMix"]) if "accompanimentMix" in mp else float(cfg.get("accompanimentMix", 0.8))
     else:
         harmony = float(mp["harmonyMix"]) if "harmonyMix" in mp else float(cfg.get("harmonyMix", 0.4 if back_path.exists() else 0.0))
         accomp = float(mp["accompanimentMix"]) if "accompanimentMix" in mp else float(cfg.get("accompanimentMix", 0.8))
-        # 2026-12-31 自动压伴奏：按唱段实测人声/伴奏响度自动定伴奏增益（不再盲乘固定 0.8）
-        auto_accomp = bool(mp["autoAccomp"]) if "autoAccomp" in mp else bool(cfg.get("autoAccomp", True))
-        accomp_under = float(mp["accompUnderDb"]) if "accompUnderDb" in mp else float(cfg.get("accompUnderDb", 3.5))
+        duet = False
+    # 2026-12-31 自动压伴奏：按唱段实测人声/伴奏响度自动定伴奏增益（不再盲乘固定 0.8）；2027-01-01 对唱同用
+    auto_accomp = bool(mp["autoAccomp"]) if "autoAccomp" in mp else bool(cfg.get("autoAccomp", True))
+    accomp_under = float(mp["accompUnderDb"]) if "accompUnderDb" in mp else float(cfg.get("accompUnderDb", 3.5))
     out_format = "flac" if getattr(a, "out_format", "mp3") == "flac" else "mp3"
     mix_name = f"mix.{out_format}"
     p.mix_song(cv_path, inst_path, back_path, out / mix_name, harmony, out_format, accomp,
-               auto_accomp=auto_accomp, accomp_under_db=accomp_under)
+               auto_accomp=auto_accomp, accomp_under_db=accomp_under, duet=duet)
     ctx.state["out_format"] = out_format
     ctx.state["mix_name"] = mix_name
     return {"mix_name": mix_name, "out_format": out_format}

@@ -305,6 +305,40 @@ class TestStagesReadParams(unittest.TestCase):
             mix_stage.run(ctx2)
         self.assertEqual((seen["harmony"], seen["accomp"]), (0.6, 0.9))
 
+    def test_duet_mix_stage_auto_accomp(self):
+        """2027-01-01 ④：对唱混音也参与自动压伴奏（另一路满量 1.0；自动参数走 mix 步骤/旧 cfg；关掉时按手动比例）。"""
+        import prepare
+        from stages import mix as mix_stage
+        for name in ("mix.wav", "vocals.wav", "back.wav"):
+            self._wav(self.work / name)
+        seen = {}
+        def fake_mix(cv, inst, back, out, harmony, out_format, accomp, **kwargs):
+            seen.update(harmony=harmony, accomp=accomp, **kwargs)
+        cfg = {"accompanimentMix": 0.8, "autoAccomp": True, "accompUnderDb": 3.5, "keepEdit": False,
+               "steps": [{"id": "mix", "params": {"autoAccomp": True, "accompUnderDb": 2.5, "accompanimentMix": 0.6}}]}
+        ctx = self._ctx(cfg=cfg)
+        ctx.state.update({"mix_path": self.work / "mix.wav", "voc_path": self.work / "vocals.wav",
+                          "back_path": self.work / "back.wav", "duet_on": True})
+        with patch.object(prepare, "mix_song", side_effect=fake_mix):
+            mix_stage.run(ctx)
+        self.assertEqual(seen["harmony"], 1.0)
+        self.assertEqual(seen["accomp"], 0.6)
+        self.assertIs(seen["auto_accomp"], True)
+        self.assertAlmostEqual(seen["accomp_under_db"], 2.5)
+        self.assertIs(seen["duet"], True)
+        # 关掉自动压伴奏：对唱用用户手动伴奏比例（不再写死 0.9）
+        seen.clear()
+        cfg2 = {"accompanimentMix": 0.7, "autoAccomp": False, "keepEdit": False}
+        ctx2 = self._ctx(cfg=cfg2)
+        ctx2.state.update({"mix_path": self.work / "mix.wav", "voc_path": self.work / "vocals.wav",
+                           "back_path": self.work / "back.wav", "duet_on": True})
+        with patch.object(prepare, "mix_song", side_effect=fake_mix):
+            mix_stage.run(ctx2)
+        self.assertEqual(seen["harmony"], 1.0)
+        self.assertEqual(seen["accomp"], 0.7)
+        self.assertIs(seen["auto_accomp"], False)
+        self.assertIs(seen["duet"], True)
+
     def test_postfx_stages_use_params(self):
         import prepare
         from stages import postfx

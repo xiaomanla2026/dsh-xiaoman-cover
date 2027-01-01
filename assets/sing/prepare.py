@@ -679,23 +679,32 @@ def _last_sound_sec(paths: list, floor_db: float = -60.0, win: float = 0.05) -> 
     return last
 
 
-def auto_accomp_gain(voice, inst, under_db: float = 3.5, trim: float = 0.8) -> tuple[float, dict]:
+def auto_accomp_gain(voice, inst, under_db: float = 3.5, trim: float = 0.8, other=None, other_gain: float = 1.0) -> tuple[float, dict]:
     """人声-伴奏自动响度匹配（2026-12-31）：返回伴奏应乘的增益，让人声在唱段比伴奏高 under_db dB。
 
     voice / inst：44.1k 音频数组（单声道或立体声皆可；内部转单声道）；只需时间对齐。
     只在「人声真正在唱」的 50ms 帧上分别量 RMS（避免长前奏/间奏把伴奏量得偏轻），按相对电平算增益；
-    trim = 手动微调倍率（0.8 为默认中性：调小 → 伴奏更轻、人声更靠前）。没有足够唱段时退回 trim（旧手动行为）。"""
+    trim = 手动微调倍率（0.8 为默认中性：调小 → 伴奏更轻、人声更靠前）。没有足够唱段时退回 trim（旧手动行为）。
+    other / other_gain：对唱另一声部（2027-01-01 ④）——按 other_gain 加进「人声」一起量，
+    目标变成「两路合起来」在唱段比伴奏高 under_db dB（对唱也参与自动压伴奏）。"""
     v = np.asarray(voice, dtype=np.float32)
     a = np.asarray(inst, dtype=np.float32)
     if v.ndim > 1:
         v = v.mean(axis=1)
     if a.ndim > 1:
         a = a.mean(axis=1)
-    n = min(len(v), len(a))
-    info = {"enabled": True, "underDb": float(under_db), "trim": float(trim), "gain": float(trim), "used": False, "activeSec": 0.0}
+    o = None
+    if other is not None:
+        o = np.asarray(other, dtype=np.float32)
+        if o.ndim > 1:
+            o = o.mean(axis=1)
+    n = min(len(v), len(a), len(o) if o is not None else len(v))
+    info = {"enabled": True, "underDb": float(under_db), "trim": float(trim), "gain": float(trim), "used": False, "activeSec": 0.0, "otherUsed": o is not None}
     hop = int(0.05 * SR)
     if n < hop * 4:
         return float(trim), info
+    if o is not None:
+        v = v[:n] + float(other_gain) * o[:n]
     nf = n // hop
     vf = v[: nf * hop].reshape(nf, hop)
     af = a[: nf * hop].reshape(nf, hop)
@@ -715,7 +724,7 @@ def auto_accomp_gain(voice, inst, under_db: float = 3.5, trim: float = 0.8) -> t
 
 
 def mix_song(cover: Path, inst: Path, back: Path | None, out: Path, harmony: float = 0.0, out_format: str = "mp3", accomp: float = 0.8,
-             auto_accomp: bool = False, accomp_under_db: float = 3.5) -> None:
+             auto_accomp: bool = False, accomp_under_db: float = 3.5, duet: bool = False) -> None:
     """Her voice + accompaniment + harmonies -> mix.mp3 / mix.flac (accompaniment and harmonies must already be transposed).
 
     harmony: backing-vocal mix level (0 = leave the original singer's harmonies out, which is the default:
@@ -726,6 +735,7 @@ def mix_song(cover: Path, inst: Path, back: Path | None, out: Path, harmony: flo
     voice_in = cover
     inst_gain = float(accomp)
     use_auto = bool(auto_accomp)
+    with_harmony = bool(back and back.exists() and harmony > 0.02)
     try:
         if use_auto:
             try:
@@ -736,7 +746,12 @@ def mix_song(cover: Path, inst: Path, back: Path | None, out: Path, harmony: flo
                      "-ar", "44100", "-c:a", "pcm_s24le", str(vnorm)])
                 vv, _ = sf.read(str(vnorm), dtype="float32")
                 ia, _ = sf.read(str(inst), dtype="float32")
-                g, _info = auto_accomp_gain(vv, ia, accomp_under_db, accomp)
+                meas_other = None
+                if duet and with_harmony:
+                    # 2027-01-01 ④：对唱的另一路也是「人声」——按实际混入的比例（harmony，通常 1.0）一起量，
+                    # 不然只量主轨会以为人声很轻、反把伴奏抬高。
+                    meas_other, _ = sf.read(str(back), dtype="float32")
+                g, _info = auto_accomp_gain(vv, ia, accomp_under_db, accomp, other=meas_other, other_gain=harmony)
                 inst_gain = float(g)
                 voice_in = vnorm
             except Exception:
@@ -750,10 +765,21 @@ def mix_song(cover: Path, inst: Path, back: Path | None, out: Path, harmony: flo
             graph = f"[0:a]anull[v];[1:a]volume={inst_gain:.4f}[b];"
         else:
             graph = f"[0:a]aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo[v];[1:a]volume={inst_gain:.3f}[b];"
-        with_harmony = bool(back and back.exists() and harmony > 0.02)
         if with_harmony:
             inputs += ["-i", str(back)]
-            graph += f"[2:a]volume={harmony:.3f}[h];[v][b][h]amix=inputs=3:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]"
+            if duet:
+                # 2027-01-01 ④：换声出来的另一路是单声道，amix 自动上混会把它压 3dB；直接并到左右声道，保证「另一路满量 1.0」
+                try:
+                    _bmono = sf.info(str(back)).channels == 1
+                except Exception:
+                    _bmono = False
+                if _bmono:
+                    graph += f"[2:a]pan=stereo|c0=c0|c1=c0,volume={harmony:.3f}[h];"
+                else:
+                    graph += f"[2:a]volume={harmony:.3f}[h];"
+            else:
+                graph += f"[2:a]volume={harmony:.3f}[h];"
+            graph += "[v][b][h]amix=inputs=3:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]"
         else:
             graph += "[v][b]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]"
         # 原曲结尾常带几秒淡出和留白，整首保留会让播放器空转：只保留 0.35 秒收尾

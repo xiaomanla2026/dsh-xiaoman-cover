@@ -339,9 +339,10 @@ def _get_acc(d: Path, bs: int, key: int, inst_gain: float | None = None, use_def
         pass
     other = _duet_back_path(d) if use_default_other else other_path
     if other is not None:
-        # 对唱：与学歌 stages/mix.py 一致——另一声部满量 1.0、伴奏 0.9（之前重唱只混 inst×0.8 + 和声，男声整轨消失）
-        hm, am = 1.0, 0.9
-        inst_gain = None  # 对唱保持原比例：另一路是原唱/第二轨人声，不跟伴奏一起压
+        # 对唱：另一声部满量 1.0；没给 inst_gain（关掉自动压伴奏）时伴奏按旧固定 0.9，给 inst_gain 时按自动算出的增益
+        hm = 1.0
+        if inst_gain is None:
+            am = 0.9
     ig = am if inst_gain is None else float(inst_gain)
     k = ("acc", str(d), bs, round(hm, 3), round(am, 3), round(ig, 4), _acc_sig(d, hm, am, other))
     if k not in _cache:
@@ -444,19 +445,23 @@ def phrase(d: Path, cfg_path: str, start: float, end: float, f0: np.ndarray, key
         voc = voc * (10 ** (VOICE_RMS_DB / 20) / max(float(np.sqrt(np.mean(active ** 2))), 1e-4))
     _bs = P.backing_shift(int(key))
     _ig = None
-    if track == "main" and _duet_back_path(d) is None:
-        _auto_on, _under = _mix_auto_cfg(d)
-        if _auto_on:
-            try:
-                _inst_seg = load44(d / "inst.mp3")[int(a * P.SR):int(b * P.SR)]
-                _ig, _minfo = P.auto_accomp_gain(voc, _inst_seg, _under, _mix_trim_am(d))
-            except Exception:
-                _ig = None
     if track == "second":
         # 试听第二轨：伴奏 + 学歌时的第一轨换声（若有）；第一轨的旧版本只作试听参照，保存时两轨都重新生成
         _first = d.parent / "work" / "cover.wav"
         _other = _first if (_first.exists() and _first.stat().st_size > 1000) else None
-        acc = _get_acc(d, _bs, key, inst_gain=None, use_default_other=False, other_path=_other)[int(a * P.SR):int(b * P.SR)]
+    else:
+        _other = _duet_back_path(d)
+    # 2027-01-01 ④：对唱也参与自动压伴奏——试听段把两路都算「人声」一起量（第二轨试听=当前第二轨+旧第一轨）
+    _auto_on, _under = _mix_auto_cfg(d)
+    if _auto_on:
+        try:
+            _inst_seg = load44(d / "inst.mp3")[int(a * P.SR):int(b * P.SR)]
+            _other_seg = load44(_other)[int(a * P.SR):int(b * P.SR)] if _other is not None else None
+            _ig, _minfo = P.auto_accomp_gain(voc, _inst_seg, _under, _mix_trim_am(d), other=_other_seg, other_gain=1.0)
+        except Exception:
+            _ig = None
+    if track == "second":
+        acc = _get_acc(d, _bs, key, inst_gain=_ig, use_default_other=False, other_path=_other)[int(a * P.SR):int(b * P.SR)]
     else:
         acc = _get_acc(d, _bs, key, inst_gain=_ig)[int(a * P.SR):int(b * P.SR)]
     n = min(len(acc), len(voc))
@@ -535,16 +540,38 @@ def save(d: Path, cfg_path: str, f0: np.ndarray, key: int, second: dict | None =
         # 2026-12-31：`_get_acc` 已按对唱模式混入另一路（只换女声→男声原唱 1.0；只换男声→女声原唱 1.0；两边都换→duet2/cover.wav 1.0；伴奏 0.9）
         _auto_on, _under = _mix_auto_cfg(d)
         _cover_mix = cover
-        if _auto_on and _duet_back_path(d) is None and not has_second:
-            # 自动压伴奏：先按成品同一 loudnorm 规范女声，再量唱段人声/伴奏响度，自动定伴奏增益
+        _duet_other = _duet_back_path(d)
+        if _auto_on:
+            # 2027-01-01 ④：自动压伴奏对独唱/对唱都开——先按成品同一 loudnorm 规范主轨，再把另一路（原唱或新重唱的第二轨）算进「人声」一起量
             _cover_mix = work / "cover_norm.wav"
             P.run([FFMPEG, "-v", "error", "-y", "-i", str(cover), "-af",
                    "aresample=44100,loudnorm=I=-16:TP=-2:LRA=11,aformat=channel_layouts=stereo",
                    "-ar", "44100", "-c:a", "pcm_s24le", str(_cover_mix)])
             _vv, _ = sf.read(str(_cover_mix), dtype="float32")
             _inst_raw = load44(d / "inst.mp3")
-            _g, _ginfo = P.auto_accomp_gain(_vv, _inst_raw, _under, _mix_trim_am(d))
-            sf.write(acc, np.clip(_get_acc(d, _bs, key, inst_gain=_g), -1, 1), P.SR, subtype="PCM_16")
+            _other_arr = None
+            _other_src = cover2 if has_second else _duet_other
+            if _other_src is not None and Path(_other_src).exists():
+                _other_arr = load44(Path(_other_src))
+            _g, _ginfo = P.auto_accomp_gain(_vv, _inst_raw, _under, _mix_trim_am(d), other=_other_arr, other_gain=1.0)
+            if has_second:
+                # 伴奏按 _g 缩放并移调（只移伴奏）；新第二轨已按 key 换声、以 1.0 原样混入（不再跟着移调）
+                _acc2 = _inst_layer(d, _bs, _g)
+                _n2 = max(len(_acc2), len(_other_arr)) if _other_arr is not None else len(_acc2)
+                _acc_arr = np.pad(_acc2, ((0, _n2 - len(_acc2)), (0, 0)))
+                if _other_arr is not None:
+                    _acc_arr = _acc_arr + np.pad(_other_arr, ((0, _n2 - len(_other_arr)), (0, 0)))
+            else:
+                _acc_arr = _get_acc(d, _bs, key, inst_gain=_g)
+            sf.write(acc, np.clip(_acc_arr, -1, 1), P.SR, subtype="PCM_16")
+            if has_second:
+                try:
+                    # 新第二轨写回 work/duet2/cover.wav，后续试听/再保存混回的是这次重新修音换声的版本
+                    _dst2 = d.parent / "work" / "duet2" / "cover.wav"
+                    _dst2.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(cover2, _dst2)
+                except Exception as _err:  # noqa: BLE001
+                    log("[save] 第二轨写回缓存失败：" + str(_err)[:160])
             graph = ("[0:a]anull[v];"
                      "[v][1:a]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.891:level=0[m]")
         else:
